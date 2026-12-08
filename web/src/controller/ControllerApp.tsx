@@ -23,6 +23,7 @@ import { formatGear, formatWeatherName } from '../shared/raceMeta';
 import { DirectionFan } from './DirectionFan';
 import { GearArcSvg } from './GearArcSvg';
 import { LaunchScreens } from './LaunchScreens';
+import { RecoveryControls } from './RecoveryControls';
 import { SlideToConfirm } from './SlideToConfirm';
 import { WearTracksBar } from './WearTracksBar';
 
@@ -189,6 +190,9 @@ export function ControllerApp({
                   e.type === 'car_moved' ||
                   e.type === 'tire_chosen' ||
                   e.type === 'launch_rolled' ||
+                  e.type === 'oil_straightened' ||
+                  e.type === 'gravel_returned' ||
+                  e.type === 'stayed_stopped' ||
                   e.type === 'new_race_ready' ||
                   e.type === 'race_canceled' ||
                   e.type === 'room_reset',
@@ -280,6 +284,21 @@ export function ControllerApp({
     [availableActions],
   );
 
+  const recoveryMode = useMemo<'oil_straighten' | 'gravel_return' | 'stay_stopped' | null>(() => {
+    if (!isMyTurn || availableActions.length === 0) return null;
+    if (availableActions.some((a) => a.type === 'oil_straighten')) return 'oil_straighten';
+    if (availableActions.some((a) => a.type === 'gravel_return')) return 'gravel_return';
+    if (availableActions.length === 1 && availableActions[0].type === 'stay_stopped') {
+      return 'stay_stopped';
+    }
+    return null;
+  }, [availableActions, isMyTurn]);
+
+  const recoveryActions = useMemo(() => {
+    if (!recoveryMode) return [];
+    return availableActions.filter((a) => a.type === recoveryMode);
+  }, [availableActions, recoveryMode]);
+
   const legalGears = useMemo(() => {
     const set = new Set<number>();
     for (const a of moveActions) {
@@ -290,7 +309,7 @@ export function ControllerApp({
 
   // Reset turn selection whenever seq changes or turn leaves us.
   useEffect(() => {
-    if (!isMyTurn || moveActions.length === 0) {
+    if (!isMyTurn || (moveActions.length === 0 && !recoveryMode)) {
       setSelectedGear(null);
       setSelectedActionId(null);
       setUseBrake(false);
@@ -298,12 +317,16 @@ export function ControllerApp({
     }
     setSelectedActionId(null);
     setUseBrake(false);
+    if (moveActions.length === 0) {
+      setSelectedGear(null);
+      return;
+    }
     setSelectedGear((prev) => {
       if (prev !== null && legalGears.includes(prev)) return prev;
       if (myCar && legalGears.includes(myCar.gear)) return myCar.gear;
       return legalGears[0] ?? null;
     });
-  }, [room?.seq, isMyTurn, legalGears.join(','), myCar?.gear]);
+  }, [room?.seq, isMyTurn, legalGears.join(','), myCar?.gear, recoveryMode, moveActions.length]);
 
   const actionsForSelectedGear = useMemo(() => {
     if (selectedGear === null) return [];
@@ -634,24 +657,35 @@ export function ControllerApp({
                   </span>
                 </div>
 
-                <GearArcSvg
-                  currentGear={myCar.gear}
-                  selectedGear={selectedGear}
-                  legalGears={legalGears}
-                  vl={myCar.vl}
-                  limiterGear={myCar.limiterGear}
-                  carColor={myCar.color}
-                  canBrake={canBrakeForSelectedGear}
-                  useBrake={useBrake}
-                  onSelectGear={handleSelectGear}
-                  onToggleBrake={handleToggleBrake}
-                />
+                {recoveryMode ? (
+                  <RecoveryControls
+                    mode={recoveryMode}
+                    actions={recoveryActions}
+                    selectedActionId={selectedActionId}
+                    onSelectAction={handleSelectDirection}
+                  />
+                ) : (
+                  <>
+                    <GearArcSvg
+                      currentGear={myCar.gear}
+                      selectedGear={selectedGear}
+                      legalGears={legalGears}
+                      vl={myCar.vl}
+                      limiterGear={myCar.limiterGear}
+                      carColor={myCar.color}
+                      canBrake={canBrakeForSelectedGear}
+                      useBrake={useBrake}
+                      onSelectGear={handleSelectGear}
+                      onToggleBrake={handleToggleBrake}
+                    />
 
-                <DirectionFan
-                  actionsForGear={actionsForSelectedGear}
-                  selectedActionId={selectedActionId}
-                  onSelectAction={handleSelectDirection}
-                />
+                    <DirectionFan
+                      actionsForGear={actionsForSelectedGear}
+                      selectedActionId={selectedActionId}
+                      onSelectAction={handleSelectDirection}
+                    />
+                  </>
+                )}
               </main>
 
               <SlideToConfirm
@@ -665,6 +699,23 @@ export function ControllerApp({
                       gear: act.gear,
                       direction: act.direction,
                       useBrake: Boolean(act.useBrake),
+                    });
+                  } else if (act.type === 'oil_straighten' && act.direction !== undefined) {
+                    void submitAction({
+                      type: 'oil_straighten',
+                      actionId: act.actionId,
+                      direction: act.direction,
+                    });
+                  } else if (act.type === 'gravel_return') {
+                    void submitAction({
+                      type: 'gravel_return',
+                      actionId: act.actionId,
+                      destination: act.destination,
+                    });
+                  } else if (act.type === 'stay_stopped') {
+                    void submitAction({
+                      type: 'stay_stopped',
+                      actionId: act.actionId,
                     });
                   }
                 }}

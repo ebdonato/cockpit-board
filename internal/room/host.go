@@ -54,6 +54,8 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 	car := next.CarByPilotID(pilotID)
 	car.Status = engine.CarStatusAbandoned
 	car.Gear = 0
+	car.GravelExitHex = nil
+	car.GravelDir = nil
 	next.AbandonOrder = append(next.AbandonOrder, pilotID)
 	car.AbandonOrder = len(next.AbandonOrder)
 

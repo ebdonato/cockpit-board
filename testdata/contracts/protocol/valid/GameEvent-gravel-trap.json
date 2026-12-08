@@ -1,0 +1,12 @@
+{
+  "type": "gravel_trap",
+  "pilotId": "pilot-1",
+  "highSpeed": false,
+  "gravelExitHex": { "q": 5, "r": -9 },
+  "gravelDir": 1,
+  "wearDelta": {
+    "suspension": 1,
+    "tires": 1,
+    "spoiler": 1
+  }
+}

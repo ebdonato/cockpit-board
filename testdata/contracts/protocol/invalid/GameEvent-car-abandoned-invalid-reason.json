@@ -1,0 +1,6 @@
+{
+  "type": "car_abandoned",
+  "pilotId": "pilot-1",
+  "reason": "engine_exploded",
+  "abandonOrder": 1
+}

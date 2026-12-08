@@ -157,6 +157,15 @@ func AvailableActions(lt *track.LoadedTrack, state *RaceState, pilotID string) [
 		if car == nil || car.Status == CarStatusFinished || car.Status == CarStatusAbandoned {
 			return []AvailableAction{}
 		}
+		switch car.Status {
+		case CarStatusGravel:
+			return computeGravelReturnActions(lt, state, car)
+		case CarStatusOilSpin:
+			return computeOilStraightenActions(car)
+		}
+		if acts, handled := computeOilBlockedExitActions(lt, state, car); handled {
+			return acts
+		}
 		return computeRacingMoveActions(lt, state, car)
 	}
 
@@ -194,6 +203,19 @@ func ApplyAction(lt *track.LoadedTrack, state *RaceState, pilotID string, action
 			return nil, nil, errConflict("INVALID_PHASE", "Subfase de largada inválida.")
 		}
 	case PhaseRacing:
+		car := next.CarByPilotID(pilotID)
+		if car == nil {
+			return nil, nil, errBadRequest("PILOT_NOT_FOUND", "Piloto não encontrado na corrida.")
+		}
+		switch car.Status {
+		case CarStatusGravel:
+			return applyGravelTurnAction(lt, next, car, action)
+		case CarStatusOilSpin:
+			return applyOilStraightenAction(lt, next, car, action)
+		}
+		if action.Type == ActionStayStopped {
+			return applyOilStayStoppedAction(lt, next, car)
+		}
 		return applyMoveAction(lt, next, pilotID, action)
 	default:
 		return nil, nil, errConflict("INVALID_PHASE", "Não é possível executar ações nesta fase da Sala.")
@@ -272,8 +294,10 @@ func applyRollLaunch(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 	launched := sum > 5
 	crossedFinish := false
 
+	var launchSim *moveSimulation
 	if launched {
 		sim := simulateMove(lt, state, car, 1, car.Direction, false)
+		launchSim = &sim
 		car.Gear = 1
 		car.Status = CarStatusRacing
 		if len(sim.path) > 0 {
@@ -306,6 +330,11 @@ func applyRollLaunch(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 		CrossedFinish: crossedFinish,
 	}}
 
+	if launchSim != nil && launchSim.outcome == OutcomeCollision && launchSim.triggersRestart {
+		events = append(events, executeNovaLargada(lt, state, car, launchSim.collisionTarget)...)
+		return state, events, nil
+	}
+
 	state.ActiveIndex++
 	if state.ActiveIndex >= len(state.TurnOrder) {
 		// Transition to live racing: Round 1 always follows grid order (A-04).
@@ -318,18 +347,24 @@ func applyRollLaunch(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 }
 
 type moveSimulation struct {
-	action        AvailableAction
-	path          []track.HexCoord
-	destination   track.HexCoord
-	outcome       Outcome
-	crossesFinish bool
-	completesLap  bool
-	finishesRace  bool
-	nextStarted   bool
-	nextLap       int
-	nextMaxSector int
-	tiresLapWear  int
-	causesAbandon bool
+	action          AvailableAction
+	path            []track.HexCoord
+	destination     track.HexCoord
+	outcome         Outcome
+	crossesFinish   bool
+	completesLap    bool
+	finishesRace    bool
+	nextStarted     bool
+	nextLap         int
+	nextMaxSector   int
+	tiresLapWear    int
+	causesAbandon   bool
+	triggersRestart bool
+	reachedCutoff   bool
+	collisionTarget string
+	collisionWear   WearDelta
+	targetHitWear   WearDelta
+	gravelWear      WearDelta
 }
 
 func allowedRelativeDeltas(maxAngleDeg int) []int {
@@ -339,6 +374,647 @@ func allowedRelativeDeltas(maxAngleDeg int) []int {
 	return []int{-1, 0, 1}
 }
 
+func canUseDeliberateBrake(car *CarState, gear int) bool {
+	return car != nil && car.Wear.Brakes <= 2 && gear >= 1
+}
+
+func isHighSpeedGear(gear int) bool {
+	return gear >= 5
+}
+
+func abandonCar(state *RaceState, car *CarState, reason string) Event {
+	car.Status = CarStatusAbandoned
+	car.Gear = 0
+	car.GravelExitHex = nil
+	car.GravelDir = nil
+	state.AbandonOrder = append(state.AbandonOrder, car.PilotID)
+	car.AbandonOrder = len(state.AbandonOrder)
+	return Event{
+		Type:         "car_abandoned",
+		PilotID:      car.PilotID,
+		Reason:       reason,
+		AbandonOrder: car.AbandonOrder,
+	}
+}
+
+func collisionCausadorWear(highSpeed bool) WearDelta {
+	if highSpeed {
+		return WearDelta{Suspension: 2, Tires: 1, Spoiler: 1, Brakes: 1}
+	}
+	return WearDelta{Suspension: 1, Tires: 1, Spoiler: 1, Brakes: 1}
+}
+
+func collisionTargetWear(highSpeed bool) WearDelta {
+	if highSpeed {
+		return WearDelta{Suspension: 1, Spoiler: 2}
+	}
+	return WearDelta{Suspension: 1, Spoiler: 1}
+}
+
+func gravelTrapWear(highSpeed bool) WearDelta {
+	if highSpeed {
+		return WearDelta{Suspension: 2, Tires: 1, Spoiler: 1}
+	}
+	return WearDelta{Suspension: 1, Tires: 1, Spoiler: 1}
+}
+
+func reachedRestartCutoff(lt *track.LoadedTrack, h track.HexCoord, started bool, lap int) bool {
+	if lt == nil {
+		return false
+	}
+	if lap >= 1 {
+		return true
+	}
+	if !started {
+		return false
+	}
+	cutoffWP := lt.Def.RestartCutoffWeatherPoint
+	if wp, ok := lt.Derived.WeatherPointByCell[h]; ok && wp == cutoffWP {
+		return true
+	}
+	if thresh, ok := lt.WeatherThreshold(cutoffWP); ok {
+		if prog, ok := lt.ProgressOf(h); ok && prog >= thresh {
+			return true
+		}
+	}
+	return false
+}
+
+func wouldTriggerRestart(lt *track.LoadedTrack, state *RaceState, mover *CarState, engagedGear int, reachedCutoffDuringMove bool) bool {
+	if !state.RestartWindowOpen || state.RestartCount >= 2 || engagedGear > 4 || reachedCutoffDuringMove {
+		return false
+	}
+	for _, c := range state.Cars {
+		if c.Status == CarStatusAbandoned || c.Status == CarStatusFinished {
+			continue
+		}
+		if c.PilotID != mover.PilotID {
+			if c.Gear > 4 {
+				return false
+			}
+			if reachedRestartCutoff(lt, track.HexCoord{Q: c.Q, R: c.R}, c.Started, c.Lap) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func executeNovaLargada(lt *track.LoadedTrack, state *RaceState, causador *CarState, targetPilotID string) []Event {
+	events := []Event{{
+		Type:             "collision",
+		PilotID:          causador.PilotID,
+		TargetPilotID:    targetPilotID,
+		HighSpeed:        false,
+		TriggeredRestart: true,
+	}}
+
+	state.RestartCount++
+	causadorAbandoned := false
+	if causador.ReserveCar {
+		causador.ReserveCar = false
+	} else {
+		causadorAbandoned = true
+		events = append(events, abandonCar(state, causador, "no_reserve_car"))
+	}
+
+	remainingOrder := make([]string, 0, len(state.Cars))
+	for i := range state.Cars {
+		c := &state.Cars[i]
+		if c.Status == CarStatusAbandoned {
+			continue
+		}
+		if slot, ok := lt.Derived.GridByPosition[c.GridPosition]; ok {
+			c.Q = slot.Q
+			c.R = slot.R
+			c.Direction = slot.Direction
+		}
+		c.Gear = 0
+		c.Status = CarStatusGrid
+		c.Wear = WearTracks{}
+		c.Lap = 0
+		c.Started = false
+		c.MaxSectorReached = -1
+		c.LastLaunchRoll = nil
+		c.GravelExitHex = nil
+		c.GravelDir = nil
+		remainingOrder = append(remainingOrder, c.PilotID)
+	}
+
+	state.RestartWindowOpen = state.RestartCount < 2
+	state.Phase = PhaseStarting
+	state.Subphase = SubphaseStartRolls
+	state.Round = 0
+	state.TurnOrder = remainingOrder
+	state.ActiveIndex = 0
+
+	events = append(events, Event{
+		Type:              "restart_triggered",
+		PilotID:           causador.PilotID,
+		RestartCount:      state.RestartCount,
+		CausadorAbandoned: causadorAbandoned,
+		GridOrder:         append([]string(nil), remainingOrder...),
+	})
+	return events
+}
+
+func occupiedOnTrackHexes(state *RaceState, excludePilotID string) map[track.HexCoord]string {
+	occupied := make(map[track.HexCoord]string, len(state.Cars))
+	for _, other := range state.Cars {
+		if other.PilotID == excludePilotID ||
+			other.Status == CarStatusFinished ||
+			other.Status == CarStatusAbandoned ||
+			other.Status == CarStatusGravel {
+			continue
+		}
+		occupied[track.HexCoord{Q: other.Q, R: other.R}] = other.PilotID
+	}
+	return occupied
+}
+
+func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDir int) int {
+	// Keep preferredDir if at least one of {preferredDir-1, preferredDir, preferredDir+1} leads to a valid non-barrier cell.
+	for _, d := range []int{0, -1, 1} {
+		cand := ((preferredDir+d)%6 + 6) % 6
+		nh := track.Step(hex, cand)
+		if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(hex, nh) {
+			return preferredDir
+		}
+	}
+	// Otherwise choose the valid non-barrier neighbor with highest track progress.
+	bestDir := preferredDir
+	bestProg := -1.0
+	for d := 0; d < 6; d++ {
+		nh := track.Step(hex, d)
+		if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(hex, nh) {
+			p, _ := lt.ProgressOf(nh)
+			if p > bestProg {
+				bestProg = p
+				bestDir = d
+			}
+		}
+	}
+	return bestDir
+}
+
+func computeOilStraightenActions(car *CarState) []AvailableAction {
+	curr := track.HexCoord{Q: car.Q, R: car.R}
+	actions := make([]AvailableAction, 0, 6)
+	for d := 0; d < 6; d++ {
+		dirVal := d
+		g := 0
+		s := 0
+		fromCopy := curr
+		destCopy := curr
+		actions = append(actions, AvailableAction{
+			ActionID:    fmt.Sprintf("oil-straighten-d%d", d),
+			Type:        ActionOilStraighten,
+			Gear:        &g,
+			Direction:   &dirVal,
+			Steps:       &s,
+			From:        &fromCopy,
+			Destination: &destCopy,
+			Outcome:     OutcomeOil,
+		})
+	}
+	return actions
+}
+
+func relativeAngleIfValid(fromDir, toDir int) *int {
+	diff := ((toDir - fromDir) % 6 + 6) % 6
+	switch diff {
+	case 0:
+		v := 0
+		return &v
+	case 1:
+		v := 60
+		return &v
+	case 2:
+		v := 120
+		return &v
+	case 4:
+		v := -120
+		return &v
+	case 5:
+		v := -60
+		return &v
+	default:
+		// 180 deg is omitted from relativeAngleDeg enum in protocol schema.
+		return nil
+	}
+}
+
+// computeOilBlockedExitActions handles A-11 + A-16 when a car in PM on an oil cell
+// (having straightened on the previous turn) finds its chosen forward hex blocked.
+// In that case it may exit in 1st gear toward any free adjacent playable Casa without colliding,
+// or stay_stopped in PM if all adjacent playable Casas are occupied.
+func computeOilBlockedExitActions(lt *track.LoadedTrack, state *RaceState, car *CarState) ([]AvailableAction, bool) {
+	if car.Status != CarStatusRacing || car.Gear != 0 {
+		return nil, false
+	}
+	curr := track.HexCoord{Q: car.Q, R: car.R}
+	cell, ok := lt.CellAt(curr)
+	if !ok || !cell.Oil {
+		return nil, false
+	}
+
+	occupied := occupiedOnTrackHexes(state, car.PilotID)
+	fwdHex := track.Step(curr, car.Direction)
+	_, fwdValid := lt.CellAt(fwdHex)
+	_, fwdOcc := occupied[fwdHex]
+	fwdFree := fwdValid && !lt.HasBarrier(curr, fwdHex) && !fwdOcc
+	if fwdFree {
+		return nil, false
+	}
+
+	actions := make([]AvailableAction, 0, 6)
+	for d := 0; d < 6; d++ {
+		nh := track.Step(curr, d)
+		if _, valid := lt.CellAt(nh); !valid || lt.HasBarrier(curr, nh) {
+			continue
+		}
+		if _, occ := occupied[nh]; occ {
+			continue
+		}
+		sim := simulateMove(lt, state, car, 1, d, false)
+		sim.action.RelativeAngleDeg = relativeAngleIfValid(car.Direction, d)
+		actions = append(actions, sim.action)
+	}
+	if len(actions) == 0 {
+		g := 0
+		s := 0
+		fromCopy := curr
+		destCopy := curr
+		actions = append(actions, AvailableAction{
+			ActionID:    "stay-stopped",
+			Type:        ActionStayStopped,
+			Gear:        &g,
+			Steps:       &s,
+			From:        &fromCopy,
+			Destination: &destCopy,
+			Outcome:     OutcomeOil,
+		})
+	}
+	return actions, true
+}
+
+func applyOilStraightenAction(lt *track.LoadedTrack, state *RaceState, car *CarState, action ActionInput) (*RaceState, []Event, error) {
+	if action.Type != ActionOilStraighten {
+		return nil, nil, errBadRequest("INVALID_ACTION", "Seu carro sofreu Derrapagem: escolha uma das 6 direções para endireitar o carro.")
+	}
+	legal := computeOilStraightenActions(car)
+	var matched *AvailableAction
+	for i := range legal {
+		a := &legal[i]
+		if action.ActionID != "" && a.ActionID == action.ActionID {
+			matched = a
+			break
+		}
+		if action.ActionID == "" && action.Direction != nil && a.Direction != nil && *a.Direction == *action.Direction {
+			matched = a
+			break
+		}
+	}
+	if matched == nil {
+		return nil, nil, errBadRequest("INVALID_DIRECTION", "Direção inválida para endireitar o carro após Derrapagem (informe 0 a 5).")
+	}
+
+	dirVal := *matched.Direction
+	car.Direction = dirVal
+	car.Gear = 0
+	car.Status = CarStatusRacing
+
+	to := track.HexCoord{Q: car.Q, R: car.R}
+	events := []Event{{
+		Type:      "oil_straightened",
+		PilotID:   car.PilotID,
+		Direction: &dirVal,
+		To:        &to,
+	}}
+	advanceRacingTurn(lt, state)
+	return state, events, nil
+}
+
+func applyOilStayStoppedAction(lt *track.LoadedTrack, state *RaceState, car *CarState) (*RaceState, []Event, error) {
+	acts, handled := computeOilBlockedExitActions(lt, state, car)
+	if !handled || len(acts) != 1 || acts[0].Type != ActionStayStopped {
+		return nil, nil, errBadRequest("ILLEGAL_ACTION", "A ação permanecer parado (PM) só é permitida quando todas as saídas válidas estiverem bloqueadas.")
+	}
+	car.Gear = 0
+	to := track.HexCoord{Q: car.Q, R: car.R}
+	events := []Event{{
+		Type:    "stayed_stopped",
+		PilotID: car.PilotID,
+		To:      &to,
+		Reason:  "oil_blocked",
+	}}
+	advanceRacingTurn(lt, state)
+	return state, events, nil
+}
+
+func computeGravelReturnActions(lt *track.LoadedTrack, state *RaceState, car *CarState) []AvailableAction {
+	exitHex := track.HexCoord{Q: car.Q, R: car.R}
+	if car.GravelExitHex != nil {
+		exitHex = *car.GravelExitHex
+	}
+	occupied := occupiedOnTrackHexes(state, car.PilotID)
+	actions := make([]AvailableAction, 0, 7)
+
+	// 1. Returning to gravelExitHex itself (if free, A-14).
+	if _, occ := occupied[exitHex]; !occ {
+		if cell, ok := lt.CellAt(exitHex); ok {
+			g := 1
+			s := 1
+			d := bestReentryDirection(lt, exitHex, car.Direction)
+			fromCopy := exitHex
+			destCopy := exitHex
+			out := OutcomeTrack
+			if cell.Oil {
+				out = OutcomeOil
+			} else if cell.Surface == "pit" {
+				out = OutcomeBoxes
+			}
+			actions = append(actions, AvailableAction{
+				ActionID:    "gravel-return-self",
+				Type:        ActionGravelReturn,
+				Gear:        &g,
+				Direction:   &d,
+				Steps:       &s,
+				From:        &fromCopy,
+				Path:        []track.HexCoord{destCopy},
+				Destination: &destCopy,
+				Outcome:     out,
+			})
+		}
+	}
+
+	// 2. Returning to any free adjacent playable Casa without crossing a Muro (A-14).
+	for d := 0; d < 6; d++ {
+		nextHex := track.Step(exitHex, d)
+		cell, ok := lt.CellAt(nextHex)
+		if !ok || lt.HasBarrier(exitHex, nextHex) {
+			continue
+		}
+		if _, occ := occupied[nextHex]; occ {
+			continue
+		}
+		g := 1
+		s := 1
+		dirVal := d
+		fromCopy := exitHex
+		destCopy := nextHex
+
+		crossesFinish := lt.IsFinishEdge(exitHex, nextHex)
+		completesLap := false
+		finishesRace := false
+		tiresLapWear := 0
+		if crossesFinish && car.Started && car.MaxSectorReached == int(track.Sector2) {
+			completesLap = true
+			if car.Lap+1 >= state.Settings.TotalLaps {
+				finishesRace = true
+			} else {
+				tiresLapWear = 1
+			}
+		}
+
+		out := OutcomeTrack
+		if finishesRace {
+			out = OutcomeFinish
+		} else if cell.Oil {
+			out = OutcomeOil
+		} else if completesLap {
+			out = OutcomeFinish
+		} else if cell.Surface == "pit" {
+			out = OutcomeBoxes
+		}
+
+		var wdPtr *WearDelta
+		if tiresLapWear > 0 {
+			wd := WearDelta{Tires: tiresLapWear}
+			wdPtr = &wd
+		}
+		causesAbandon := (car.Wear.Tires + tiresLapWear) >= 7
+
+		actions = append(actions, AvailableAction{
+			ActionID:          fmt.Sprintf("gravel-return-d%d", d),
+			Type:              ActionGravelReturn,
+			Gear:              &g,
+			Direction:         &dirVal,
+			Steps:             &s,
+			From:              &fromCopy,
+			Path:              []track.HexCoord{destCopy},
+			Destination:       &destCopy,
+			Outcome:           out,
+			CrossesFinish:     crossesFinish,
+			CompletesLap:      completesLap,
+			FinishesRace:      finishesRace,
+			WearDelta:         wdPtr,
+			CausesAbandonment: causesAbandon,
+		})
+	}
+
+	// A-16: If all valid return hexes are occupied, offer stay_stopped in PM.
+	if len(actions) == 0 {
+		g := 0
+		s := 0
+		fromCopy := exitHex
+		destCopy := exitHex
+		actions = append(actions, AvailableAction{
+			ActionID:    "stay-stopped",
+			Type:        ActionStayStopped,
+			Gear:        &g,
+			Steps:       &s,
+			From:        &fromCopy,
+			Destination: &destCopy,
+			Outcome:     OutcomeTrack,
+		})
+	}
+
+	return actions
+}
+
+func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarState, action ActionInput) (*RaceState, []Event, error) {
+	legal := computeGravelReturnActions(lt, state, car)
+	exitHex := track.HexCoord{Q: car.Q, R: car.R}
+	if car.GravelExitHex != nil {
+		exitHex = *car.GravelExitHex
+	}
+
+	if action.Type == ActionStayStopped {
+		if len(legal) != 1 || legal[0].Type != ActionStayStopped {
+			return nil, nil, errBadRequest("ILLEGAL_ACTION", "Há Casas livres para retornar da Brita; escolha uma Casa de retorno em 1ª marcha.")
+		}
+		to := exitHex
+		events := []Event{{
+			Type:    "stayed_stopped",
+			PilotID: car.PilotID,
+			To:      &to,
+			Reason:  "gravel_blocked",
+		}}
+		advanceRacingTurn(lt, state)
+		return state, events, nil
+	}
+
+	if action.Type != ActionGravelReturn {
+		return nil, nil, errBadRequest("INVALID_ACTION", "Seu carro está na Brita: escolha uma Casa livre para retornar em 1ª marcha.")
+	}
+
+	var matched *AvailableAction
+	for i := range legal {
+		a := &legal[i]
+		if a.Type != ActionGravelReturn {
+			continue
+		}
+		if action.ActionID != "" && a.ActionID == action.ActionID {
+			matched = a
+			break
+		}
+		if action.ActionID == "" && action.Destination != nil && a.Destination != nil && *a.Destination == *action.Destination {
+			matched = a
+			break
+		}
+	}
+	if matched == nil && action.ActionID == "" && action.Destination == nil && action.Direction != nil {
+		targetAdj := track.Step(exitHex, *action.Direction)
+		for i := range legal {
+			a := &legal[i]
+			if a.Type == ActionGravelReturn && a.Destination != nil && *a.Destination == targetAdj {
+				matched = a
+				break
+			}
+		}
+	}
+	if matched == nil {
+		return nil, nil, errBadRequest("ILLEGAL_MOVE", "Retorno da Brita inválido: escolha a Casa de saída ou uma Casa de pista livre adjacente sem cruzar Muro.")
+	}
+
+	dest := *matched.Destination
+	dirVal := *matched.Direction
+	car.Q = dest.Q
+	car.R = dest.R
+	car.Direction = dirVal
+	car.Gear = 1
+	car.Status = CarStatusRacing
+	car.GravelExitHex = nil
+	car.GravelDir = nil
+
+	// Process finish line & sector progression when moving from exitHex -> dest (A-08).
+	if dest != exitHex && lt.IsFinishEdge(exitHex, dest) {
+		if !car.Started {
+			car.Started = true
+			car.MaxSectorReached = int(track.Sector0)
+		} else if car.MaxSectorReached == int(track.Sector2) {
+			car.Lap++
+			car.MaxSectorReached = int(track.Sector0)
+		}
+	}
+	if car.Started && !matched.FinishesRace {
+		if sec, ok := lt.SectorOf(dest); ok {
+			if car.MaxSectorReached == int(track.Sector0) && sec == track.Sector1 {
+				car.MaxSectorReached = int(track.Sector1)
+			} else if car.MaxSectorReached == int(track.Sector1) && sec == track.Sector2 {
+				car.MaxSectorReached = int(track.Sector2)
+			}
+		}
+	}
+	if reachedRestartCutoff(lt, dest, car.Started, car.Lap) {
+		state.RestartWindowOpen = false
+	}
+
+	fromCopy := exitHex
+	toCopy := dest
+	events := []Event{{
+		Type:      "gravel_returned",
+		PilotID:   car.PilotID,
+		From:      &fromCopy,
+		To:        &toCopy,
+		Direction: &dirVal,
+		Outcome:   matched.Outcome,
+	}}
+
+	if matched.CompletesLap {
+		tiresWear := 0
+		if matched.WearDelta != nil {
+			tiresWear = matched.WearDelta.Tires
+		}
+		events = append(events, Event{
+			Type:           "lap_completed",
+			PilotID:        car.PilotID,
+			Lap:            car.Lap,
+			TotalLaps:      state.Settings.TotalLaps,
+			TiresWearDelta: tiresWear,
+			FinishedRace:   matched.FinishesRace,
+		})
+	}
+
+	if matched.WearDelta != nil && !matched.WearDelta.IsZero() {
+		if ab, reason := applyWearDelta(&car.Wear, *matched.WearDelta); ab {
+			events = append(events, abandonCar(state, car, reason))
+		}
+	}
+
+	if matched.FinishesRace && car.Status != CarStatusAbandoned {
+		car.Status = CarStatusFinished
+		state.FinishOrder = append(state.FinishOrder, car.PilotID)
+		car.FinishOrder = len(state.FinishOrder)
+	} else if matched.Outcome == OutcomeOil && car.Status != CarStatusAbandoned {
+		car.Status = CarStatusOilSpin
+		car.Gear = 0
+		events = append(events, Event{
+			Type:    "oil_spin",
+			PilotID: car.PilotID,
+			To:      &toCopy,
+		})
+	}
+
+	if checkRaceFinished(lt, state, matched.FinishesRace) {
+		events = append(events, Event{
+			Type:      "race_finished",
+			Standings: RankStandings(lt, state),
+			Reason:    state.FinishReason,
+		})
+		return state, events, nil
+	}
+
+	advanceRacingTurn(lt, state)
+	return state, events, nil
+}
+
+func addWearDelta(a, b WearDelta) WearDelta {
+	return WearDelta{
+		Suspension: a.Suspension + b.Suspension,
+		Tires:      a.Tires + b.Tires,
+		Spoiler:    a.Spoiler + b.Spoiler,
+		Brakes:     a.Brakes + b.Brakes,
+	}
+}
+
+func applyWearDelta(w *WearTracks, delta WearDelta) (abandoned bool, reason string) {
+	w.Suspension += delta.Suspension
+	if w.Suspension > 10 {
+		w.Suspension = 10
+	}
+	w.Tires += delta.Tires
+	if w.Tires > 7 {
+		w.Tires = 7
+	}
+	w.Spoiler += delta.Spoiler
+	if w.Spoiler > 4 {
+		w.Spoiler = 4
+	}
+	w.Brakes += delta.Brakes
+	if w.Brakes > 4 {
+		w.Brakes = 4
+	}
+	if w.Suspension >= 10 {
+		return true, "suspension"
+	}
+	if w.Tires >= 7 {
+		return true, "tires"
+	}
+	return false, ""
+}
+
 func computeRacingMoveActions(lt *track.LoadedTrack, state *RaceState, car *CarState) []AvailableAction {
 	vl, _, _ := ComputeVL(car.Wear, car.TireType, state.Weather.CurrentWeather)
 	cell, hasCell := lt.CellAt(track.HexCoord{Q: car.Q, R: car.R})
@@ -346,7 +1022,7 @@ func computeRacingMoveActions(lt *track.LoadedTrack, state *RaceState, car *CarS
 	gears := LegalGears(car.Gear, vl, inPit)
 	deltas := allowedRelativeDeltas(state.Settings.MaxTurnAngleDeg)
 
-	actions := make([]AvailableAction, 0, len(gears)*len(deltas))
+	actions := make([]AvailableAction, 0, len(gears)*len(deltas)*2)
 	for _, g := range gears {
 		if g == 0 {
 			// Staying in PM (e.g. stopping in Boxes) has 0 steps and keeps current heading.
@@ -362,6 +1038,15 @@ func computeRacingMoveActions(lt *track.LoadedTrack, state *RaceState, car *CarS
 			rel := delta * 60
 			sim.action.RelativeAngleDeg = &rel
 			actions = append(actions, sim.action)
+		}
+		if canUseDeliberateBrake(car, g) {
+			for _, delta := range deltas {
+				absDir := ((car.Direction+delta)%6 + 6) % 6
+				sim := simulateMove(lt, state, car, g, absDir, true)
+				rel := delta * 60
+				sim.action.RelativeAngleDeg = &rel
+				actions = append(actions, sim.action)
+			}
 		}
 	}
 	return actions
@@ -390,15 +1075,10 @@ func simulateMove(lt *track.LoadedTrack, state *RaceState, car *CarState, gear i
 	tiresLapWear := 0
 	triggersWeather := false
 	weatherPointNum := 0
+	reachedCutoff := reachedRestartCutoff(lt, start, nextStarted, nextLap)
 
-	// Build occupancy index for active cars (excluding self, finished, abandoned).
-	occupied := make(map[track.HexCoord]string, len(state.Cars))
-	for _, other := range state.Cars {
-		if other.PilotID == car.PilotID || other.Status == CarStatusFinished || other.Status == CarStatusAbandoned {
-			continue
-		}
-		occupied[track.HexCoord{Q: other.Q, R: other.R}] = other.PilotID
-	}
+	// Build occupancy index for active on-track cars (excluding self, finished, abandoned, gravel).
+	occupied := occupiedOnTrackHexes(state, car.PilotID)
 
 	activeWP := state.Weather.ActiveWeatherPoint
 	activeWPThreshold, hasWPThreshold := lt.WeatherThreshold(activeWP)
@@ -465,6 +1145,11 @@ func simulateMove(lt *track.LoadedTrack, state *RaceState, car *CarState, gear i
 			}
 		}
 
+		// Track restartCutoffWeatherPoint progression (A-06).
+		if !reachedCutoff && reachedRestartCutoff(lt, curr, nextStarted, nextLap) {
+			reachedCutoff = true
+		}
+
 		// Check if stepping onto/past the active Ponto Meteorológico (informational flag for preview).
 		if activeWP > 0 && nextStarted && (nextLap+1) >= state.Weather.TriggerLap {
 			if wp, ok := lt.Derived.WeatherPointByCell[curr]; ok && wp == activeWP {
@@ -486,19 +1171,50 @@ func simulateMove(lt *track.LoadedTrack, state *RaceState, car *CarState, gear i
 
 	// Determine final non-accident outcome on destination cell.
 	if outcome == OutcomeTrack {
-		if finishesRace || completesLap {
+		if finishesRace {
 			outcome = OutcomeFinish
 		} else if destCell, ok := lt.CellAt(curr); ok {
 			if destCell.Oil && len(path) > 0 {
 				outcome = OutcomeOil
+			} else if completesLap {
+				outcome = OutcomeFinish
 			} else if destCell.Surface == "pit" {
 				outcome = OutcomeBoxes
 			}
+		} else if completesLap {
+			outcome = OutcomeFinish
 		}
 	}
 
+	highSpeed := isHighSpeedGear(gear)
 	wd := WearDelta{Tires: tiresLapWear}
-	causesAbandon := (car.Wear.Tires + wd.Tires) >= 7
+	if useBrake {
+		wd.Tires++
+		wd.Brakes++
+	}
+	var collisionWear WearDelta
+	var targetHitWear WearDelta
+	var gravelWear WearDelta
+	triggersRestart := false
+	causesAbandon := false
+
+	if outcome == OutcomeCollision {
+		if wouldTriggerRestart(lt, state, car, gear, reachedCutoff) {
+			triggersRestart = true
+			wd = WearDelta{}
+			causesAbandon = !car.ReserveCar
+		} else {
+			collisionWear = collisionCausadorWear(highSpeed)
+			targetHitWear = collisionTargetWear(highSpeed)
+			wd = addWearDelta(wd, collisionWear)
+		}
+	} else if outcome == OutcomeGravel {
+		gravelWear = gravelTrapWear(highSpeed)
+		wd = addWearDelta(wd, gravelWear)
+	}
+	if !triggersRestart {
+		causesAbandon = (car.Wear.Suspension+wd.Suspension) >= 10 || (car.Wear.Tires+wd.Tires) >= 7
+	}
 	var wdPtr *WearDelta
 	if !wd.IsZero() {
 		wdCopy := wd
@@ -533,23 +1249,30 @@ func simulateMove(lt *track.LoadedTrack, state *RaceState, car *CarState, gear i
 		WeatherPointNumber:     weatherPointNum,
 		WearDelta:              wdPtr,
 		CausesAbandonment:      causesAbandon,
+		TriggersRestart:        triggersRestart,
 		GravelExitTo:           gravelExitTo,
 		CollisionTargetPilotID: collisionTarget,
 	}
 
 	return moveSimulation{
-		action:        act,
-		path:          path,
-		destination:   curr,
-		outcome:       outcome,
-		crossesFinish: crossesFinish,
-		completesLap:  completesLap,
-		finishesRace:  finishesRace,
-		nextStarted:   nextStarted,
-		nextLap:       nextLap,
-		nextMaxSector: nextMaxSector,
-		tiresLapWear:  tiresLapWear,
-		causesAbandon: causesAbandon,
+		action:          act,
+		path:            path,
+		destination:     curr,
+		outcome:         outcome,
+		crossesFinish:   crossesFinish,
+		completesLap:    completesLap,
+		finishesRace:    finishesRace,
+		nextStarted:     nextStarted,
+		nextLap:         nextLap,
+		nextMaxSector:   nextMaxSector,
+		tiresLapWear:    tiresLapWear,
+		causesAbandon:   causesAbandon,
+		triggersRestart: triggersRestart,
+		reachedCutoff:   reachedCutoff,
+		collisionTarget: collisionTarget,
+		collisionWear:   collisionWear,
+		targetHitWear:   targetHitWear,
+		gravelWear:      gravelWear,
 	}
 }
 
@@ -567,10 +1290,13 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 	}
 
 	// Validate against precomputed legal AvailableActions (single source of truth).
-	legal := computeRacingMoveActions(lt, state, car)
+	legal := AvailableActions(lt, state, pilotID)
 	var matched *AvailableAction
 	for i := range legal {
 		a := &legal[i]
+		if a.Type != ActionMove {
+			continue
+		}
 		if a.Gear != nil && *a.Gear == *action.Gear &&
 			a.Direction != nil && *a.Direction == *action.Direction &&
 			a.UseBrake == action.UseBrake {
@@ -593,32 +1319,13 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 	car.Lap = sim.nextLap
 	car.MaxSectorReached = sim.nextMaxSector
 
-	if car.Gear > 4 {
+	if car.Gear > 4 || sim.reachedCutoff {
 		state.RestartWindowOpen = false
 	}
 
-	// Apply basic stop behavior for gravel/collision/oil so core races never deadlock;
-	// Ticket #18 extends these hooks with full Quadro de Eventos penalties, recovery turns, and restarts.
+	// Apply basic stop behavior for gravel/collision/oil.
 	if sim.outcome == OutcomeGravel || sim.outcome == OutcomeCollision || sim.outcome == OutcomeOil {
 		car.Gear = 0
-	}
-
-	// Apply lap tire wear (A-08: +1 only on intermediate laps 1..N-1).
-	if sim.tiresLapWear > 0 {
-		car.Wear.Tires += sim.tiresLapWear
-		if car.Wear.Tires >= 7 {
-			car.Wear.Tires = 7
-			car.Status = CarStatusAbandoned
-			state.AbandonOrder = append(state.AbandonOrder, car.PilotID)
-			car.AbandonOrder = len(state.AbandonOrder)
-		}
-	}
-
-	// Mark finished if final checkered flag crossed (A-08 guarantees no tire wear on final lap).
-	if sim.finishesRace && car.Status != CarStatusAbandoned {
-		car.Status = CarStatusFinished
-		state.FinishOrder = append(state.FinishOrder, car.PilotID)
-		car.FinishOrder = len(state.FinishOrder)
 	}
 
 	gVal := *action.Gear
@@ -639,6 +1346,19 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 		WearDelta: sim.action.WearDelta,
 	}}
 
+	// A-06: Nova Largada triggered by early low-speed collision before cutoff weather point!
+	if sim.outcome == OutcomeCollision && sim.triggersRestart {
+		events = append(events, executeNovaLargada(lt, state, car, sim.collisionTarget)...)
+		if checkRaceFinished(lt, state, false) {
+			events = append(events, Event{
+				Type:      "race_finished",
+				Standings: RankStandings(lt, state),
+				Reason:    state.FinishReason,
+			})
+		}
+		return state, events, nil
+	}
+
 	if sim.completesLap {
 		events = append(events, Event{
 			Type:           "lap_completed",
@@ -648,6 +1368,81 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 			TiresWearDelta: sim.tiresLapWear,
 			FinishedRace:   sim.finishesRace,
 		})
+	}
+
+	// Apply wear to moving car (brakes + lap + collision/gravel).
+	var moveWear WearDelta
+	if sim.action.WearDelta != nil {
+		moveWear = *sim.action.WearDelta
+	}
+	if !moveWear.IsZero() {
+		if ab, reason := applyWearDelta(&car.Wear, moveWear); ab {
+			events = append(events, abandonCar(state, car, reason))
+		}
+	}
+
+	// Apply gravel trap state and event (A-14).
+	if sim.outcome == OutcomeGravel {
+		exitCopy := sim.destination
+		dirCopy := *action.Direction
+		gw := sim.gravelWear
+		events = append(events, Event{
+			Type:          "gravel_trap",
+			PilotID:       pilotID,
+			HighSpeed:     isHighSpeedGear(*action.Gear),
+			GravelExitHex: &exitCopy,
+			GravelDir:     &dirCopy,
+			WearDelta:     &gw,
+		})
+		if car.Status != CarStatusAbandoned {
+			car.Status = CarStatusGravel
+			car.Gear = 0
+			car.GravelExitHex = &exitCopy
+			car.GravelDir = &dirCopy
+		}
+	}
+
+	// Apply collision effects to target car (Quadro de Eventos, speed band of causador).
+	if sim.outcome == OutcomeCollision && sim.collisionTarget != "" {
+		highSpeed := isHighSpeedGear(*action.Gear)
+		cw := sim.collisionWear
+		tw := sim.targetHitWear
+		events = append(events, Event{
+			Type:             "collision",
+			PilotID:          pilotID,
+			TargetPilotID:    sim.collisionTarget,
+			HighSpeed:        highSpeed,
+			TriggeredRestart: false,
+			WearDelta:        &cw,
+			TargetWearDelta:  &tw,
+		})
+		if target := state.CarByPilotID(sim.collisionTarget); target != nil && target.Status != CarStatusAbandoned {
+			if target.Status != CarStatusOilSpin && target.Status != CarStatusPitStopped {
+				target.Gear = 1
+			}
+			if ab, reason := applyWearDelta(&target.Wear, sim.targetHitWear); ab {
+				events = append(events, abandonCar(state, target, reason))
+			}
+		}
+	}
+
+	// Apply oil spin state and event (A-11: PM, zero mechanical wear).
+	if sim.outcome == OutcomeOil && car.Status != CarStatusAbandoned && !sim.finishesRace {
+		car.Status = CarStatusOilSpin
+		car.Gear = 0
+		oilTo := sim.destination
+		events = append(events, Event{
+			Type:    "oil_spin",
+			PilotID: pilotID,
+			To:      &oilTo,
+		})
+	}
+
+	// Mark finished if final checkered flag crossed (A-08 guarantees no tire wear on final lap).
+	if sim.finishesRace && car.Status != CarStatusAbandoned {
+		car.Status = CarStatusFinished
+		state.FinishOrder = append(state.FinishOrder, car.PilotID)
+		car.FinishOrder = len(state.FinishOrder)
 	}
 
 	// Check race finish rule.

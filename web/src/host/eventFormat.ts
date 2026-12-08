@@ -1,5 +1,5 @@
 import type { GameEvent, RoomSnapshot } from '../shared/protocol';
-import { formatGear, formatWeatherName } from '../shared/raceMeta';
+import { formatAbandonReason, formatDirectionShort, formatGear, formatWeatherName } from '../shared/raceMeta';
 
 export function formatEventSummary(ev: GameEvent, room?: RoomSnapshot | null): string {
   const pilotName = (id: string) => room?.pilots.find((p) => p.id === id)?.name ?? id;
@@ -31,6 +31,24 @@ export function formatEventSummary(ev: GameEvent, room?: RoomSnapshot | null): s
       return ev.finishedRace
         ? `${pilotName(ev.pilotId)} cruzou a Linha de Chegada!`
         : `${pilotName(ev.pilotId)} completou a volta ${ev.lap}/${ev.totalLaps}`;
+    case 'collision':
+      return `Colisão (${ev.highSpeed ? 'Alta' : 'Baixa'}): ${pilotName(ev.pilotId)} atingiu ${pilotName(ev.targetPilotId)}${ev.triggeredRestart ? ' (Nova Largada)' : ''}`;
+    case 'gravel_trap':
+      return `${pilotName(ev.pilotId)} atolou na Brita (${ev.highSpeed ? 'Alta' : 'Baixa'})`;
+    case 'oil_spin':
+      return `${pilotName(ev.pilotId)} sofreu Derrapagem na Mancha de Óleo`;
+    case 'oil_straightened':
+      return `${pilotName(ev.pilotId)} endireitou o carro após Derrapagem (${formatDirectionShort(ev.direction)})`;
+    case 'gravel_returned':
+      return `${pilotName(ev.pilotId)} retornou da Brita em 1ª (${formatDirectionShort(ev.direction)})`;
+    case 'stayed_stopped':
+      return `${pilotName(ev.pilotId)} permaneceu em Ponto Morto (${ev.reason})`;
+    case 'restart_triggered':
+      return ev.causadorAbandoned
+        ? `Nova Largada #${ev.restartCount}! ${pilotName(ev.pilotId)} em Abandono (sem Carro Reserva)`
+        : `Nova Largada #${ev.restartCount}! Colisão de ${pilotName(ev.pilotId)} (Carro Reserva consumido)`;
+    case 'car_abandoned':
+      return `${pilotName(ev.pilotId)} sofreu Abandono (${formatAbandonReason(ev.reason)})`;
     case 'race_finished':
       return ev.reason === 'host_early_finish'
         ? 'Corrida encerrada antecipadamente pelo Anfitrião'

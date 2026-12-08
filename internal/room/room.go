@@ -357,6 +357,7 @@ func (r *Room) SetPilotIntent(token string, actionID *string) (IntentEvent, erro
 		Destination:       matched.Destination,
 		Outcome:           matched.Outcome,
 		CausesAbandonment: matched.CausesAbandonment,
+		TriggersRestart:   matched.TriggersRestart,
 		GravelExitTo:      matched.GravelExitTo,
 	}
 	evt := IntentEvent{

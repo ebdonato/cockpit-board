@@ -287,9 +287,9 @@ func TestMovementAnglesA02AndVLDropDirectReductionA07(t *testing.T) {
 	st60 := startRacing(60)
 	p1 := st60.ActivePilotID()
 	acts60 := engine.AvailableActions(lt, st60, p1)
-	// Car 1 is in 1st gear with VL=6 => legal gears [1, 2], 3 directions each => 6 actions.
-	if len(acts60) != 6 {
-		t.Fatalf("expected 6 actions (gears 1..2 x 3 dirs) for 60deg, got %d", len(acts60))
+	// Car 1 is in 1st gear with VL=6 => legal gears [1, 2], 3 directions each x (no brake + brake) => 12 actions.
+	if len(acts60) != 12 {
+		t.Fatalf("expected 12 actions (gears 1..2 x 3 dirs x brake off/on) for 60deg, got %d", len(acts60))
 	}
 	car1 := st60.CarByPilotID(p1)
 	reverseDir := (car1.Direction + 3) % 6
@@ -317,8 +317,8 @@ func TestMovementAnglesA02AndVLDropDirectReductionA07(t *testing.T) {
 	st120 := startRacing(120)
 	p120 := st120.ActivePilotID()
 	acts120 := engine.AvailableActions(lt, st120, p120)
-	if len(acts120) != 10 { // gears [1,2] x 5 dirs
-		t.Fatalf("expected 10 actions (gears 1..2 x 5 dirs) for 120deg, got %d", len(acts120))
+	if len(acts120) != 20 { // gears [1,2] x 5 dirs x brake off/on
+		t.Fatalf("expected 20 actions (gears 1..2 x 5 dirs x brake off/on) for 120deg, got %d", len(acts120))
 	}
 	rev120 := (st120.CarByPilotID(p120).Direction + 3) % 6
 	for _, a := range acts120 {
@@ -341,8 +341,8 @@ func TestMovementAnglesA02AndVLDropDirectReductionA07(t *testing.T) {
 		t.Fatalf("expected VL=4 limiter=5 mismatch=true, got vl=%d lim=%v mismatch=%v", vl, lim, mismatch)
 	}
 	actsA07 := engine.AvailableActions(lt, stA07, p1)
-	if len(actsA07) != 3 { // only gear 4 x 3 dirs
-		t.Fatalf("A-07: expected 3 actions (direct reduction to gear 4 x 3 dirs), got %d", len(actsA07))
+	if len(actsA07) != 6 { // only gear 4 x 3 dirs x brake off/on
+		t.Fatalf("A-07: expected 6 actions (direct reduction to gear 4 x 3 dirs x brake off/on), got %d", len(actsA07))
 	}
 	for _, a := range actsA07 {
 		if *a.Gear != 4 {
@@ -429,7 +429,7 @@ func TestLapCountingAntiReverse3SectorsAndA08FinalLapNoTireWear(t *testing.T) {
 	actsInter := engine.AvailableActions(lt, stInter, p1)
 	var lapAct *engine.AvailableAction
 	for i := range actsInter {
-		if *actsInter[i].Gear == 1 && *actsInter[i].Direction == 3 {
+		if *actsInter[i].Gear == 1 && !actsInter[i].UseBrake && *actsInter[i].Direction == 3 {
 			lapAct = &actsInter[i]
 		}
 	}

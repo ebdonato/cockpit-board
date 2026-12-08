@@ -384,6 +384,7 @@
         "weatherPointNumber": { "type": "integer", "minimum": 1, "maximum": 6 },
         "wearDelta": { "$ref": "#/$defs/WearDelta" },
         "causesAbandonment": { "type": "boolean" },
+        "triggersRestart": { "type": "boolean" },
         "gravelExitTo": { "$ref": "#/$defs/HexCoord" },
         "collisionTargetPilotId": { "type": "string" }
       }
@@ -408,6 +409,7 @@
         "destination": { "$ref": "#/$defs/HexCoord" },
         "outcome": { "$ref": "#/$defs/MoveOutcome" },
         "causesAbandonment": { "type": "boolean" },
+        "triggersRestart": { "type": "boolean" },
         "gravelExitTo": { "$ref": "#/$defs/HexCoord" }
       }
     },
@@ -442,7 +444,8 @@
         "tireType": { "type": "string", "enum": ["slick", "rain"] },
         "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
         "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
-        "useBrake": { "type": "boolean" }
+        "useBrake": { "type": "boolean" },
+        "destination": { "$ref": "#/$defs/HexCoord" }
       }
     },
     "PilotActionRequest": {
@@ -897,6 +900,109 @@
             "totalLaps": { "type": "integer", "minimum": 1, "maximum": 15 },
             "tiresWearDelta": { "type": "integer", "minimum": 0, "maximum": 1 },
             "finishedRace": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "targetPilotId", "highSpeed", "triggeredRestart"],
+          "properties": {
+            "type": { "const": "collision" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "targetPilotId": { "type": "string", "minLength": 1 },
+            "highSpeed": { "type": "boolean" },
+            "triggeredRestart": { "type": "boolean" },
+            "wearDelta": { "$ref": "#/$defs/WearDelta" },
+            "targetWearDelta": { "$ref": "#/$defs/WearDelta" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "highSpeed", "gravelExitHex", "gravelDir"],
+          "properties": {
+            "type": { "const": "gravel_trap" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "highSpeed": { "type": "boolean" },
+            "gravelExitHex": { "$ref": "#/$defs/HexCoord" },
+            "gravelDir": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "wearDelta": { "$ref": "#/$defs/WearDelta" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "to"],
+          "properties": {
+            "type": { "const": "oil_spin" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "to": { "$ref": "#/$defs/HexCoord" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "direction", "to"],
+          "properties": {
+            "type": { "const": "oil_straightened" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "to": { "$ref": "#/$defs/HexCoord" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "from", "to", "direction", "outcome"],
+          "properties": {
+            "type": { "const": "gravel_returned" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "from": { "$ref": "#/$defs/HexCoord" },
+            "to": { "$ref": "#/$defs/HexCoord" },
+            "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "outcome": { "$ref": "#/$defs/MoveOutcome" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "to", "reason"],
+          "properties": {
+            "type": { "const": "stayed_stopped" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "to": { "$ref": "#/$defs/HexCoord" },
+            "reason": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "restartCount", "causadorAbandoned", "gridOrder"],
+          "properties": {
+            "type": { "const": "restart_triggered" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "restartCount": { "type": "integer", "minimum": 1, "maximum": 2 },
+            "causadorAbandoned": { "type": "boolean" },
+            "gridOrder": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "reason", "abandonOrder"],
+          "properties": {
+            "type": { "const": "car_abandoned" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "reason": {
+              "type": "string",
+              "enum": ["suspension", "tires", "no_reserve_car", "manual"]
+            },
+            "abandonOrder": { "type": "integer", "minimum": 1, "maximum": 6 }
           }
         },
         {

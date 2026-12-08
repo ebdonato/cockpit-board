@@ -84,3 +84,30 @@ export function formatAngleLabel(deg: number): string {
   if (deg === 0) return '0°';
   return deg > 0 ? `+${deg}°` : `${deg}°`;
 }
+
+export const DIRECTION_LABELS = [
+  'Dir. 0 (0°)',
+  'Dir. 1 (60°)',
+  'Dir. 2 (120°)',
+  'Dir. 3 (180°)',
+  'Dir. 4 (240°)',
+  'Dir. 5 (300°)',
+] as const;
+
+export function formatDirectionShort(dir: number): string {
+  const norm = ((dir % 6) + 6) % 6;
+  return `D${norm}`;
+}
+
+export function formatAbandonReason(reason: 'suspension' | 'tires' | 'no_reserve_car' | 'manual'): string {
+  switch (reason) {
+    case 'suspension':
+      return 'Suspensão 10';
+    case 'tires':
+      return 'Pneus 7';
+    case 'no_reserve_car':
+      return 'Sem Carro Reserva';
+    case 'manual':
+      return 'Abandono manual';
+  }
+}
