@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cockpit-digital.local/schemas/v1/save.schema.json",
+  "title": "Cockpit Digital Save File v1",
+  "description": "Portable self-contained race save format (*.save.json, ADR-0004) with canonical primitive state, read-only event log, embedded track, and optional informative SHA-256 integrity checksum.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "savedAt",
+    "settings",
+    "state",
+    "events",
+    "track"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "savedAt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "settings": {
+      "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/RoomSettings"
+    },
+    "state": {
+      "$ref": "#/$defs/CanonicalRaceState"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/GameEvent"
+      }
+    },
+    "track": {
+      "$ref": "https://cockpit-digital.local/schemas/v1/track.schema.json"
+    },
+    "integrity": {
+      "$ref": "#/$defs/IntegrityBlock"
+    }
+  },
+  "$defs": {
+    "IntegrityBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "digest"],
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "SavedWeatherState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inPlayDeck",
+        "currentWeather",
+        "activeWeatherPoint",
+        "triggerLap"
+      ],
+      "properties": {
+        "inPlayDeck": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "enum": ["sun", "rain"]
+          }
+        },
+        "currentWeather": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/WeatherType"
+        },
+        "activeWeatherPoint": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "triggerLap": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "SavedCarState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pilotId",
+        "name",
+        "color",
+        "gridPosition",
+        "q",
+        "r",
+        "direction",
+        "gear",
+        "status",
+        "tireType",
+        "wear",
+        "reserveCar",
+        "lap",
+        "started",
+        "sectorStage"
+      ],
+      "properties": {
+        "pilotId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "color": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/CarColor"
+        },
+        "gridPosition": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "q": { "type": "integer" },
+        "r": { "type": "integer" },
+        "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "status": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/CarStatus"
+        },
+        "tireType": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/TireType"
+        },
+        "wear": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/WearTracks"
+        },
+        "reserveCar": { "type": "boolean" },
+        "lap": { "type": "integer", "minimum": 0 },
+        "started": { "type": "boolean" },
+        "sectorStage": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "gravelExitHex": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/HexCoord"
+        },
+        "gravelDir": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "lastLaunchRoll": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 6 }
+        }
+      }
+    },
+    "CanonicalRaceState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "subphase",
+        "round",
+        "turnOrder",
+        "activeIndex",
+        "restartCount",
+        "restartWindowOpen",
+        "weather",
+        "cars",
+        "finishOrder",
+        "abandonOrder"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": ["starting", "racing", "paused", "finished"]
+        },
+        "subphase": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/RaceSubphase"
+        },
+        "round": { "type": "integer", "minimum": 0 },
+        "turnOrder": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "activeIndex": { "type": "integer", "minimum": 0 },
+        "restartCount": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "restartWindowOpen": { "type": "boolean" },
+        "weather": { "$ref": "#/$defs/SavedWeatherState" },
+        "cars": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/SavedCarState" }
+        },
+        "finishOrder": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "abandonOrder": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "finishReason": { "type": "string" }
+      }
+    }
+  }
+}

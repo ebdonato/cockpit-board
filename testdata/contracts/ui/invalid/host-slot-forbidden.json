@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "hijack-host",
+  "name": "Tentativa Host",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {
+    "host": {
+      "entry": "host.html"
+    }
+  }
+}

@@ -259,6 +259,52 @@ export interface UiSlots {
   controller: string;
 }
 
+export interface UiPackSummary {
+  id: string;
+  slug: string;
+  name: string;
+  version: string;
+  protocolVersion: 1;
+  author?: string;
+  description?: string;
+  hasBoard: boolean;
+  hasController: boolean;
+  source: 'directory';
+}
+
+export interface UiValidationError {
+  code: string;
+  message: string;
+  field?: string;
+}
+
+export interface InvalidUiPackDiagnostic {
+  slug: string;
+  fileName: string;
+  errors: UiValidationError[];
+}
+
+export interface HostUisResponse {
+  slots: UiSlots;
+  packs: UiPackSummary[];
+  invalidPacks: InvalidUiPackDiagnostic[];
+}
+
+export interface HostUiSelectRequest {
+  board?: string;
+  controller?: string;
+}
+
+export interface HostUiSelectResponse {
+  slots: UiSlots;
+}
+
+export interface TrackValidateResponse {
+  valid: boolean;
+  track?: TrackSummary;
+  errors?: TrackValidationError[];
+}
+
 export interface ServerInfo {
   app: 'cockpit-digital';
   version: string;

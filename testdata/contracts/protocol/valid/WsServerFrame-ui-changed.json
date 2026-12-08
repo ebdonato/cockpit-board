@@ -1,0 +1,7 @@
+{
+  "type": "ui_changed",
+  "slots": {
+    "board": "retro-board",
+    "controller": "official"
+  }
+}

@@ -64,7 +64,8 @@ func main() {
 		}
 	}
 
-	tracksDir := resolveTracksDir()
+	tracksDir := resolveExecutableSubdir("tracks")
+	uisDir := resolveExecutableSubdir("uis")
 	r := room.New(loadedTrack, room.RealClock{})
 	srv := server.New(r, server.Config{
 		Version:   version,
@@ -73,6 +74,7 @@ func main() {
 		LANURLs:   lanURLs,
 		Offline:   offline,
 		TracksDir: tracksDir,
+		UIsDir:    uisDir,
 	})
 	defer srv.Close()
 
@@ -122,7 +124,7 @@ func main() {
 	}
 }
 
-func resolveTracksDir() string {
+func resolveExecutableSubdir(sub string) string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -130,7 +132,7 @@ func resolveTracksDir() string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	return filepath.Join(filepath.Dir(exe), "tracks")
+	return filepath.Join(filepath.Dir(exe), sub)
 }
 
 func detectPrivateIPv4s() []string {

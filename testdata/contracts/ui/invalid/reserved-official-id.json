@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "official",
+  "name": "Oficial Falso",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {
+    "board": {
+      "entry": "index.html"
+    }
+  }
+}

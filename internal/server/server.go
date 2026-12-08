@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"github.com/ebdonato/cockpit-board/internal/engine"
 	"github.com/ebdonato/cockpit-board/internal/room"
 	"github.com/ebdonato/cockpit-board/internal/track"
+	"github.com/ebdonato/cockpit-board/internal/uipkg"
 )
 
 // Config holds runtime metadata and optional embedded filesystem overrides for Server.
@@ -26,6 +28,8 @@ type Config struct {
 	Offline      bool
 	TracksDir    string
 	TrackCatalog *track.Catalog
+	UIsDir       string
+	UIManager    *uipkg.Manager
 	WebDistFS    fs.FS
 	SchemasFS    fs.FS
 }
@@ -34,6 +38,7 @@ type Config struct {
 type Server struct {
 	room      *room.Room
 	catalog   *track.Catalog
+	uiManager *uipkg.Manager
 	cfg       Config
 	mux       *http.ServeMux
 	webFS     fs.FS
@@ -111,9 +116,16 @@ func New(r *room.Room, cfg Config) *Server {
 		catalog.Discover()
 	}
 
+	uiManager := cfg.UIManager
+	if uiManager == nil {
+		uiManager = uipkg.NewManager(cfg.UIsDir)
+		uiManager.Discover()
+	}
+
 	s := &Server{
 		room:      r,
 		catalog:   catalog,
+		uiManager: uiManager,
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
 		webFS:     webFS,
@@ -153,6 +165,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/track", withOpenCORS(s.handleTrack))
 	s.mux.HandleFunc("/api/v1/events", withOpenCORS(s.handleEvents))
 	s.mux.HandleFunc("/api/v1/tracks", withOpenCORS(s.handleTracksList))
+	s.mux.HandleFunc("/api/v1/tracks/validate", withOpenCORS(s.handleTracksValidate))
 	s.mux.HandleFunc("/api/v1/tracks/{id}", withOpenCORS(s.handleTrackByID))
 
 	// Pilot session, profile, intent & action routes (CORS open, Bearer auth)
@@ -180,11 +193,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/host/tracks", withHostGuard(s.handleHostTracksList))
 	s.mux.HandleFunc("/api/v1/host/tracks/select", withHostGuard(s.handleHostTracksSelect))
 	s.mux.HandleFunc("/api/v1/host/tracks/upload", withHostGuard(s.handleHostTracksUpload))
+	s.mux.HandleFunc("/api/v1/host/uis", withHostGuard(s.handleHostUIsList))
+	s.mux.HandleFunc("/api/v1/host/uis/select", withHostGuard(s.handleHostUIsSelect))
 
 	// WebSocket endpoint
 	s.mux.HandleFunc("/ws/v1", s.handleWS)
 
-	// Embedded MPA static frontend routes
+	// Strictly confined static assets for local UI packs
+	s.mux.HandleFunc("/uis/{id}/{path...}", s.handleUIPackStatic)
+
+	// Embedded MPA static frontend routes (with dynamic board/controller slot routing)
 	s.mux.HandleFunc("/", s.handleWeb)
 }
 
@@ -223,6 +241,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	playURL := s.playURL()
 	isLoopback := isLoopbackRemoteAddr(r.RemoteAddr) && isAllowedLoopbackHost(r.Host)
 
+	activeSlots := s.uiManager.ActiveSlots()
 	writeJSON(w, http.StatusOK, serverInfoResponse{
 		App:             "cockpit-digital",
 		Version:         s.cfg.Version,
@@ -234,8 +253,8 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		Offline:         s.cfg.Offline,
 		IsLoopback:      isLoopback,
 		UISlots: uiSlots{
-			Board:      "official",
-			Controller: "official",
+			Board:      activeSlots.Board,
+			Controller: activeSlots.Controller,
 		},
 	})
 }
@@ -597,7 +616,49 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Rota da API não encontrada.", nil)
 		return
 	}
+	if hasRawTraversal(r) {
+		writeError(w, http.StatusForbidden, "PATH_TRAVERSAL_BLOCKED", "Acesso fora do diretório permitido bloqueado.", nil)
+		return
+	}
 
+	// Replaceable board slot (/) with safe fallback to official built-in HTML
+	if r.URL.Path == "/" {
+		if entryPath, _, ok := s.uiManager.ResolveSlotEntry(uipkg.SlotBoard); ok {
+			if serveLocalFile(w, r, entryPath, true) {
+				return
+			}
+		}
+		s.serveOfficialHTML(w, "index.html", true)
+		return
+	}
+
+	// Replaceable controller slot (/play, /play/) with safe fallback to official built-in HTML
+	if r.URL.Path == "/play" || r.URL.Path == "/play/" {
+		if entryPath, _, ok := s.uiManager.ResolveSlotEntry(uipkg.SlotController); ok {
+			if serveLocalFile(w, r, entryPath, true) {
+				return
+			}
+		}
+		s.serveOfficialHTML(w, "play.html", true)
+		return
+	}
+
+	// Relative assets under /play/... for active custom controller pack
+	if strings.HasPrefix(r.URL.Path, "/play/") {
+		rel := strings.TrimPrefix(r.URL.Path, "/play/")
+		if resolved, err := s.uiManager.ResolveSlotAsset(uipkg.SlotController, rel); err == nil {
+			if serveLocalFile(w, r, resolved, false) {
+				return
+			}
+		} else if errors.Is(err, uipkg.ErrPathTraversal) {
+			writeError(w, http.StatusForbidden, "PATH_TRAVERSAL_BLOCKED", "Acesso fora da pasta do pacote de interface bloqueado.", nil)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+
+	// Always-official MPA entrypoints (/host, /about, /guide, /create) — NEVER replaceable by local packs!
 	if target, ok := mpaEntrypoints[r.URL.Path]; ok {
 		if r.URL.Path == "/host" || r.URL.Path == "/host/" {
 			if status, code, msg, ok := validateHostAccess(r); !ok {
@@ -605,19 +666,11 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if data, err := fs.ReadFile(s.webFS, target); err == nil {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Cockpit Digital</title></head><body><h1>Cockpit Digital</h1><p>Interface web ainda não compilada. Execute <code>bun run build</code> em <code>web/</code> antes de compilar o executável Go.</p></body></html>")
+		s.serveOfficialHTML(w, target, false)
 		return
 	}
 
-	// Serve static assets (JS, CSS, SVG, etc.)
+	// Serve official embedded static assets FIRST so /host, /about, /guide, /create bundles can NEVER be shadowed.
 	cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if cleanPath != "" && cleanPath != "." {
 		if f, err := s.webFS.Open(cleanPath); err == nil {
@@ -625,9 +678,37 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 			http.FileServer(http.FS(s.webFS)).ServeHTTP(w, r)
 			return
 		}
+
+		// Try confined assets for active custom board pack, then active custom controller pack.
+		for _, slot := range []uipkg.SlotName{uipkg.SlotBoard, uipkg.SlotController} {
+			resolved, err := s.uiManager.ResolveSlotAsset(slot, cleanPath)
+			if err == nil {
+				if serveLocalFile(w, r, resolved, false) {
+					return
+				}
+			} else if errors.Is(err, uipkg.ErrPathTraversal) {
+				writeError(w, http.StatusForbidden, "PATH_TRAVERSAL_BLOCKED", "Acesso fora da pasta do pacote de interface bloqueado.", nil)
+				return
+			}
+		}
 	}
 
 	http.NotFound(w, r)
+}
+
+func (s *Server) serveOfficialHTML(w http.ResponseWriter, target string, noStore bool) {
+	if noStore {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	if data, err := fs.ReadFile(s.webFS, target); err == nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Cockpit Digital</title></head><body><h1>Cockpit Digital</h1><p>Interface web ainda não compilada. Execute <code>bun run build</code> em <code>web/</code> antes de compilar o executável Go.</p></body></html>")
 }
 
 func decodeStrictJSON(body io.Reader, dst any) error {

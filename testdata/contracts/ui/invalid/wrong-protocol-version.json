@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "future-protocol",
+  "name": "Protocolo Futuro",
+  "version": "1.0.0",
+  "protocolVersion": 2,
+  "slots": {
+    "board": {
+      "entry": "index.html"
+    }
+  }
+}

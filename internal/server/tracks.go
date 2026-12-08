@@ -33,6 +33,12 @@ type hostTrackUploadResponse struct {
 	Room  room.Snapshot      `json:"room"`
 }
 
+type trackValidateResponse struct {
+	Valid  bool                    `json:"valid"`
+	Track  *track.TrackSummary     `json:"track,omitempty"`
+	Errors []track.ValidationError `json:"errors,omitempty"`
+}
+
 func (s *Server) activeTrackID() string {
 	if lt := s.room.Track(); lt != nil {
 		return lt.Def.ID
@@ -179,6 +185,54 @@ func (s *Server) handleHostTracksUpload(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, hostTrackUploadResponse{
 		Track: track.Summarize(loaded, "upload", ""),
 		Room:  snap,
+	})
+}
+
+func (s *Server) handleTracksValidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	raw, err := readUploadedTrackBytes(w, r)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE",
+				"O envio excedeu o limite máximo permitido para arquivo de Pista (1 MB).", nil)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "INVALID_UPLOAD", err.Error(), nil)
+		return
+	}
+	if len(raw) > track.MaxFileSizeBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE",
+			"O arquivo de Pista excede o limite máximo permitido de 1 MB.", nil)
+		return
+	}
+	loaded, err := track.Parse(raw)
+	if err != nil {
+		var report *track.ValidationReportError
+		if errors.As(err, &report) {
+			writeJSON(w, http.StatusOK, trackValidateResponse{
+				Valid:  false,
+				Errors: report.Errors,
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, trackValidateResponse{
+			Valid: false,
+			Errors: []track.ValidationError{{
+				Code:    "INVALID_TRACK",
+				Message: err.Error(),
+				Element: "file",
+			}},
+		})
+		return
+	}
+	summary := track.Summarize(loaded, "upload", "")
+	writeJSON(w, http.StatusOK, trackValidateResponse{
+		Valid: true,
+		Track: &summary,
 	})
 }
 
