@@ -17,3 +17,9 @@ var DefaultTrackJSON []byte
 //
 //go:embed web/dist
 var WebDistFS embed.FS
+
+// WebIconsFS embeds the generated shared favicon assets (favicon.svg, favicon.ico,
+// apple-touch-icon.png) so they are always served even before the Vite build.
+//
+//go:embed web/public/favicon.svg web/public/favicon.ico web/public/apple-touch-icon.png
+var WebIconsFS embed.FS
