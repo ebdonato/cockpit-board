@@ -2,6 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
+import {
+  canonicalizeJson,
+  computeSaveIntegrityDigest,
+  sha256Hex,
+} from '../shared/saveIntegrity';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
 const schemasDir = resolve(repoRoot, 'schemas', 'v1');
@@ -42,7 +47,7 @@ function defNameFromFixture(filename: string): string {
 }
 
 describe('Cross-language JSON Schema Draft 2020-12 contracts (TypeScript)', () => {
-  const { validateTrack, validateUi, validateProtocolDef } = createValidator();
+  const { validateTrack, validateUi, validateSave, validateProtocolDef } = createValidator();
 
   it('validates the embedded default tracks/interlagos.track.json', () => {
     const interlagos = loadJson(resolve(repoRoot, 'tracks', 'interlagos.track.json'));
@@ -91,5 +96,53 @@ describe('Cross-language JSON Schema Draft 2020-12 contracts (TypeScript)', () =
   it.each(invalidUiFiles)('rejects invalid ui manifest fixture: %s', (file) => {
     const data = loadJson(resolve(fixturesDir, 'ui', 'invalid', file));
     expect(validateUi(data)).toBe(false);
+  });
+
+  const validSaveFiles = readdirSync(resolve(fixturesDir, 'save', 'valid'));
+  it.each(validSaveFiles)('accepts valid save fixture: %s', (file) => {
+    const data = loadJson(resolve(fixturesDir, 'save', 'valid', file));
+    const ok = validateSave(data);
+    expect(ok, JSON.stringify(validateSave.errors)).toBe(true);
+  });
+
+  const invalidSaveFiles = readdirSync(resolve(fixturesDir, 'save', 'invalid'));
+  it.each(invalidSaveFiles)('rejects invalid save fixture: %s', (file) => {
+    const data = loadJson(resolve(fixturesDir, 'save', 'invalid', file));
+    expect(validateSave(data)).toBe(false);
+  });
+
+  const jcsVectors = loadJson(resolve(fixturesDir, 'save', 'jcs-vectors.json')) as Array<{
+    name: string;
+    input: unknown;
+    canonical: string;
+    sha256: string;
+  }>;
+  it.each(jcsVectors)('matches RFC 8785 canonical JSON and SHA-256 vector: $name', (vec) => {
+    const canonical = canonicalizeJson(vec.input);
+    expect(canonical).toBe(vec.canonical);
+    expect(sha256Hex(canonical)).toBe(vec.sha256);
+  });
+
+  it('computes identical save integrity digest regardless of key order, indentation, or embedded integrity block', () => {
+    const raw = readFileSync(
+      resolve(fixturesDir, 'save', 'valid', 'racing-no-integrity.save.json'),
+      'utf8',
+    );
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const digest1 = computeSaveIntegrityDigest(parsed);
+    expect(digest1).toBe('fb4797061b2042e2ac7dd645fa6b5c78804f9027699166f22943f18fc875a11e');
+
+    // Reorder top-level keys and add integrity block.
+    const reordered: Record<string, unknown> = {
+      integrity: { algorithm: 'sha256', digest: digest1 },
+      track: parsed.track,
+      events: parsed.events,
+      state: parsed.state,
+      settings: parsed.settings,
+      savedAt: parsed.savedAt,
+      schemaVersion: parsed.schemaVersion,
+    };
+    const digest2 = computeSaveIntegrityDigest(reordered);
+    expect(digest2).toBe(digest1);
   });
 });

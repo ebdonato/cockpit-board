@@ -499,7 +499,93 @@
         },
         "undoBlockedByLaunch": {
           "type": "boolean"
+        },
+        "autosave": {
+          "$ref": "#/$defs/AutosaveStatus"
         }
+      }
+    },
+    "SaveIntegrityReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "actualDigest"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["valid", "missing", "mismatch"]
+        },
+        "expectedDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "actualDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "warning": {
+          "type": "string"
+        }
+      }
+    },
+    "AutosaveSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trackId",
+        "trackName",
+        "savedAt",
+        "phase",
+        "round",
+        "leaderLap",
+        "totalLaps",
+        "pilotCount",
+        "activePilotCount",
+        "integrityStatus"
+      ],
+      "properties": {
+        "trackId": { "type": "string", "minLength": 1 },
+        "trackName": { "type": "string", "minLength": 1 },
+        "savedAt": { "type": "string", "minLength": 1 },
+        "phase": { "type": "string", "enum": ["starting", "racing", "paused", "finished"] },
+        "round": { "type": "integer", "minimum": 0 },
+        "leaderLap": { "type": "integer", "minimum": 0 },
+        "totalLaps": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "pilotCount": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "activePilotCount": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "integrityStatus": { "type": "string", "enum": ["valid", "missing", "mismatch"] },
+        "integrityWarning": { "type": "string" }
+      }
+    },
+    "AutosaveStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "corrupt", "storageDegraded", "usingFallbackDir"],
+      "properties": {
+        "available": { "type": "boolean" },
+        "corrupt": { "type": "boolean" },
+        "storageDegraded": { "type": "boolean" },
+        "storageWarning": { "type": "string" },
+        "usingFallbackDir": { "type": "boolean" },
+        "path": { "type": "string" },
+        "corruptError": { "type": "string" },
+        "summary": { "$ref": "#/$defs/AutosaveSummary" }
+      }
+    },
+    "HostSaveLoadResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["room", "integrity"],
+      "properties": {
+        "room": { "$ref": "#/$defs/RoomSnapshot" },
+        "integrity": { "$ref": "#/$defs/SaveIntegrityReport" }
+      }
+    },
+    "SessionClaimRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pilotId"],
+      "properties": {
+        "pilotId": { "type": "string", "minLength": 1, "maxLength": 64 }
       }
     },
     "EventTransition": {
@@ -1232,6 +1318,35 @@
           "required": ["type"],
           "properties": {
             "type": { "const": "room_reset" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "phase", "trackId", "trackName"],
+          "properties": {
+            "type": { "const": "save_loaded" },
+            "phase": { "type": "string", "enum": ["seat_claim", "finished"] },
+            "trackId": { "type": "string", "minLength": 1 },
+            "trackName": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "seat_claimed" },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "seat_released" },
+            "pilotId": { "type": "string", "minLength": 1 }
           }
         }
       ]

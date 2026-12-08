@@ -13,5 +13,6 @@ web/dist/*
 # Local runtime files
 autosave.save.json
 *.save.json
+!testdata/contracts/save/**/*.save.json
 .DS_Store
 Thumbs.db

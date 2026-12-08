@@ -1,0 +1,48 @@
+[
+  {
+    "name": "empty-object",
+    "input": {},
+    "canonical": "{}",
+    "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+    "name": "unsorted-keys-unicode-ptbr-html-chars",
+    "input": {
+      "c": [true, false, null, 0, -12, 45.5],
+      "b": "ação & café <1>",
+      "a": 1
+    },
+    "canonical": "{\"a\":1,\"b\":\"ação & café <1>\",\"c\":[true,false,null,0,-12,45.5]}",
+    "sha256": "838ba394a53c48f77716b1144b1e6a6d96d76ca719f3521d7790689013b0babc"
+  },
+  {
+    "name": "rfc8785-numbers",
+    "input": {
+      "numbers": [333333333.33333329, 1e30, 4.50, 2e-6, 0.0000002, -0.0]
+    },
+    "canonical": "{\"numbers\":[333333333.3333333,1e+30,4.5,0.000002,2e-7,0]}",
+    "sha256": "13b906b2df5599124e569175ed4ecce8c333d275d84c41740cbd3ba4aecac6a4"
+  },
+  {
+    "name": "control-and-quote-escapes",
+    "input": {
+      "z": 2,
+      "\\": "slash",
+      "\"": "quote",
+      "\r": "cr",
+      "a": 1
+    },
+    "canonical": "{\"\\r\":\"cr\",\"\\\"\":\"quote\",\"\\\\\":\"slash\",\"a\":1,\"z\":2}",
+    "sha256": "3986fcb0322fe8094c7dbb89408447a2e04b7f58a84b3a59fec7a4d075c8f00d"
+  },
+  {
+    "name": "rfc8785-utf16-code-unit-key-sorting",
+    "input": {
+      "\ufb33": "Dalet",
+      "\u20ac": "Euro",
+      "😀": "Smile"
+    },
+    "canonical": "{\"€\":\"Euro\",\"😀\":\"Smile\",\"דּ\":\"Dalet\"}",
+    "sha256": "beb05c1c3eac0c63c8f8b39b40d9ab361f8d7a4a128149200dd0c7348490476f"
+  }
+]

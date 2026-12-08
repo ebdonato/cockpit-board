@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "savedAt": "2026-12-08T19:00:00Z",
+  "settings": {
+    "totalLaps": 7,
+    "weatherDeck": { "sun": 6, "rain": 6 },
+    "maxTurnAngleDeg": 60,
+    "turnOrder": "fixed",
+    "finishRule": "all_finish"
+  },
+  "state": {
+    "phase": "racing",
+    "subphase": "",
+    "round": 1,
+    "turnOrder": ["pilot-1"],
+    "activeIndex": 0,
+    "restartCount": 0,
+    "restartWindowOpen": false,
+    "weather": {
+      "inPlayDeck": ["sun", "rain", "sun", "sun", "rain", "sun", "rain", "rain", "sun", "rain"],
+      "currentWeather": "sun",
+      "activeWeatherPoint": 1,
+      "triggerLap": 1
+    },
+    "cars": [
+      {
+        "pilotId": "pilot-1",
+        "name": "Ayrton",
+        "color": "yellow",
+        "gridPosition": 1,
+        "q": 5,
+        "r": 0,
+        "direction": 0,
+        "gear": 1,
+        "status": "racing",
+        "tireType": "slick",
+        "wear": { "suspension": 0, "tires": 0, "spoiler": 0, "brakes": 0 },
+        "reserveCar": true,
+        "lap": 0,
+        "started": true,
+        "maxSectorReached": 0
+      }
+    ],
+    "finishOrder": [],
+    "abandonOrder": []
+  },
+  "events": [],
+  "track": { "schemaVersion": 1 }
+}

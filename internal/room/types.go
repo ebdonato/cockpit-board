@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ebdonato/cockpit-board/internal/engine"
+	"github.com/ebdonato/cockpit-board/internal/save"
 	"github.com/ebdonato/cockpit-board/internal/track"
 )
 
@@ -112,6 +113,34 @@ func (s Settings) toEngineSettings() engine.Settings {
 	}
 }
 
+func fromEngineSettings(s engine.Settings) Settings {
+	return Settings{
+		TotalLaps: s.TotalLaps,
+		WeatherDeck: WeatherDeckConfig{
+			Sun:  s.WeatherDeck.Sun,
+			Rain: s.WeatherDeck.Rain,
+		},
+		MaxTurnAngleDeg: s.MaxTurnAngleDeg,
+		TurnOrder:       TurnOrderMode(s.TurnOrder),
+		FinishRule:      FinishRule(s.FinishRule),
+	}
+}
+
+// AutosaveStore abstracts atomic local auto-save persistence (ADR-0004).
+type AutosaveStore interface {
+	Inspect() save.AutosaveStatus
+	Status() save.AutosaveStatus
+	SaveBytes(data []byte) error
+	Load() (*save.DecodedSave, error)
+	Discard() (save.AutosaveStatus, error)
+}
+
+// SaveLoadResult is returned when loading a *.save.json file or resuming autosave.
+type SaveLoadResult struct {
+	Room      Snapshot             `json:"room"`
+	Integrity save.IntegrityReport `json:"integrity"`
+}
+
 // SettingsPatch allows partial or full updates to Settings in Lobby.
 type SettingsPatch struct {
 	TotalLaps       *int               `json:"totalLaps,omitempty"`
@@ -183,9 +212,10 @@ type EventsResponse struct {
 
 // HostExtras carries host-only metadata on authenticated host WS frames.
 type HostExtras struct {
-	CanUndo             bool `json:"canUndo"`
-	UndoDepth           int  `json:"undoDepth"`
-	UndoBlockedByLaunch bool `json:"undoBlockedByLaunch,omitempty"`
+	CanUndo             bool                 `json:"canUndo"`
+	UndoDepth           int                  `json:"undoDepth"`
+	UndoBlockedByLaunch bool                 `json:"undoBlockedByLaunch,omitempty"`
+	Autosave            *save.AutosaveStatus `json:"autosave,omitempty"`
 }
 
 // Snapshot is the full RoomSnapshot matching protocol.schema.json#/$defs/RoomSnapshot.

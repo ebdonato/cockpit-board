@@ -13,7 +13,7 @@ import (
 // (or finishes the race if no active cars remain), and pushes an Undo entry.
 func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 	r.mu.Lock()
-	if r.race == nil || (r.phase != PhaseStarting && r.phase != PhaseRacing && r.phase != PhasePaused) {
+	if r.race == nil || (r.phase != PhaseStarting && r.phase != PhaseRacing && r.phase != PhasePaused && r.phase != PhaseSeatClaim) {
 		r.mu.Unlock()
 		return ActionResult{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa na Sala para declarar Abandono.")
 	}
@@ -28,10 +28,10 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 		return ActionResult{}, newDomainError(http.StatusConflict, "PILOT_NOT_ACTIVE", "Este Piloto não está mais ativo na Pista.")
 	}
 
-	// Capture undo snapshot before manual Abandono (preserving effective running phase if paused).
+	// Capture undo snapshot before manual Abandono (preserving effective running phase if paused/seat_claim).
 	effectivePhase := r.phase
 	prevRace := r.race.Clone()
-	if r.phase == PhasePaused {
+	if r.phase == PhasePaused || r.phase == PhaseSeatClaim {
 		effectivePhase = r.pausedFromPhase
 		if effectivePhase != PhaseStarting && effectivePhase != PhaseRacing {
 			if prevRace.Subphase != engine.SubphaseNone {
@@ -42,13 +42,38 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 		}
 		prevRace.Phase = engine.Phase(effectivePhase)
 	}
-	r.undoStack = append(r.undoStack, undoEntry{
-		seq:         r.seq,
-		phase:       effectivePhase,
-		race:        prevRace,
-		eventLogLen: len(r.raceEventLog),
-		description: fmt.Sprintf("Abandono manual de %s", origCar.Name),
-	})
+	if r.phase != PhaseSeatClaim {
+		r.undoStack = append(r.undoStack, undoEntry{
+			seq:         r.seq,
+			phase:       effectivePhase,
+			race:        prevRace,
+			eventLogLen: len(r.raceEventLog),
+			description: fmt.Sprintf("Abandono manual de %s", origCar.Name),
+		})
+	}
+
+	var revokedToken string
+	var wasConnected bool
+	if r.phase == PhaseSeatClaim {
+		for _, p := range r.pilots {
+			if p.id == pilotID {
+				revokedToken = p.token
+				if revokedToken != "" {
+					delete(r.tokenIndex, revokedToken)
+					p.token = ""
+				}
+				r.cancelDisconnectTimerLocked(p)
+				for sockID := range p.sockets {
+					delete(r.socketOwner, sockID)
+				}
+				p.sockets = make(map[string]struct{})
+				wasConnected = p.connected
+				p.connected = false
+				p.seatClaimed = false
+				break
+			}
+		}
+	}
 
 	next := r.race.Clone()
 	car := next.CarByPilotID(pilotID)
@@ -102,7 +127,7 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 			extra := r.advanceStartingAfterAbandonLocked(next, pilotID)
 			events = append(events, extra...)
 			if next.Phase == engine.PhaseRacing {
-				if r.phase == PhasePaused {
+				if r.phase == PhasePaused || r.phase == PhaseSeatClaim {
 					r.pausedFromPhase = PhaseRacing
 					next.Phase = engine.PhasePaused
 				} else {
@@ -122,8 +147,24 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
+	if revokedToken != "" {
+		dispatch(subs, Notification{
+			SessionInvalidated: &SessionInvalidatedNotification{
+				Tokens:  []string{revokedToken},
+				Code:    "PILOT_ABANDONED",
+				Message: "O Anfitrião declarou Abandono manual para seu carro.",
+			},
+		})
+	}
+	if wasConnected {
+		dispatch(subs, Notification{
+			Presence: &PresenceEvent{Type: "presence", PilotID: pilotID, Connected: false},
+		})
+	}
 	if hadIntent {
 		dispatch(subs, Notification{
 			Intent: &IntentEvent{Type: "intent", PilotID: pilotID, ActionID: nil, Preview: nil},
@@ -280,8 +321,10 @@ func (r *Room) FinishRaceEarly() (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	for _, intentEvt := range clearedIntents {
 		ie := intentEvt
 		dispatch(subs, Notification{Intent: &ie})
@@ -321,8 +364,10 @@ func (r *Room) CancelRace() (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	for _, intentEvt := range clearedIntents {
 		ie := intentEvt
 		dispatch(subs, Notification{Intent: &ie})
@@ -363,8 +408,10 @@ func (r *Room) NewRaceSameGroup() (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	for _, intentEvt := range clearedIntents {
 		ie := intentEvt
 		dispatch(subs, Notification{Intent: &ie})
@@ -408,8 +455,10 @@ func (r *Room) ResetRoom() (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	if len(revokedTokens) > 0 {
 		dispatch(subs, Notification{
 			SessionInvalidated: &SessionInvalidatedNotification{

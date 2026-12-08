@@ -107,7 +107,7 @@
         "reserveCar",
         "lap",
         "started",
-        "sectorStage"
+        "maxSectorReached"
       ],
       "properties": {
         "pilotId": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -132,7 +132,7 @@
         "reserveCar": { "type": "boolean" },
         "lap": { "type": "integer", "minimum": 0 },
         "started": { "type": "boolean" },
-        "sectorStage": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "maxSectorReached": { "type": "integer", "minimum": -1, "maximum": 2 },
         "gravelExitHex": {
           "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/HexCoord"
         },
@@ -172,7 +172,7 @@
         "round": { "type": "integer", "minimum": 0 },
         "turnOrder": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 6,
           "items": { "type": "string", "minLength": 1 }
         },
