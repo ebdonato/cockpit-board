@@ -7,7 +7,7 @@ Adaptação digital local do jogo de tabuleiro *Cockpit* (Grow, modo Fórmula 1)
 ### Componentes e Interfaces
 
 **Pista**:
-O circuito de **Casas** hexagonais (com **Brita**, **Manchas de Óleo**, **Boxes**, grid de largada, linha de chegada e **Pontos Meteorológicos**), definido em um arquivo independente e carregável antes da corrida.
+O circuito de **Casas** hexagonais (com **Brita**, **Muros**, **Manchas de Óleo**, **Boxes**, grid de largada, **Linha de Chegada** e **Pontos Meteorológicos**), definido em um arquivo independente e carregável antes da corrida.
 _Avoid_: Mapa, circuito (como termo técnico), fase
 
 **Tabuleiro**:
@@ -29,15 +29,23 @@ Um hexágono individual da **Pista**, podendo ser de asfalto ou da área dos **B
 _Avoid_: Célula, tile, quadrado, espaço
 
 **Brita**:
-Área fora dos limites da **Pista** (incluindo o lado além dos muros); ultrapassá-la causa atolamento e retorno obrigatório em 1ª marcha.
+Área fora dos limites da **Pista** (incluindo o lado além dos **Muros**); ultrapassá-la causa atolamento e retorno obrigatório em 1ª marcha.
 _Avoid_: Fora de pista, grama, área de escape
+
+**Muro**:
+Barreira entre duas **Casas** adjacentes que bloqueia a passagem nos dois sentidos; tentar atravessá-lo envia o carro à **Brita**.
+_Avoid_: Parede, divisória, obstáculo
+
+**Linha de Chegada**:
+Fronteira direcionada entre **Casas** adjacentes que corta integralmente a **Pista** (incluindo a travessia virtual nos **Boxes**), demarcando o início da corrida e a contagem de voltas.
+_Avoid_: Reta de largada, faixa de chegada, meta
 
 **Mancha de Óleo**:
 **Casa** de asfalto marcada com óleo onde terminar o movimento causa **Derrapagem**.
 _Avoid_: Óleo, poça, obstáculo
 
 **Boxes**:
-Área contígua de **Casas** separada da reta principal por muro onde o **Piloto** reduz até Ponto Morto para realizar um **Pit-Stop**.
+Área contígua de **Casas** separada da reta principal por **Muro** onde o **Piloto** reduz até Ponto Morto para realizar um **Pit-Stop**.
 _Avoid_: Pit lane, garagem, oficina
 
 **Ponto Meteorológico**:

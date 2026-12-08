@@ -1,0 +1,18 @@
+# Formato aberto de Pista em JSON com grade axial, Brita implícita e arestas explícitas
+
+Adotamos **JSON puro** (`*.track.json`, `schemaVersion: 1`, validado por **JSON Schema**) com coordenadas **axiais inteiras `(q, r)`**, direções cíclicas `0..5` (padrão Red Blob Games em sentido horário na tela) e orientação declarada por **Pista** (`flat-top` ou `pointy-top`) como formato aberto para pistas oficiais e comunitárias. O arquivo lista apenas as **Casas** jogáveis (`track` e `pit`) — tratando toda área externa como **Brita** implícita —, modela **Muros** (`barriers`) e a **Linha de Chegada** (`finishEdges`) como **arestas explícitas** entre pares de coordenadas adjacentes, e deixa a progressão na volta, a proteção anti-ré e os limiares dos **Pontos Meteorológicos** serem derivados automaticamente pelo **Diretor de Prova** via BFS após o corte de `finishEdges` e `barriers`.
+
+## Considered Options
+
+- **YAML ou TOML como formato de arquivo:** Mais amigáveis para edição manual com comentários, mas exigem parsers externos no binário Go (`CGO_ENABLED=0`), rompem a paridade nativa com navegadores/TypeScript e adicionam tradução extra até o contrato em **JSON Schema**.
+- **Brita explícita (hexágonos de brita listados no arquivo):** Permitiria modelar formas exatas de caixa de brita, mas contraria o tabuleiro físico original (onde a **Brita** não tem grade hexagonal) e multiplicaria o trabalho manual de criar pistas customizadas com anéis redundantes de hexágonos.
+- **Linha de Chegada e Muros como atributos booleanos na Casa:** Mais compacto no JSON, porém ambíguo no domínio — no tabuleiro físico a faixa quadriculada e os **Muros** (muro dos **Boxes** e divisória do Pinheirinho) situam-se sobre **arestas** entre duas **Casas** adjacentes, não no interior de uma **Casa**.
+- **Progressão manual (`progress`) anotada em cada Casa:** Daria controle absoluto por hexágono, mas exigiria preenchimento e manutenção manuais em centenas de **Casas** por pista, criando alto risco de inconsistências em pistas criadas pela comunidade.
+- **Embutir imagens bitmap/SVG ou linha tracejada de treinos classificatórios no arquivo:** Aumentaria o acoplamento visual e traria campos mortos para a v1 (treinos estão fora de escopo); arte inteiramente customizada pertence às UIs externas via protocolo aberto.
+
+## Consequences
+
+- **Contratos duráveis para a comunidade:** A convenção dos vetores `0..5`, o uso de arestas `{a, b}` / `{from, to}` e a semântica de corte completo em `finishEdges` tornam-se invariantes estáveis da v1; mudanças incompatíveis exigirão incremento de `schemaVersion`.
+- **Validação topológica obrigatória na carga:** O **Diretor de Prova** precisa validar na entrada (além do **JSON Schema**) que `finishEdges` forma um corte completo do circuito (incluindo os **Boxes** quando paralelos à linha), que o grid `1..6` está na zona de aproximação (`progress >= 0.5`) sem sair direto na **Brita**, que há 6 **Pontos Meteorológicos** em asfalto, que os **Boxes** são contíguos com pelo menos 2 arestas abertas para o asfalto e que a volta mínima tem pelo menos 6 **Casas**.
+- **Renderização procedural no Tabuleiro oficial:** Como a **Brita** é implícita e o bloco `visual` (`displayRotationDeg`, `palette`, `labels`, `weatherPointBadges`) é opcional, o **Tabuleiro** oficial consegue renderizar qualquer **Pista** válida da comunidade automaticamente em SVG.
+- **Descoberta dupla no executável local:** Além da **Pista** padrão (Interlagos) embutida via `//go:embed`, o **Anfitrião** pode selecionar pistas descobertas em uma pasta opcional `tracks/` ao lado do binário ou carregadas por upload direto no navegador (`/host`).
