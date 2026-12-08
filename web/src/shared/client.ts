@@ -1,8 +1,11 @@
 import type {
   ErrorEnvelope,
+  EventsResponse,
+  HostExtras,
   HostSettingsPatch,
   HostTracksResponse,
   HostTrackUploadResponse,
+  HostTransferResponse,
   PilotActionPayload,
   PilotActionResponse,
   PilotProfileRequest,
@@ -144,10 +147,21 @@ export class CockpitClient {
     return this.request<TrackResponse>('/api/v1/track');
   }
 
+  fetchEvents(sinceSeq = 0): Promise<EventsResponse> {
+    return this.request<EventsResponse>(`/api/v1/events?sinceSeq=${encodeURIComponent(String(sinceSeq))}`);
+  }
+
   joinSession(req: SessionJoinRequest): Promise<SessionJoinResponse> {
     return this.request<SessionJoinResponse>('/api/v1/session/join', {
       method: 'POST',
       body: JSON.stringify(req),
+    });
+  }
+
+  claimTransfer(transferToken: string): Promise<SessionJoinResponse> {
+    return this.request<SessionJoinResponse>('/api/v1/session/transfer', {
+      method: 'POST',
+      body: JSON.stringify({ transferToken }),
     });
   }
 
@@ -199,6 +213,66 @@ export class CockpitClient {
 
   startHostRace(): Promise<RoomSnapshot> {
     return this.request<RoomSnapshot>('/api/v1/host/start', {
+      method: 'POST',
+    });
+  }
+
+  fetchHostStatus(): Promise<HostExtras> {
+    return this.request<HostExtras>('/api/v1/host/status');
+  }
+
+  pauseHostRace(): Promise<RoomSnapshot> {
+    return this.request<RoomSnapshot>('/api/v1/host/pause', {
+      method: 'POST',
+    });
+  }
+
+  resumeHostRace(): Promise<RoomSnapshot> {
+    return this.request<RoomSnapshot>('/api/v1/host/resume', {
+      method: 'POST',
+    });
+  }
+
+  undoHostAction(): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>('/api/v1/host/undo', {
+      method: 'POST',
+    });
+  }
+
+  createHostPilotTransfer(pilotId: string): Promise<HostTransferResponse> {
+    return this.request<HostTransferResponse>(
+      `/api/v1/host/pilots/${encodeURIComponent(pilotId)}/transfer`,
+      { method: 'POST' },
+    );
+  }
+
+  abandonHostPilot(pilotId: string): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>(
+      `/api/v1/host/pilots/${encodeURIComponent(pilotId)}/abandon`,
+      { method: 'POST' },
+    );
+  }
+
+  finishHostRaceEarly(): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>('/api/v1/host/finish-early', {
+      method: 'POST',
+    });
+  }
+
+  cancelHostRace(): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>('/api/v1/host/cancel', {
+      method: 'POST',
+    });
+  }
+
+  newHostRaceSameGroup(): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>('/api/v1/host/new-race', {
+      method: 'POST',
+    });
+  }
+
+  resetHostRoom(): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>('/api/v1/host/reset', {
       method: 'POST',
     });
   }
@@ -279,6 +353,13 @@ export class CockpitSocket {
     this.auth = nextAuth;
     if (this.ws && this.ws.readyState === 1) {
       this.sendAuthFrame();
+    }
+  }
+
+  requestResync(sinceSeq: number): void {
+    if (this.ws && this.ws.readyState === 1) {
+      const frame: WsClientFrame = { type: 'resync', sinceSeq };
+      this.ws.send(JSON.stringify(frame));
     }
   }
 

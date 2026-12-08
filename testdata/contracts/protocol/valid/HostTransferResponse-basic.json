@@ -1,0 +1,7 @@
+{
+  "pilotId": "pilot-1",
+  "pilotName": "Ayrton",
+  "pilotColor": "yellow",
+  "transferToken": "0123456789abcdef0123456789abcdef",
+  "url": "http://192.168.1.42:8080/play?transfer=0123456789abcdef0123456789abcdef"
+}

@@ -14,9 +14,19 @@ import (
 )
 
 type wsClientFrame struct {
-	Type  string `json:"type"`
-	Token string `json:"token,omitempty"`
-	Role  string `json:"role,omitempty"`
+	Type     string `json:"type"`
+	Token    string `json:"token,omitempty"`
+	Role     string `json:"role,omitempty"`
+	SinceSeq *int   `json:"sinceSeq,omitempty"`
+}
+
+type wsResyncFrame struct {
+	Type        string                 `json:"type"`
+	CurrentSeq  int                    `json:"currentSeq"`
+	OldestSeq   int                    `json:"oldestSeq"`
+	Truncated   bool                   `json:"truncated"`
+	Transitions []room.EventTransition `json:"transitions"`
+	Room        *room.Snapshot         `json:"room,omitempty"`
 }
 
 type wsSnapshotFrame struct {
@@ -167,6 +177,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			client.enqueue(raw)
 		case "auth":
 			s.handleWSAuth(client, frame)
+		case "resync":
+			s.handleWSResync(client, frame)
 		default:
 			s.sendWSError(client, "UNSUPPORTED_WS_FRAME", "Tipo de mensagem WebSocket não suportado.")
 		}
@@ -218,6 +230,27 @@ func (s *Server) handleWSAuth(client *wsClient, frame wsClientFrame) {
 	}
 
 	s.sendWSError(client, "INVALID_AUTH_FRAME", "Mensagem de autenticação inválida. Informe token de Piloto ou role host.")
+}
+
+func (s *Server) handleWSResync(client *wsClient, frame wsClientFrame) {
+	if frame.SinceSeq == nil || *frame.SinceSeq < 0 {
+		s.sendWSError(client, "INVALID_WS_FRAME", "O campo sinceSeq deve ser um inteiro maior ou igual a zero.")
+		return
+	}
+	res := s.room.EventsSince(*frame.SinceSeq)
+	out := wsResyncFrame{
+		Type:        "resync",
+		CurrentSeq:  res.CurrentSeq,
+		OldestSeq:   res.OldestSeq,
+		Truncated:   res.Truncated,
+		Transitions: res.Transitions,
+	}
+	if res.Truncated {
+		snap := s.room.Snapshot()
+		out.Room = &snap
+	}
+	raw, _ := json.Marshal(out)
+	client.enqueue(raw)
 }
 
 func (s *Server) sendWSError(client *wsClient, code, message string) {
@@ -288,6 +321,33 @@ func (s *Server) handleRoomNotification(n room.Notification) {
 		clients = append(clients, c)
 	}
 	s.clientsMu.RUnlock()
+
+	if n.SessionInvalidated != nil {
+		revoked := make(map[string]struct{}, len(n.SessionInvalidated.Tokens))
+		for _, tok := range n.SessionInvalidated.Tokens {
+			if tok != "" {
+				revoked[tok] = struct{}{}
+			}
+		}
+		for _, c := range clients {
+			c.mu.Lock()
+			matched := c.role == "pilot" && c.pilotToken != ""
+			if matched {
+				_, matched = revoked[c.pilotToken]
+			}
+			if matched {
+				c.role = "spectator"
+				c.pilotToken = ""
+				c.pilotID = ""
+				c.roomSocketID = ""
+			}
+			c.mu.Unlock()
+			if matched {
+				s.sendWSError(c, n.SessionInvalidated.Code, n.SessionInvalidated.Message)
+			}
+		}
+		return
+	}
 
 	if n.Presence != nil {
 		raw, _ := json.Marshal(n.Presence)

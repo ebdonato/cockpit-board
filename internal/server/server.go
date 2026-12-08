@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -69,6 +70,10 @@ type trackResponse struct {
 type joinRequest struct {
 	Name  string `json:"name"`
 	Color string `json:"color"`
+}
+
+type sessionTransferRequest struct {
+	TransferToken string `json:"transferToken"`
 }
 
 type pilotActionRequest struct {
@@ -146,20 +151,32 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/info", withOpenCORS(s.handleInfo))
 	s.mux.HandleFunc("/api/v1/room", withOpenCORS(s.handleRoom))
 	s.mux.HandleFunc("/api/v1/track", withOpenCORS(s.handleTrack))
+	s.mux.HandleFunc("/api/v1/events", withOpenCORS(s.handleEvents))
 	s.mux.HandleFunc("/api/v1/tracks", withOpenCORS(s.handleTracksList))
 	s.mux.HandleFunc("/api/v1/tracks/{id}", withOpenCORS(s.handleTrackByID))
 
 	// Pilot session, profile, intent & action routes (CORS open, Bearer auth)
 	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
+	s.mux.HandleFunc("/api/v1/session/transfer", withOpenCORS(s.handleSessionTransfer))
 	s.mux.HandleFunc("/api/v1/session", withOpenCORS(s.handleSessionDelete))
 	s.mux.HandleFunc("/api/v1/pilot/profile", withOpenCORS(s.handlePilotProfile))
 	s.mux.HandleFunc("/api/v1/pilot/intent", withOpenCORS(s.handlePilotIntent))
 	s.mux.HandleFunc("/api/v1/pilot/action", withOpenCORS(s.handlePilotAction))
 
 	// Host routes (strict loopback + Host + Origin guard, NO permissive CORS)
+	s.mux.HandleFunc("/api/v1/host/status", withHostGuard(s.handleHostStatus))
 	s.mux.HandleFunc("/api/v1/host/settings", withHostGuard(s.handleHostSettings))
 	s.mux.HandleFunc("/api/v1/host/start", withHostGuard(s.handleHostStart))
+	s.mux.HandleFunc("/api/v1/host/pause", withHostGuard(s.handleHostPause))
+	s.mux.HandleFunc("/api/v1/host/resume", withHostGuard(s.handleHostResume))
+	s.mux.HandleFunc("/api/v1/host/undo", withHostGuard(s.handleHostUndo))
+	s.mux.HandleFunc("/api/v1/host/finish-early", withHostGuard(s.handleHostFinishEarly))
+	s.mux.HandleFunc("/api/v1/host/cancel", withHostGuard(s.handleHostCancel))
+	s.mux.HandleFunc("/api/v1/host/new-race", withHostGuard(s.handleHostNewRace))
+	s.mux.HandleFunc("/api/v1/host/reset", withHostGuard(s.handleHostReset))
 	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}", withHostGuard(s.handleHostPilotDelete))
+	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}/transfer", withHostGuard(s.handleHostPilotTransfer))
+	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}/abandon", withHostGuard(s.handleHostPilotAbandon))
 	s.mux.HandleFunc("/api/v1/host/tracks", withHostGuard(s.handleHostTracksList))
 	s.mux.HandleFunc("/api/v1/host/tracks/select", withHostGuard(s.handleHostTracksSelect))
 	s.mux.HandleFunc("/api/v1/host/tracks/upload", withHostGuard(s.handleHostTracksUpload))
@@ -191,15 +208,19 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+func (s *Server) playURL() string {
+	if !s.cfg.Offline && len(s.cfg.LANURLs) > 0 {
+		return strings.TrimRight(s.cfg.LANURLs[0], "/") + "/play"
+	}
+	return fmt.Sprintf("http://localhost:%d/play", s.cfg.Port)
+}
+
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
-	playURL := fmt.Sprintf("http://localhost:%d/play", s.cfg.Port)
-	if !s.cfg.Offline && len(s.cfg.LANURLs) > 0 {
-		playURL = strings.TrimRight(s.cfg.LANURLs[0], "/") + "/play"
-	}
+	playURL := s.playURL()
 	isLoopback := isLoopbackRemoteAddr(r.RemoteAddr) && isAllowedLoopbackHost(r.Host)
 
 	writeJSON(w, http.StatusOK, serverInfoResponse{
@@ -243,6 +264,23 @@ func (s *Server) handleTrack(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	sinceSeq := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("sinceSeq")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_QUERY", "O parâmetro sinceSeq deve ser um inteiro maior ou igual a zero.", nil)
+			return
+		}
+		sinceSeq = n
+	}
+	writeJSON(w, http.StatusOK, s.room.EventsSince(sinceSeq))
+}
+
 func (s *Server) handleSessionJoin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
@@ -259,6 +297,24 @@ func (s *Server) handleSessionJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *Server) handleSessionTransfer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	var req sessionTransferRequest
+	if err := decodeStrictJSON(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao reivindicar transferência de aparelho.", nil)
+		return
+	}
+	res, err := s.room.ClaimTransfer(req.TransferToken)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handlePilotProfile(w http.ResponseWriter, r *http.Request) {
@@ -332,12 +388,140 @@ func (s *Server) handleHostPilotDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleHostPilotTransfer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	pilotID := r.PathValue("pilotId")
+	res, err := s.room.CreateTransferToken(pilotID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	res.URL = s.playURL() + "?transfer=" + res.TransferToken
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostPilotAbandon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	pilotID := r.PathValue("pilotId")
+	res, err := s.room.AbandonPilot(pilotID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostFinishEarly(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	res, err := s.room.FinishRaceEarly()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	res, err := s.room.CancelRace()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostNewRace(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	res, err := s.room.NewRaceSameGroup()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	res, err := s.room.ResetRoom()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleHostStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
 	snap, err := s.room.StartRace()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleHostPause(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	snap, err := s.room.PauseRace()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleHostStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.room.HostExtras())
+}
+
+func (s *Server) handleHostUndo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	res, err := s.room.Undo()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHostResume(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	snap, err := s.room.ResumeRace()
 	if err != nil {
 		writeDomainError(w, err)
 		return

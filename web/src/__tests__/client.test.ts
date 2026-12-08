@@ -116,6 +116,46 @@ describe('CockpitClient HTTP & session storage', () => {
       message: 'A cor escolhida já está ocupada por outro Piloto.',
     } satisfies Partial<ApiError>);
   });
+
+  it('calls host control, events, and one-time transfer endpoints cleanly', async () => {
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), method: init?.method, body: init?.body as string | undefined });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const client = new CockpitClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    await client.fetchEvents(12);
+    await client.fetchHostStatus();
+    await client.pauseHostRace();
+    await client.resumeHostRace();
+    await client.undoHostAction();
+    await client.createHostPilotTransfer('pilot-1');
+    await client.claimTransfer('0123456789abcdef0123456789abcdef');
+    await client.abandonHostPilot('pilot-2');
+    await client.finishHostRaceEarly();
+    await client.cancelHostRace();
+    await client.newHostRaceSameGroup();
+    await client.resetHostRoom();
+
+    expect(calls.map((c) => `${c.method ?? 'GET'} ${c.url}`)).toEqual([
+      'GET /api/v1/events?sinceSeq=12',
+      'GET /api/v1/host/status',
+      'POST /api/v1/host/pause',
+      'POST /api/v1/host/resume',
+      'POST /api/v1/host/undo',
+      'POST /api/v1/host/pilots/pilot-1/transfer',
+      'POST /api/v1/session/transfer',
+      'POST /api/v1/host/pilots/pilot-2/abandon',
+      'POST /api/v1/host/finish-early',
+      'POST /api/v1/host/cancel',
+      'POST /api/v1/host/new-race',
+      'POST /api/v1/host/reset',
+    ]);
+  });
 });
 
 describe('CockpitSocket post-connect auth and automatic reconnection', () => {

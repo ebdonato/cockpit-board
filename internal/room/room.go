@@ -14,15 +14,16 @@ import (
 )
 
 type pilotRecord struct {
-	id              string
-	name            string
-	color           string
-	token           string
-	connected       bool
-	seatClaimed     bool
-	sockets         map[string]struct{}
-	disconnectTimer Timer
-	disconnectGen   uint64
+	id                   string
+	name                 string
+	color                string
+	token                string
+	pendingTransferToken string
+	connected            bool
+	seatClaimed          bool
+	sockets              map[string]struct{}
+	disconnectTimer      Timer
+	disconnectGen        uint64
 }
 
 type subscriber struct {
@@ -30,25 +31,39 @@ type subscriber struct {
 	fn func(Notification)
 }
 
+type undoEntry struct {
+	seq         int
+	phase       Phase
+	race        *engine.RaceState
+	eventLogLen int
+	description string
+}
+
 // Room is the single stateful orchestrator for the LAN Sala.
 // All state mutations are serialized by a single sync.Mutex.
 type Room struct {
-	mu           sync.Mutex
-	clk          Clock
-	rng          engine.RNG
-	loadedTrack  *track.LoadedTrack
-	seq          int
-	phase        Phase
-	settings     Settings
-	pilots       []*pilotRecord
-	tokenIndex   map[string]*pilotRecord
-	socketOwner  map[string]string // socketID -> pilotID
-	race         *engine.RaceState
-	intents      map[string]*IntentEvent // pilotID -> active ephemeral intent
-	nextPilotNum uint64
-	nextSockNum  uint64
-	nextSubID    uint64
-	subs         map[uint64]subscriber
+	mu                      sync.Mutex
+	clk                     Clock
+	rng                     engine.RNG
+	loadedTrack             *track.LoadedTrack
+	seq                     int
+	phase                   Phase
+	pausedFromPhase         Phase
+	settings                Settings
+	pilots                  []*pilotRecord
+	tokenIndex              map[string]*pilotRecord
+	transferTokens          map[string]string // one-time transferToken -> pilotID
+	socketOwner             map[string]string // socketID -> pilotID
+	race                    *engine.RaceState
+	intents                 map[string]*IntentEvent // pilotID -> active ephemeral intent
+	transitionBuf           []EventTransition       // circular buffer of last EventBufferCapacity (100) transitions
+	raceEventLog            []Event                 // canonical chronological event log for active race (truncated on Undo)
+	undoStack               []undoEntry             // in-memory step-by-step Undo stack (deep-copy snapshots)
+	undoBlockedByLaunchRoll bool                    // true once a 2d6 launch roll has been revealed
+	nextPilotNum            uint64
+	nextSockNum             uint64
+	nextSubID               uint64
+	subs                    map[uint64]subscriber
 }
 
 // New creates a new Room in lobby phase with official F-1 defaults and cryptographic RNG.
@@ -74,11 +89,13 @@ func NewWithRNG(loadedTrack *track.LoadedTrack, clk Clock, rng engine.RNG) *Room
 		loadedTrack: loadedTrack,
 		phase:       PhaseLobby,
 		settings:    settings,
-		pilots:      make([]*pilotRecord, 0, MaxPilots),
-		tokenIndex:  make(map[string]*pilotRecord),
-		socketOwner: make(map[string]string),
-		intents:     make(map[string]*IntentEvent),
-		subs:        make(map[uint64]subscriber),
+		pilots:         make([]*pilotRecord, 0, MaxPilots),
+		tokenIndex:     make(map[string]*pilotRecord),
+		transferTokens: make(map[string]string),
+		socketOwner:    make(map[string]string),
+		intents:       make(map[string]*IntentEvent),
+		transitionBuf: make([]EventTransition, 0, EventBufferCapacity),
+		subs:          make(map[uint64]subscriber),
 	}
 }
 
@@ -104,20 +121,22 @@ func (r *Room) SelectTrack(loaded *track.LoadedTrack) (Snapshot, error) {
 		r.settings.TotalLaps = loaded.Def.DefaultLaps
 	}
 	r.seq++
+	events := []Event{{
+		Type:      "track_selected",
+		TrackID:   loaded.Def.ID,
+		TrackName: loaded.Def.Name,
+		TrackHash: loaded.Hash,
+	}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
-			Seq:  snap.Seq,
-			Room: snap,
-			Events: []Event{{
-				Type:      "track_selected",
-				TrackID:   loaded.Def.ID,
-				TrackName: loaded.Def.Name,
-				TrackHash: loaded.Hash,
-			}},
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
 		},
 	})
 	return snap, nil
@@ -159,10 +178,15 @@ func (r *Room) StartRace() (Snapshot, error) {
 
 	r.race = raceState
 	r.phase = Phase(raceState.Phase)
+	r.pausedFromPhase = ""
 	r.intents = make(map[string]*IntentEvent)
+	r.undoStack = nil
+	r.undoBlockedByLaunchRoll = false
 	r.seq++
-	snap := r.snapshotLocked()
 	events := fromEngineEvents(engEvents)
+	r.raceEventLog = append([]Event(nil), events...)
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
@@ -199,11 +223,37 @@ func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.A
 		r.mu.Unlock()
 		return ActionResult{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa na Sala.")
 	}
+	if r.phase == PhasePaused {
+		r.mu.Unlock()
+		return ActionResult{}, newDomainError(http.StatusConflict, "RACE_PAUSED", "A corrida está pausada pelo Anfitrião.")
+	}
+
+	prevSeq := r.seq
+	prevPhase := r.phase
+	prevLogLen := len(r.raceEventLog)
+	var prevRace *engine.RaceState
+	if action.Type != engine.ActionRollLaunch {
+		prevRace = r.race.Clone()
+	}
 
 	nextState, engEvents, err := engine.ApplyAction(r.loadedTrack, r.race, p.id, action, r.rng)
 	if err != nil {
 		r.mu.Unlock()
 		return ActionResult{}, wrapEngineError(err)
+	}
+
+	if action.Type == engine.ActionRollLaunch {
+		// Revealed 2d6 launch rolls cannot be undone; clear stack and raise barrier.
+		r.undoStack = nil
+		r.undoBlockedByLaunchRoll = true
+	} else {
+		r.undoStack = append(r.undoStack, undoEntry{
+			seq:         prevSeq,
+			phase:       prevPhase,
+			race:        prevRace,
+			eventLogLen: prevLogLen,
+			description: describePilotAction(p.name, action),
+		})
 	}
 
 	pilotID := p.id
@@ -213,8 +263,10 @@ func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.A
 	r.race = nextState
 	r.phase = Phase(nextState.Phase)
 	r.seq++
-	snap := r.snapshotLocked()
 	events := fromEngineEvents(engEvents)
+	r.raceEventLog = append(r.raceEventLog, events...)
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
@@ -273,6 +325,10 @@ func (r *Room) SetPilotIntent(token string, actionID *string) (IntentEvent, erro
 		r.mu.Unlock()
 		return IntentEvent{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa na Sala.")
 	}
+	if r.phase == PhasePaused {
+		r.mu.Unlock()
+		return IntentEvent{}, newDomainError(http.StatusConflict, "RACE_PAUSED", "A corrida está pausada pelo Anfitrião.")
+	}
 
 	actions := engine.AvailableActions(r.loadedTrack, r.race, pilotID)
 	var matched *engine.AvailableAction
@@ -326,7 +382,7 @@ func (r *Room) AvailableActionsForPilot(token string) []engine.AvailableAction {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.tokenIndex[token]
-	if !ok || r.race == nil {
+	if !ok || r.race == nil || r.phase == PhasePaused {
 		return []engine.AvailableAction{}
 	}
 	return engine.AvailableActions(r.loadedTrack, r.race, p.id)
@@ -339,7 +395,7 @@ func (r *Room) AvailableActionsForPilotID(pilotID string) []engine.AvailableActi
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.race == nil {
+	if r.race == nil || r.phase == PhasePaused {
 		return []engine.AvailableAction{}
 	}
 	return engine.AvailableActions(r.loadedTrack, r.race, pilotID)
@@ -352,11 +408,397 @@ func (r *Room) Snapshot() Snapshot {
 	return r.snapshotLocked()
 }
 
+// PauseRace suspends an active race (starting or racing), clearing live intents and blocking pilot commands.
+func (r *Room) PauseRace() (Snapshot, error) {
+	r.mu.Lock()
+	if r.phase == PhasePaused {
+		r.mu.Unlock()
+		return Snapshot{}, newDomainError(http.StatusConflict, "RACE_ALREADY_PAUSED", "A corrida já está pausada.")
+	}
+	if r.race == nil || (r.phase != PhaseStarting && r.phase != PhaseRacing) {
+		r.mu.Unlock()
+		return Snapshot{}, newDomainError(http.StatusConflict, "INVALID_PHASE", "A corrida só pode ser pausada durante a largada ou em andamento.")
+	}
+
+	r.pausedFromPhase = r.phase
+	r.phase = PhasePaused
+	r.race.Phase = engine.PhasePaused
+
+	clearedIntents := r.clearAllIntentsLocked()
+	r.seq++
+	events := []Event{{Type: "race_paused"}}
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	for _, intentEvt := range clearedIntents {
+		ev := intentEvt
+		dispatch(subs, Notification{Intent: &ev})
+	}
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+	return snap, nil
+}
+
+// ResumeRace resumes a paused race (or releases Retomada de Assentos) back to its prior active phase.
+func (r *Room) ResumeRace() (Snapshot, error) {
+	r.mu.Lock()
+	if r.race == nil || (r.phase != PhasePaused && r.phase != PhaseSeatClaim) {
+		r.mu.Unlock()
+		return Snapshot{}, newDomainError(http.StatusConflict, "RACE_NOT_PAUSED", "A corrida não está pausada no momento.")
+	}
+
+	targetPhase := r.pausedFromPhase
+	if targetPhase != PhaseStarting && targetPhase != PhaseRacing {
+		if r.race.Subphase != engine.SubphaseNone {
+			targetPhase = PhaseStarting
+		} else {
+			targetPhase = PhaseRacing
+		}
+	}
+	r.pausedFromPhase = ""
+	r.phase = targetPhase
+	r.race.Phase = engine.Phase(targetPhase)
+	r.seq++
+	events := []Event{{Type: "race_resumed", Phase: targetPhase}}
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+	return snap, nil
+}
+
+func (r *Room) clearAllIntentsLocked() []IntentEvent {
+	if len(r.intents) == 0 {
+		return nil
+	}
+	cleared := make([]IntentEvent, 0, len(r.intents))
+	for pid := range r.intents {
+		cleared = append(cleared, IntentEvent{
+			Type:     "intent",
+			PilotID:  pid,
+			ActionID: nil,
+			Preview:  nil,
+		})
+	}
+	r.intents = make(map[string]*IntentEvent)
+	return cleared
+}
+
+// EventsSince returns buffered transitions strictly after sinceSeq from the 100-entry circular buffer.
+func (r *Room) EventsSince(sinceSeq int) EventsResponse {
+	if sinceSeq < 0 {
+		sinceSeq = 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	oldestSeq := 0
+	if len(r.transitionBuf) > 0 {
+		oldestSeq = r.transitionBuf[0].Seq
+	}
+	truncated := len(r.transitionBuf) > 0 && sinceSeq < oldestSeq-1
+
+	transitions := make([]EventTransition, 0, len(r.transitionBuf))
+	for _, tr := range r.transitionBuf {
+		if tr.Seq > sinceSeq {
+			evCopy := make([]Event, len(tr.Events))
+			copy(evCopy, tr.Events)
+			transitions = append(transitions, EventTransition{
+				Seq:    tr.Seq,
+				Events: evCopy,
+			})
+		}
+	}
+
+	return EventsResponse{
+		CurrentSeq:  r.seq,
+		OldestSeq:   oldestSeq,
+		Truncated:   truncated,
+		Transitions: transitions,
+	}
+}
+
+func (r *Room) recordTransitionLocked(events []Event) {
+	evCopy := make([]Event, len(events))
+	copy(evCopy, events)
+	if len(r.transitionBuf) >= EventBufferCapacity {
+		copy(r.transitionBuf, r.transitionBuf[1:])
+		r.transitionBuf[len(r.transitionBuf)-1] = EventTransition{Seq: r.seq, Events: evCopy}
+		return
+	}
+	r.transitionBuf = append(r.transitionBuf, EventTransition{Seq: r.seq, Events: evCopy})
+}
+
+// RaceEventLog returns a copy of the canonical chronological event log for the active race.
+// Reverted events from Undo are already truncated from this log.
+func (r *Room) RaceEventLog() []Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Event, len(r.raceEventLog))
+	copy(out, r.raceEventLog)
+	return out
+}
+
+// Undo reverts the most recent reversible step from the in-memory Undo stack,
+// truncates reverted events from the canonical race event log, clears stale intents,
+// increments seq, and broadcasts undo_applied. Explicitly blocks reverting revealed 2d6 launch rolls.
+func (r *Room) Undo() (ActionResult, error) {
+	r.mu.Lock()
+	if r.race == nil || r.phase == PhaseLobby {
+		r.mu.Unlock()
+		return ActionResult{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa para desfazer.")
+	}
+	if len(r.undoStack) == 0 {
+		blocked := r.undoBlockedByLaunchRoll
+		r.mu.Unlock()
+		if blocked {
+			return ActionResult{}, newDomainError(http.StatusConflict, "UNDO_BLOCKED_LAUNCH_ROLL", "Não é possível desfazer rolagens 2d6 já reveladas da largada.")
+		}
+		return ActionResult{}, newDomainError(http.StatusConflict, "NOTHING_TO_UNDO", "Não há ações anteriores disponíveis para desfazer nesta sessão.")
+	}
+
+	entry := r.undoStack[len(r.undoStack)-1]
+	r.undoStack = r.undoStack[:len(r.undoStack)-1]
+
+	revertedCount := 0
+	if entry.eventLogLen <= len(r.raceEventLog) {
+		revertedCount = len(r.raceEventLog) - entry.eventLogLen
+		r.raceEventLog = append([]Event(nil), r.raceEventLog[:entry.eventLogLen]...)
+	}
+
+	restored := entry.race.Clone()
+	if r.phase == PhasePaused {
+		r.pausedFromPhase = entry.phase
+		restored.Phase = engine.PhasePaused
+	} else {
+		r.phase = entry.phase
+		restored.Phase = engine.Phase(entry.phase)
+	}
+	r.race = restored
+
+	clearedIntents := r.clearAllIntentsLocked()
+	r.seq++
+
+	revertedSeq := entry.seq
+	newDepth := len(r.undoStack)
+	ev := Event{
+		Type:                "undo_applied",
+		RevertedSeq:         &revertedSeq,
+		UndoDepth:           &newDepth,
+		RevertedEventsCount: &revertedCount,
+		Reason:              entry.description,
+	}
+	events := []Event{ev}
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	for _, intentEvt := range clearedIntents {
+		ie := intentEvt
+		dispatch(subs, Notification{Intent: &ie})
+	}
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+
+	return ActionResult{
+		Seq:    snap.Seq,
+		Room:   snap,
+		Events: events,
+	}, nil
+}
+
+func describePilotAction(pilotName string, action engine.ActionInput) string {
+	switch action.Type {
+	case engine.ActionChooseTire:
+		return fmt.Sprintf("Escolha de pneu de %s", pilotName)
+	case engine.ActionMove:
+		return fmt.Sprintf("Movimento de %s", pilotName)
+	case engine.ActionOilStraighten:
+		return fmt.Sprintf("Endireitamento de %s após Derrapagem", pilotName)
+	case engine.ActionGravelReturn:
+		return fmt.Sprintf("Retorno de %s da Brita", pilotName)
+	case engine.ActionPitRepair, engine.ActionPitChangeTire, engine.ActionPitRequestRelease:
+		return fmt.Sprintf("Ação de Pit-Stop de %s", pilotName)
+	case engine.ActionStayStopped:
+		return fmt.Sprintf("Permanência em Ponto Morto de %s", pilotName)
+	default:
+		return fmt.Sprintf("Ação de %s", pilotName)
+	}
+}
+
+// CreateTransferToken immediately invalidates the pilot's old session token and issues a single-use transfer token.
+func (r *Room) CreateTransferToken(pilotID string) (TransferResult, error) {
+	transferToken, err := randomHexToken(32)
+	if err != nil {
+		return TransferResult{}, newDomainError(http.StatusInternalServerError, "INTERNAL_ERROR", "Não foi possível gerar o código de transferência.")
+	}
+
+	r.mu.Lock()
+	var p *pilotRecord
+	for _, cand := range r.pilots {
+		if cand.id == pilotID {
+			p = cand
+			break
+		}
+	}
+	if p == nil {
+		r.mu.Unlock()
+		return TransferResult{}, newDomainError(http.StatusNotFound, "PILOT_NOT_FOUND", "Piloto não encontrado na Sala.")
+	}
+
+	oldToken := p.token
+	if oldToken != "" {
+		delete(r.tokenIndex, oldToken)
+		p.token = ""
+	}
+	if p.pendingTransferToken != "" {
+		delete(r.transferTokens, p.pendingTransferToken)
+	}
+	r.cancelDisconnectTimerLocked(p)
+	for sockID := range p.sockets {
+		delete(r.socketOwner, sockID)
+	}
+	p.sockets = make(map[string]struct{})
+	wasConnected := p.connected
+	p.connected = false
+	p.seatClaimed = false
+
+	p.pendingTransferToken = transferToken
+	r.transferTokens[transferToken] = p.id
+
+	r.seq++
+	events := []Event{{Type: "pilot_transfer_created", PilotID: p.id}}
+	r.recordTransitionLocked(events)
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	res := TransferResult{
+		PilotID:       p.id,
+		PilotName:     p.name,
+		PilotColor:    p.color,
+		TransferToken: transferToken,
+	}
+	r.mu.Unlock()
+
+	if oldToken != "" {
+		dispatch(subs, Notification{
+			SessionInvalidated: &SessionInvalidatedNotification{
+				Tokens:  []string{oldToken},
+				Code:    "SESSION_TRANSFERRED",
+				Message: "Seu carro foi transferido para outro aparelho pelo Anfitrião.",
+			},
+		})
+	}
+	if wasConnected {
+		dispatch(subs, Notification{
+			Presence: &PresenceEvent{Type: "presence", PilotID: res.PilotID, Connected: false},
+		})
+	}
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+	return res, nil
+}
+
+// ClaimTransfer consumes a single-use transfer token and issues a brand-new session token
+// for the target car without losing any race state.
+func (r *Room) ClaimTransfer(transferToken string) (JoinResult, error) {
+	transferToken = strings.TrimSpace(transferToken)
+	if transferToken == "" {
+		return JoinResult{}, newDomainError(http.StatusUnauthorized, "INVALID_TRANSFER_TOKEN", "Código de transferência inválido ou já utilizado.")
+	}
+	newToken, err := randomHexToken(32)
+	if err != nil {
+		return JoinResult{}, newDomainError(http.StatusInternalServerError, "INTERNAL_ERROR", "Não foi possível gerar o novo token de sessão.")
+	}
+
+	r.mu.Lock()
+	pilotID, ok := r.transferTokens[transferToken]
+	if !ok {
+		r.mu.Unlock()
+		return JoinResult{}, newDomainError(http.StatusUnauthorized, "INVALID_TRANSFER_TOKEN", "Código de transferência inválido, expirado ou já utilizado.")
+	}
+	// Single-use: consume immediately.
+	delete(r.transferTokens, transferToken)
+
+	var p *pilotRecord
+	for _, cand := range r.pilots {
+		if cand.id == pilotID {
+			p = cand
+			break
+		}
+	}
+	if p == nil {
+		r.mu.Unlock()
+		return JoinResult{}, newDomainError(http.StatusNotFound, "PILOT_NOT_FOUND", "Piloto não encontrado na Sala.")
+	}
+
+	if p.token != "" {
+		delete(r.tokenIndex, p.token)
+	}
+	p.pendingTransferToken = ""
+	p.token = newToken
+	p.seatClaimed = true
+	r.tokenIndex[newToken] = p
+
+	r.seq++
+	events := []Event{{Type: "pilot_transferred", PilotID: p.id}}
+	r.recordTransitionLocked(events)
+	summary := p.summary()
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+
+	return JoinResult{
+		PilotID: summary.ID,
+		Token:   newToken,
+		Pilot:   summary,
+	}, nil
+}
+
 // HostExtras returns host-only status fields.
 func (r *Room) HostExtras() HostExtras {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return HostExtras{CanUndo: false, UndoDepth: 0}
+	canUndo := r.race != nil && r.phase != PhaseLobby && len(r.undoStack) > 0
+	blocked := r.race != nil && r.phase != PhaseLobby && !canUndo && r.undoBlockedByLaunchRoll
+	return HostExtras{
+		CanUndo:             canUndo,
+		UndoDepth:           len(r.undoStack),
+		UndoBlockedByLaunch: blocked,
+	}
 }
 
 // SetPhase updates the room phase (used by race transitions and tests).
@@ -364,6 +806,7 @@ func (r *Room) SetPhase(phase Phase) {
 	r.mu.Lock()
 	r.phase = phase
 	r.seq++
+	r.recordTransitionLocked([]Event{})
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
@@ -436,20 +879,22 @@ func (r *Room) JoinPilot(rawName, color string) (JoinResult, error) {
 	r.seq++
 
 	summary := p.summary()
+	events := []Event{{
+		Type:    "pilot_joined",
+		PilotID: summary.ID,
+		Name:    summary.Name,
+		Color:   summary.Color,
+	}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
-			Seq:  snap.Seq,
-			Room: snap,
-			Events: []Event{{
-				Type:    "pilot_joined",
-				PilotID: summary.ID,
-				Name:    summary.Name,
-				Color:   summary.Color,
-			}},
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
 		},
 	})
 
@@ -516,20 +961,22 @@ func (r *Room) UpdatePilotProfile(token string, patch ProfilePatch) (PilotSummar
 	r.seq++
 
 	summary := p.summary()
+	events := []Event{{
+		Type:    "pilot_updated",
+		PilotID: summary.ID,
+		Name:    summary.Name,
+		Color:   summary.Color,
+	}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
-			Seq:  snap.Seq,
-			Room: snap,
-			Events: []Event{{
-				Type:    "pilot_updated",
-				PilotID: summary.ID,
-				Name:    summary.Name,
-				Color:   summary.Color,
-			}},
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
 		},
 	})
 	return summary, nil
@@ -548,6 +995,8 @@ func (r *Room) LeavePilot(token string) error {
 	if r.phase == PhaseLobby {
 		r.removePilotLocked(p)
 		r.seq++
+		events := []Event{{Type: "pilot_left", PilotID: pilotID}}
+		r.recordTransitionLocked(events)
 		snap := r.snapshotLocked()
 		subs := r.copySubsLocked()
 		r.mu.Unlock()
@@ -556,7 +1005,7 @@ func (r *Room) LeavePilot(token string) error {
 			StateUpdate: &StateUpdateNotification{
 				Seq:    snap.Seq,
 				Room:   snap,
-				Events: []Event{{Type: "pilot_left", PilotID: pilotID}},
+				Events: events,
 			},
 		})
 		return nil
@@ -574,6 +1023,8 @@ func (r *Room) LeavePilot(token string) error {
 	p.connected = false
 	p.seatClaimed = false
 	r.seq++
+	events := []Event{{Type: "pilot_left", PilotID: pilotID}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
@@ -582,7 +1033,7 @@ func (r *Room) LeavePilot(token string) error {
 		StateUpdate: &StateUpdateNotification{
 			Seq:    snap.Seq,
 			Room:   snap,
-			Events: []Event{{Type: "pilot_left", PilotID: pilotID}},
+			Events: events,
 		},
 	})
 	if wasConnected {
@@ -611,17 +1062,29 @@ func (r *Room) RemovePilot(pilotID string) error {
 		r.mu.Unlock()
 		return newDomainError(http.StatusNotFound, "PILOT_NOT_FOUND", "Piloto não encontrado na Sala.")
 	}
+	removedToken := target.token
 	r.removePilotLocked(target)
 	r.seq++
+	events := []Event{{Type: "pilot_removed", PilotID: pilotID}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
+	if removedToken != "" {
+		dispatch(subs, Notification{
+			SessionInvalidated: &SessionInvalidatedNotification{
+				Tokens:  []string{removedToken},
+				Code:    "PILOT_REMOVED",
+				Message: "Você foi removido do Lobby pelo Anfitrião.",
+			},
+		})
+	}
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
 			Seq:    snap.Seq,
 			Room:   snap,
-			Events: []Event{{Type: "pilot_removed", PilotID: pilotID}},
+			Events: events,
 		},
 	})
 	return nil
@@ -679,19 +1142,21 @@ func (r *Room) UpdateSettings(patch SettingsPatch) (Settings, error) {
 
 	r.settings = next
 	r.seq++
+	settingsCopy := next
+	events := []Event{{
+		Type:     "settings_updated",
+		Settings: &settingsCopy,
+	}}
+	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
-	settingsCopy := next
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
-			Seq:  snap.Seq,
-			Room: snap,
-			Events: []Event{{
-				Type:     "settings_updated",
-				Settings: &settingsCopy,
-			}},
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
 		},
 	})
 	return next, nil
@@ -816,6 +1281,9 @@ func (r *Room) removePilotLocked(target *pilotRecord) {
 	r.cancelDisconnectTimerLocked(target)
 	if target.token != "" {
 		delete(r.tokenIndex, target.token)
+	}
+	if target.pendingTransferToken != "" {
+		delete(r.transferTokens, target.pendingTransferToken)
 	}
 	for sockID := range target.sockets {
 		delete(r.socketOwner, sockID)
