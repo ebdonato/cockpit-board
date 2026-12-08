@@ -1,0 +1,9 @@
+{
+  "expectedSeq": 4,
+  "action": {
+    "type": "move",
+    "gear": 3,
+    "direction": 3,
+    "useBrake": false
+  }
+}

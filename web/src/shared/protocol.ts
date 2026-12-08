@@ -8,9 +8,37 @@ export type RoomPhase =
   | 'seat_claim'
   | 'finished';
 
+export type RacePhase = 'starting' | 'racing' | 'paused' | 'finished';
+export type RaceSubphase = '' | 'tire_selection' | 'start_rolls';
+
 export type TurnOrderMode = 'fixed' | 'dynamic';
 export type FinishRule = 'all_finish' | 'first_crosses';
 export type MaxTurnAngleDeg = 60 | 120;
+
+export type WeatherType = '' | 'sun' | 'rain';
+export type TireType = '' | 'slick' | 'rain';
+export type CarStatus =
+  | 'grid'
+  | 'racing'
+  | 'oil_spin'
+  | 'gravel'
+  | 'pit'
+  | 'pit_stopped'
+  | 'finished'
+  | 'abandoned';
+
+export type MoveOutcome = 'track' | 'boxes' | 'oil' | 'gravel' | 'collision' | 'finish';
+
+export type ActionType =
+  | 'choose_tire'
+  | 'roll_launch'
+  | 'move'
+  | 'oil_straighten'
+  | 'gravel_return'
+  | 'pit_repair'
+  | 'pit_change_tire'
+  | 'pit_request_release'
+  | 'stay_stopped';
 
 export interface ErrorDetail {
   code: string;
@@ -20,6 +48,11 @@ export interface ErrorDetail {
 
 export interface ErrorEnvelope {
   error: ErrorDetail;
+}
+
+export interface HexCoord {
+  q: number;
+  r: number;
 }
 
 export interface WeatherDeckConfig {
@@ -52,10 +85,143 @@ export interface PilotView {
   connected: boolean;
 }
 
+export interface WearTracks {
+  suspension: number;
+  tires: number;
+  spoiler: number;
+  brakes: number;
+}
+
+export interface WearDelta {
+  suspension?: number;
+  tires?: number;
+  spoiler?: number;
+  brakes?: number;
+}
+
+export interface Standing {
+  position: number;
+  pilotId: string;
+  name: string;
+  color: CarColor;
+  gridPosition: number;
+  lap: number;
+  status: CarStatus;
+  finishOrder?: number;
+  abandonOrder?: number;
+}
+
+export interface WeatherView {
+  sunCount: number;
+  rainCount: number;
+  sunPct: number;
+  rainPct: number;
+  currentWeather: WeatherType;
+  activeWeatherPoint: number;
+  triggerLap: number;
+}
+
+export interface CarView {
+  pilotId: string;
+  name: string;
+  color: CarColor;
+  gridPosition: number;
+  position: number;
+  q: number;
+  r: number;
+  direction: number;
+  gear: number;
+  vl: number;
+  limiterGear: number | null;
+  tireMismatch: boolean;
+  status: CarStatus;
+  tireType: TireType;
+  wear: WearTracks;
+  reserveCar: boolean;
+  lap: number;
+  started: boolean;
+  progress: number;
+  lastLaunchRoll?: [number, number] | number[];
+  gravelExitHex?: HexCoord;
+  gravelDir?: number;
+  finishOrder?: number;
+  abandonOrder?: number;
+}
+
+export interface RaceView {
+  phase: RacePhase;
+  subphase: RaceSubphase;
+  round: number;
+  turnOrder: string[];
+  activeIndex: number;
+  activePilotId: string;
+  leaderLap: number;
+  restartCount: number;
+  restartWindowOpen: boolean;
+  weather: WeatherView;
+  cars: CarView[];
+  standings: Standing[];
+  finishReason?: string;
+}
+
 export interface AvailableAction {
   actionId: string;
-  type: string;
-  [key: string]: unknown;
+  type: ActionType;
+  tireType?: TireType;
+  gear?: number;
+  useBrake?: boolean;
+  direction?: number;
+  relativeAngleDeg?: number;
+  steps?: number;
+  from?: HexCoord;
+  path?: HexCoord[];
+  destination?: HexCoord;
+  outcome?: MoveOutcome;
+  crossesFinish?: boolean;
+  completesLap?: boolean;
+  finishesRace?: boolean;
+  triggersWeatherPoint?: boolean;
+  weatherPointNumber?: number;
+  wearDelta?: WearDelta;
+  causesAbandonment?: boolean;
+  gravelExitTo?: HexCoord;
+  collisionTargetPilotId?: string;
+}
+
+export interface IntentPreview {
+  type: ActionType | string;
+  tireType?: TireType;
+  gear?: number;
+  useBrake?: boolean;
+  direction?: number;
+  relativeAngleDeg?: number;
+  steps?: number;
+  from?: HexCoord;
+  path?: HexCoord[];
+  destination?: HexCoord;
+  outcome?: MoveOutcome;
+  causesAbandonment?: boolean;
+  gravelExitTo?: HexCoord;
+}
+
+export interface PilotActionPayload {
+  type: ActionType;
+  actionId?: string;
+  tireType?: 'slick' | 'rain';
+  gear?: number;
+  direction?: number;
+  useBrake?: boolean;
+}
+
+export interface PilotActionRequest {
+  expectedSeq: number;
+  action: PilotActionPayload;
+}
+
+export interface PilotActionResponse {
+  seq: number;
+  room: RoomSnapshot;
+  events: GameEvent[];
 }
 
 export interface HostExtras {
@@ -90,12 +256,7 @@ export interface RoomSnapshot {
   trackHash: string;
   settings: RoomSettings;
   pilots: PilotSummary[];
-  race: Record<string, unknown> | null;
-}
-
-export interface HexCoord {
-  q: number;
-  r: number;
+  race: RaceView | null;
 }
 
 export type TrackOrientation = 'flat-top' | 'pointy-top';
@@ -238,12 +399,63 @@ export type GameEvent =
   | { type: 'pilot_left'; pilotId: string }
   | { type: 'pilot_removed'; pilotId: string }
   | { type: 'settings_updated'; settings: RoomSettings }
-  | { type: 'track_selected'; trackId: string; trackName: string; trackHash: string };
+  | { type: 'track_selected'; trackId: string; trackName: string; trackHash: string }
+  | { type: 'race_started'; gridOrder: string[]; sunCount: number; rainCount: number }
+  | { type: 'tire_chosen'; pilotId: string; tireType: 'slick' | 'rain' }
+  | {
+      type: 'weather_routine';
+      weather: 'sun' | 'rain';
+      activeWeatherPoint: number;
+      triggerLap: number;
+      sunCount: number;
+      rainCount: number;
+      initial?: boolean;
+    }
+  | {
+      type: 'launch_rolled';
+      pilotId: string;
+      dice: [number, number] | number[];
+      sum: number;
+      launched: boolean;
+      gear: number;
+      from: HexCoord;
+      to: HexCoord;
+      crossedFinish?: boolean;
+    }
+  | {
+      type: 'car_moved';
+      pilotId: string;
+      gear: number;
+      useBrake?: boolean;
+      direction: number;
+      steps: number;
+      from: HexCoord;
+      to: HexCoord;
+      path: HexCoord[];
+      outcome: MoveOutcome;
+      wearDelta?: WearDelta;
+    }
+  | {
+      type: 'lap_completed';
+      pilotId: string;
+      lap: number;
+      totalLaps: number;
+      tiresWearDelta: number;
+      finishedRace: boolean;
+    }
+  | { type: 'race_finished'; standings: Standing[]; reason: string };
 
 export type WsClientFrame =
   | { type: 'auth'; token: string }
   | { type: 'auth'; role: 'host' }
   | { type: 'ping' };
+
+export interface IntentFrame {
+  type: 'intent';
+  pilotId: string;
+  actionId: string | null;
+  preview?: IntentPreview | null;
+}
 
 export type WsServerFrame =
   | {
@@ -263,7 +475,7 @@ export type WsServerFrame =
       host?: HostExtras;
     }
   | { type: 'presence'; pilotId: string; connected: boolean }
-  | { type: 'intent'; pilotId: string; actionId: string | null }
+  | IntentFrame
   | { type: 'auth_ok'; role: 'pilot' | 'host'; pilotId?: string }
   | { type: 'error'; error: ErrorDetail }
   | { type: 'pong' }

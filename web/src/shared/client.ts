@@ -3,6 +3,8 @@ import type {
   HostSettingsPatch,
   HostTracksResponse,
   HostTrackUploadResponse,
+  PilotActionPayload,
+  PilotActionResponse,
   PilotProfileRequest,
   PilotSummary,
   RoomSettings,
@@ -193,6 +195,38 @@ export class CockpitClient {
       method: 'POST',
       body: rawJson,
     });
+  }
+
+  startHostRace(): Promise<RoomSnapshot> {
+    return this.request<RoomSnapshot>('/api/v1/host/start', {
+      method: 'POST',
+    });
+  }
+
+  setPilotIntent(token: string, actionId: string | null): Promise<void> {
+    return this.request<void>(
+      '/api/v1/pilot/intent',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ actionId }),
+      },
+      token,
+    );
+  }
+
+  submitPilotAction(
+    token: string,
+    expectedSeq: number,
+    action: PilotActionPayload,
+  ): Promise<PilotActionResponse> {
+    return this.request<PilotActionResponse>(
+      '/api/v1/pilot/action',
+      {
+        method: 'POST',
+        body: JSON.stringify({ expectedSeq, action }),
+      },
+      token,
+    );
   }
 }
 

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/ebdonato/cockpit-board/internal/assets"
+	"github.com/ebdonato/cockpit-board/internal/engine"
 	"github.com/ebdonato/cockpit-board/internal/room"
 	"github.com/ebdonato/cockpit-board/internal/track"
 )
@@ -68,6 +69,15 @@ type trackResponse struct {
 type joinRequest struct {
 	Name  string `json:"name"`
 	Color string `json:"color"`
+}
+
+type pilotActionRequest struct {
+	ExpectedSeq *int               `json:"expectedSeq"`
+	Action      engine.ActionInput `json:"action"`
+}
+
+type pilotIntentRequest struct {
+	ActionID *string `json:"actionId"`
 }
 
 // New constructs a Server connected to the provided Room.
@@ -139,13 +149,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/tracks", withOpenCORS(s.handleTracksList))
 	s.mux.HandleFunc("/api/v1/tracks/{id}", withOpenCORS(s.handleTrackByID))
 
-	// Pilot session & profile routes (CORS open, Bearer auth)
+	// Pilot session, profile, intent & action routes (CORS open, Bearer auth)
 	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
 	s.mux.HandleFunc("/api/v1/session", withOpenCORS(s.handleSessionDelete))
 	s.mux.HandleFunc("/api/v1/pilot/profile", withOpenCORS(s.handlePilotProfile))
+	s.mux.HandleFunc("/api/v1/pilot/intent", withOpenCORS(s.handlePilotIntent))
+	s.mux.HandleFunc("/api/v1/pilot/action", withOpenCORS(s.handlePilotAction))
 
 	// Host routes (strict loopback + Host + Origin guard, NO permissive CORS)
 	s.mux.HandleFunc("/api/v1/host/settings", withHostGuard(s.handleHostSettings))
+	s.mux.HandleFunc("/api/v1/host/start", withHostGuard(s.handleHostStart))
 	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}", withHostGuard(s.handleHostPilotDelete))
 	s.mux.HandleFunc("/api/v1/host/tracks", withHostGuard(s.handleHostTracksList))
 	s.mux.HandleFunc("/api/v1/host/tracks/select", withHostGuard(s.handleHostTracksSelect))
@@ -317,6 +330,68 @@ func (s *Server) handleHostPilotDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleHostStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	snap, err := s.room.StartRace()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handlePilotIntent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	token := extractBearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Cabeçalho Authorization: Bearer <token> obrigatório.", nil)
+		return
+	}
+	var req pilotIntentRequest
+	if err := decodeStrictJSON(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao atualizar intenção do Piloto.", nil)
+		return
+	}
+	if _, err := s.room.SetPilotIntent(token, req.ActionID); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handlePilotAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	token := extractBearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Cabeçalho Authorization: Bearer <token> obrigatório.", nil)
+		return
+	}
+	var req pilotActionRequest
+	if err := decodeStrictJSON(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao enviar comando do Piloto.", nil)
+		return
+	}
+	if req.ExpectedSeq == nil || *req.ExpectedSeq < 0 {
+		writeError(w, http.StatusBadRequest, "MISSING_EXPECTED_SEQ", "O campo expectedSeq é obrigatório em comandos de Piloto.", nil)
+		return
+	}
+	res, err := s.room.ExecutePilotAction(token, *req.ExpectedSeq, req.Action)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 var mpaEntrypoints = map[string]string{

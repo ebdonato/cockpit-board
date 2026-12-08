@@ -8,8 +8,11 @@ import {
 } from '../shared/client';
 import { getCarColorSpec } from '../shared/colors';
 import type {
+  CarStatus,
   FinishRule,
+  GameEvent,
   HostTracksResponse,
+  IntentFrame,
   MaxTurnAngleDeg,
   RoomSettings,
   RoomSnapshot,
@@ -19,8 +22,20 @@ import type {
   TurnOrderMode,
   WsServerFrame,
 } from '../shared/protocol';
+import {
+  formatAngleLabel,
+  formatGear,
+  formatTireShort,
+  formatWeatherName,
+  getOutcomeMeta,
+} from '../shared/raceMeta';
 import { generateQrMatrix } from '../shared/qrcode';
-import { TrackBoardSvg, type BoardCarRender } from './TrackBoardSvg';
+import {
+  TrackBoardSvg,
+  type BoardCarRender,
+  type BoardCarStatus,
+  type BoardIntentPreview,
+} from './TrackBoardSvg';
 
 export interface BoardAppProps {
   client?: CockpitClient;
@@ -82,6 +97,79 @@ function extractValidationErrors(details: unknown): TrackValidationError[] {
   );
 }
 
+function mapBoardCarStatus(status: CarStatus): BoardCarStatus {
+  switch (status) {
+    case 'oil_spin':
+      return 'oil_spin';
+    case 'gravel':
+      return 'gravel';
+    case 'pit':
+    case 'pit_stopped':
+      return 'pit';
+    case 'abandoned':
+      return 'abandoned';
+    case 'grid':
+      return 'grid';
+    default:
+      return 'racing';
+  }
+}
+
+function summarizeIntentText(intent: IntentFrame | null): string | null {
+  if (!intent?.actionId || !intent.preview) return null;
+  const p = intent.preview;
+  if (p.type === 'move' && p.gear !== undefined) {
+    const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+    const brakeStr = p.useBrake ? '+F' : '';
+    const angleStr = p.relativeAngleDeg !== undefined ? ` ${formatAngleLabel(p.relativeAngleDeg)}` : '';
+    return `▶ ${formatGear(p.gear)}${brakeStr}${angleStr} → ${om.short}`;
+  }
+  return null;
+}
+
+function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: string; tone: 'weather' | 'lap' | 'launch' | 'finish' } | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.type === 'race_finished') {
+      const winner = ev.standings[0];
+      return {
+        text: winner
+          ? `🏁 Bandeirada Final! Vitória de ${winner.name}!`
+          : '🏁 Bandeirada Final!',
+        tone: 'finish',
+      };
+    }
+    if (ev.type === 'weather_routine') {
+      const icon = ev.weather === 'rain' ? '🌧️' : '☀️';
+      return {
+        text: `${icon} Rotina Meteorológica: ${formatWeatherName(ev.weather).toUpperCase()} · Ponto #${ev.activeWeatherPoint}`,
+        tone: 'weather',
+      };
+    }
+    if (ev.type === 'lap_completed') {
+      const pilot = room.pilots.find((p) => p.id === ev.pilotId);
+      const name = pilot?.name ?? ev.pilotId;
+      return {
+        text: ev.finishedRace
+          ? `🏁 ${name} cruzou a Linha de Chegada!`
+          : `🔵 ${name} completou a volta ${ev.lap}/${ev.totalLaps}`,
+        tone: 'lap',
+      };
+    }
+    if (ev.type === 'launch_rolled') {
+      const pilot = room.pilots.find((p) => p.id === ev.pilotId);
+      const name = pilot?.name ?? ev.pilotId;
+      return {
+        text: ev.launched
+          ? `🟢 ${name} largou (${ev.dice[0]}+${ev.dice[1]}=${ev.sum}) em 1ª!`
+          : `🟡 ${name} atrasou na largada (${ev.dice[0]}+${ev.dice[1]}=${ev.sum}, PM)`,
+        tone: 'launch',
+      };
+    }
+  }
+  return null;
+}
+
 export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: BoardAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
 
@@ -99,6 +187,8 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
   const [hostError, setHostError] = useState<string | null>(null);
   const [uploadErrors, setUploadErrors] = useState<TrackValidationError[]>([]);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
+  const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
+  const [eventBanner, setEventBanner] = useState<{ text: string; tone: 'weather' | 'lap' | 'launch' | 'finish' } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -159,13 +249,24 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
   useEffect(() => {
     const socket = new CockpitSocket({
       url: wsUrl,
-      auth: info?.isLoopback ? { type: 'host' } : { type: 'anonymous' },
+      auth: isHost ? { type: 'host' } : { type: 'anonymous' },
       webSocketFactory,
       onConnectionChange: setConnState,
       onFrame: (frame: WsServerFrame) => {
-        if (frame.type === 'snapshot' || frame.type === 'state_update') {
+        if (frame.type === 'snapshot') {
           setRoom(frame.room);
           setDraftSettings((prev) => prev ?? frame.room.settings);
+          setActiveIntent(null);
+        } else if (frame.type === 'state_update') {
+          setRoom(frame.room);
+          setDraftSettings((prev) => prev ?? frame.room.settings);
+          setActiveIntent(null);
+          const nextBanner = buildEventBanner(frame.events, frame.room);
+          if (nextBanner) {
+            setEventBanner(nextBanner);
+          }
+        } else if (frame.type === 'intent') {
+          setActiveIntent(frame.actionId ? frame : null);
         } else if (frame.type === 'presence') {
           setRoom((curr) =>
             curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr,
@@ -177,7 +278,7 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [info?.isLoopback, webSocketFactory, wsUrl]);
+  }, [isHost, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {
@@ -187,10 +288,28 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
 
   const playUrl = info?.playUrl ?? '';
   const totalLaps = room?.settings.totalLaps ?? 7;
+  const race = room?.race ?? null;
+  const leaderLap = race?.leaderLap ?? 0;
 
-  // Preview joined Lobby pilots parked on starting grid slots 1..N on the live SVG track.
-  const lobbyGridCars = useMemo<BoardCarRender[]>(() => {
-    if (!track || !room || room.phase !== 'lobby') return [];
+  // Render live race cars when race is active, or Lobby pilots parked on starting grid slots 1..N.
+  const boardCars = useMemo<BoardCarRender[]>(() => {
+    if (!track || !room) return [];
+    if (race) {
+      return race.cars.map((car) => ({
+        id: car.pilotId,
+        name: car.name,
+        color: car.color,
+        position: car.position,
+        q: car.q,
+        r: car.r,
+        direction: car.direction,
+        gear: car.gear,
+        status: mapBoardCarStatus(car.status),
+        gravelDir: car.gravelDir,
+        isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
+      }));
+    }
+    if (room.phase !== 'lobby') return [];
     const gridByPos = new Map(track.grid.map((g) => [g.position, g]));
     return room.pilots
       .map((pilot, idx) => {
@@ -209,7 +328,46 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
         };
       })
       .filter((c): c is NonNullable<typeof c> => c !== null);
-  }, [room, track]);
+  }, [race, room, track]);
+
+  const intentPreview = useMemo<BoardIntentPreview | null>(() => {
+    if (!race || !activeIntent?.actionId || !activeIntent.preview) return null;
+    const p = activeIntent.preview;
+    if (p.type !== 'move' || !p.from || p.direction === undefined || p.gear === undefined) {
+      return null;
+    }
+    const car = race.cars.find((c) => c.pilotId === activeIntent.pilotId);
+    if (!car) return null;
+    const path = p.path && p.path.length > 0 ? p.path : p.destination ? [p.destination] : [];
+    if (path.length === 0) return null;
+    const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+    return {
+      carColor: car.color,
+      from: p.from,
+      path,
+      direction: p.direction,
+      label: `${formatGear(p.gear)}${p.useBrake ? '+F' : ''} · ${om.short}`,
+      tone: om.tone,
+      gravelExitTo: p.gravelExitTo,
+    };
+  }, [activeIntent, race]);
+
+  async function handleStartRace() {
+    setHostBusy(true);
+    setHostError(null);
+    setHostFeedback(null);
+    try {
+      const snap = await client.startHostRace();
+      setRoom(snap);
+      setHostOpen(false);
+    } catch (err) {
+      setHostError(
+        err instanceof ApiError ? err.message : 'Não foi possível iniciar a corrida.',
+      );
+    } finally {
+      setHostBusy(false);
+    }
+  }
 
   async function handleApplySettings(e: React.FormEvent) {
     e.preventDefault();
@@ -328,10 +486,14 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
             {Array.from({ length: Math.min(totalLaps + 1, 16) }, (_, i) => (
               <span
                 key={i}
+                data-lap-cell={i}
+                data-current={i === leaderLap ? 'true' : 'false'}
                 className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
-                  i === 0
-                    ? 'bg-yellow-400 text-slate-950'
-                    : 'bg-blue-900/80 text-blue-100'
+                  i === leaderLap
+                    ? 'bg-yellow-400 text-slate-950 ring-1 ring-white'
+                    : i < leaderLap
+                      ? 'bg-blue-700/80 text-white'
+                      : 'bg-blue-900/80 text-blue-100'
                 }`}
               >
                 {i}
@@ -343,13 +505,41 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
         {/* Janela Climática + Botão Recolhível do Anfitrião (EXCLUSIVO localhost) */}
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-2 rounded-md border-2 border-sky-400 bg-[#0f2940] px-2.5 py-1 text-xs">
-            <span className="font-bold text-amber-300">
-              ☀️ {room?.settings.weatherDeck.sun ?? 6}
-            </span>
-            <span className="text-slate-400">/</span>
-            <span className="font-bold text-sky-300">
-              🌧️ {room?.settings.weatherDeck.rain ?? 6}
-            </span>
+            {race && race.weather.currentWeather ? (
+              <>
+                <span className="font-black text-white">
+                  {race.weather.currentWeather === 'rain' ? '🌧️ CHUVA' : '☀️ SOL'}
+                </span>
+                {race.weather.activeWeatherPoint > 0 && (
+                  <span className="font-mono-tabular font-black text-yellow-300">
+                    Ponto #{race.weather.activeWeatherPoint}
+                  </span>
+                )}
+                <span className="font-mono-tabular text-[11px] text-sky-200">
+                  {race.weather.sunPct}%/{race.weather.rainPct}%
+                </span>
+              </>
+            ) : race ? (
+              <>
+                <span className="font-mono-tabular font-bold text-amber-300">
+                  ☀️ {race.weather.sunPct}%
+                </span>
+                <span className="text-slate-400">/</span>
+                <span className="font-mono-tabular font-bold text-sky-300">
+                  🌧️ {race.weather.rainPct}%
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="font-bold text-amber-300">
+                  ☀️ {room?.settings.weatherDeck.sun ?? 6}
+                </span>
+                <span className="text-slate-400">/</span>
+                <span className="font-bold text-sky-300">
+                  🌧️ {room?.settings.weatherDeck.rain ?? 6}
+                </span>
+              </>
+            )}
           </div>
 
           {isHost && (
@@ -581,18 +771,40 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
         </section>
       )}
 
-      {/* Palco Principal 16:9 — Tabuleiro SVG Procedural + Cartão Flutuante do Lobby */}
+      {/* Palco Principal 16:9 — Tabuleiro SVG Procedural + Overlays de Fase */}
       <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {/* Renderização SVG 100% Procedural da Pista ativa */}
         <div className="absolute inset-0">
           {track ? (
-            <TrackBoardSvg track={track} cars={lobbyGridCars} weather="sun" />
+            <TrackBoardSvg
+              track={track}
+              cars={boardCars}
+              activeWeatherPoint={race?.weather.activeWeatherPoint || null}
+              weather={race?.weather.currentWeather === 'rain' ? 'rain' : 'sun'}
+              intentPreview={intentPreview}
+            />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-sm text-slate-400">
               Carregando traçado da Pista...
             </div>
           )}
         </div>
+
+        {/* Banner flutuante de eventos da corrida */}
+        {eventBanner && room && room.phase !== 'lobby' && (
+          <div
+            role="status"
+            className={`absolute top-3 z-20 rounded-full border-2 px-4 py-1.5 text-xs font-black tracking-wide shadow-xl ${
+              eventBanner.tone === 'weather'
+                ? 'border-sky-400 bg-[#0b253a]/95 text-sky-100'
+                : eventBanner.tone === 'finish'
+                  ? 'border-amber-400 bg-amber-950/95 text-amber-100'
+                  : 'border-emerald-400 bg-[#09291e]/95 text-emerald-100'
+            }`}
+          >
+            {eventBanner.text}
+          </div>
+        )}
 
         {shutdownMsg && (
           <div
@@ -774,21 +986,181 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
                 )}
               </div>
 
-              <nav
-                aria-label="Links de referência"
-                className="flex flex-wrap items-center gap-4 border-t border-slate-700/70 pt-2.5 text-xs text-slate-400"
-              >
-                <a href="/about" className="hover:text-sky-300">
-                  Regras F-1 & Glossário
-                </a>
-                <a href="/guide" className="hover:text-sky-300">
-                  Guia da Sala
-                </a>
-                <a href="/create" className="hover:text-sky-300">
-                  Criar Pistas e Interfaces
-                </a>
-              </nav>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-700/70 pt-2.5">
+                <nav
+                  aria-label="Links de referência"
+                  className="flex flex-wrap items-center gap-4 text-xs text-slate-400"
+                >
+                  <a href="/about" className="hover:text-sky-300">
+                    Regras F-1 & Glossário
+                  </a>
+                  <a href="/guide" className="hover:text-sky-300">
+                    Guia da Sala
+                  </a>
+                  <a href="/create" className="hover:text-sky-300">
+                    Criar Pistas e Interfaces
+                  </a>
+                </nav>
+
+                {isHost && (
+                  <button
+                    type="button"
+                    disabled={hostBusy || !room || room.pilots.length < 1}
+                    onClick={() => void handleStartRace()}
+                    className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black tracking-wide text-white shadow-lg hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    🏁 Iniciar Corrida
+                  </button>
+                )}
+              </div>
             </div>
+          </div>
+        )}
+
+        {/* Cartão Central de Largada (Escolha Pública de Pneus / Rolagem 2d6) */}
+        {room && race && room.phase === 'starting' && (
+          <div className="relative z-10 mx-4 w-full max-w-2xl rounded-2xl border-2 border-sky-400/60 bg-[#0d2233]/94 p-5 shadow-2xl backdrop-blur-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-3">
+              <div>
+                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
+                  Largada Oficial F-1
+                </span>
+                <h1 className="mt-1 text-lg font-black text-white">
+                  {race.subphase === 'tire_selection'
+                    ? 'Escolha Pública de Pneus (Ordem do Grid)'
+                    : 'Semáforo de Largada (Rolagem 2d6)'}
+                </h1>
+              </div>
+              <div className="rounded-lg border border-sky-400/50 bg-[#091826] px-3 py-1.5 text-right text-xs">
+                <div className="text-[10px] font-bold text-sky-300 uppercase">
+                  10 Cartas em Jogo
+                </div>
+                <div className="font-mono-tabular font-black text-white">
+                  ☀️ {race.weather.sunPct}% Sol · 🌧️ {race.weather.rainPct}% Chuva
+                </div>
+              </div>
+            </div>
+
+            {race.subphase === 'start_rolls' && race.weather.currentWeather && (
+              <div className="mt-3 flex items-center justify-between rounded-xl border border-sky-500/50 bg-sky-950/50 px-3.5 py-2 text-xs">
+                <span className="font-black text-white">
+                  1ª Rotina Meteorológica:{' '}
+                  {race.weather.currentWeather === 'rain' ? '🌧️ CHUVA' : '☀️ SOL'}
+                </span>
+                <span className="font-mono-tabular font-bold text-yellow-300">
+                  1º Ponto Meteorológico: #{race.weather.activeWeatherPoint}
+                </span>
+              </div>
+            )}
+
+            <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {race.cars.map((car) => {
+                const spec = getCarColorSpec(car.color);
+                const isTurn = car.pilotId === race.activePilotId;
+                const roll = car.lastLaunchRoll;
+                const rollSum = roll && roll.length === 2 ? roll[0] + roll[1] : null;
+                return (
+                  <li
+                    key={car.pilotId}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                      isTurn
+                        ? 'border-yellow-400 bg-yellow-950/35 shadow-md'
+                        : 'border-slate-700 bg-[#13283a]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular text-sm font-black text-yellow-300">
+                        #{car.gridPosition}
+                      </span>
+                      <span
+                        className="h-3.5 w-3.5 rounded-full border border-white/80"
+                        style={{ backgroundColor: spec.hex }}
+                      />
+                      <span className="font-bold text-white">{car.name}</span>
+                    </div>
+                    <div className="font-mono-tabular text-right font-bold">
+                      {race.subphase === 'tire_selection' ? (
+                        car.tireType ? (
+                          <span className="text-sky-200">
+                            {car.tireType === 'slick' ? '☀️ Slick' : '🌧️ Biscoito'}
+                          </span>
+                        ) : isTurn ? (
+                          <span className="text-yellow-300">Escolhendo…</span>
+                        ) : (
+                          <span className="text-slate-400">Aguardando</span>
+                        )
+                      ) : roll && rollSum !== null ? (
+                        <span className={rollSum > 5 ? 'text-emerald-300' : 'text-amber-300'}>
+                          🎲 {roll[0]}+{roll[1]}={rollSum} ({rollSum > 5 ? '1ª' : 'PM'})
+                        </span>
+                      ) : isTurn ? (
+                        <span className="text-yellow-300">Rolando 2d6…</span>
+                      ) : (
+                        <span className="text-slate-400">Aguardando</span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {/* Cartão Central de Pódio Final */}
+        {room && race && room.phase === 'finished' && (
+          <div className="relative z-10 mx-4 w-full max-w-2xl rounded-2xl border-2 border-amber-400/70 bg-[#0d2233]/95 p-6 shadow-2xl backdrop-blur-sm">
+            <div className="text-center">
+              <div className="text-3xl" aria-hidden="true">
+                🏁
+              </div>
+              <span className="text-xs font-black tracking-widest text-amber-300 uppercase">
+                Bandeirada Final
+              </span>
+              <h1 className="mt-1 text-2xl font-black text-white">Pódio Oficial</h1>
+            </div>
+
+            <ol className="mt-4 space-y-2">
+              {race.standings.map((st) => {
+                const spec = getCarColorSpec(st.color);
+                const medal =
+                  st.position === 1
+                    ? '🥇'
+                    : st.position === 2
+                      ? '🥈'
+                      : st.position === 3
+                        ? '🥉'
+                        : `P${st.position}`;
+                return (
+                  <li
+                    key={st.pilotId}
+                    className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
+                      st.position === 1
+                        ? 'border-amber-400 bg-amber-950/40'
+                        : 'border-slate-700 bg-[#13283a]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono-tabular w-8 text-center font-black text-amber-300">
+                        {medal}
+                      </span>
+                      <span
+                        className="h-4 w-4 rounded-full border border-white/80"
+                        style={{ backgroundColor: spec.hex }}
+                      />
+                      <span className="font-extrabold text-white">{st.name}</span>
+                      <span className="text-xs text-slate-400">(Grid #{st.gridPosition})</span>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-bold text-sky-200">
+                      {st.status === 'abandoned'
+                        ? 'Abandono'
+                        : st.status === 'finished'
+                          ? `${st.lap}/${totalLaps} voltas · Finalizou`
+                          : `${st.lap}/${totalLaps} voltas`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         )}
       </main>
@@ -796,12 +1168,110 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
       {/* Dock Inferior Horizontal de 6 Cartões (Variante B) */}
       <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-[#1e425e] bg-[#0a1926] px-4 py-2 sm:grid-cols-3 lg:grid-cols-6">
         {Array.from({ length: 6 }, (_, idx) => {
+          if (race) {
+            const standing = race.standings[idx];
+            const car = standing
+              ? race.cars.find((c) => c.pilotId === standing.pilotId)
+              : undefined;
+            if (!car) {
+              return (
+                <div
+                  key={`slot-${idx}`}
+                  className="flex h-[74px] items-center justify-center rounded-lg border border-dashed border-slate-700/70 bg-[#0d1f2f]/60 text-xs text-slate-500"
+                >
+                  Vaga {idx + 1} livre
+                </div>
+              );
+            }
+            const pilotMeta = room?.pilots.find((p) => p.id === car.pilotId);
+            const spec = getCarColorSpec(car.color);
+            const isTurn = race.phase !== 'finished' && race.activePilotId === car.pilotId;
+            const intentText =
+              activeIntent && activeIntent.pilotId === car.pilotId
+                ? summarizeIntentText(activeIntent)
+                : null;
+            const statusText =
+              car.status === 'abandoned'
+                ? 'ABAND.'
+                : car.status === 'finished'
+                  ? 'FINALIZOU'
+                  : car.status === 'gravel'
+                    ? 'BRITA'
+                    : car.status === 'oil_spin'
+                      ? 'DERRAP.'
+                      : car.status === 'pit' || car.status === 'pit_stopped'
+                        ? 'BOXES'
+                        : null;
+
+            return (
+              <div
+                key={car.pilotId}
+                data-dock-card={car.pilotId}
+                data-active-turn={isTurn ? 'true' : 'false'}
+                className={`flex h-[74px] flex-col justify-between overflow-hidden rounded-lg border bg-[#13283a] transition ${
+                  car.status === 'abandoned' ? 'opacity-45' : ''
+                } ${
+                  isTurn
+                    ? '-translate-y-0.5 border-2 border-yellow-400 shadow-[0_0_16px_rgba(250,204,21,0.35)]'
+                    : 'border-slate-700'
+                }`}
+              >
+                <div className="h-1 w-full shrink-0" style={{ backgroundColor: spec.hex }} />
+                <div className="flex flex-1 flex-col justify-between px-2 py-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="font-mono-tabular text-xs font-black text-yellow-400">
+                        P{car.position}
+                      </span>
+                      <span className="truncate text-xs font-bold text-white">{car.name}</span>
+                    </div>
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        pilotMeta?.connected ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                      title={pilotMeta?.connected ? 'Conectado' : 'Desconectado'}
+                    />
+                  </div>
+
+                  <div className="font-mono-tabular flex items-center justify-between gap-1 text-[10px] font-bold text-slate-200">
+                    <span>{formatGear(car.gear)}</span>
+                    <span
+                      className={`rounded px-1 text-[9px] font-black ${
+                        car.tireType === 'rain'
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-slate-200 text-slate-950'
+                      } ${car.tireMismatch ? 'ring-2 ring-red-500' : ''}`}
+                    >
+                      {formatTireShort(car.tireType)}
+                    </span>
+                    <span className="text-sky-300">VL{car.vl}</span>
+                    <span>
+                      V{car.lap}/{totalLaps}
+                    </span>
+                  </div>
+
+                  <div className="truncate text-[10px] font-bold">
+                    {intentText ? (
+                      <span className="text-emerald-300">{intentText}</span>
+                    ) : statusText ? (
+                      <span className="text-amber-300">{statusText}</span>
+                    ) : isTurn ? (
+                      <span className="text-yellow-300">● Em decisão…</span>
+                    ) : (
+                      <span className="text-slate-400">Aguardando turno</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
           const pilot = room?.pilots[idx];
           if (!pilot) {
             return (
               <div
                 key={`slot-${idx}`}
-                className="flex h-16 items-center justify-center rounded-lg border border-dashed border-slate-700/70 bg-[#0d1f2f]/60 text-xs text-slate-500"
+                className="flex h-[74px] items-center justify-center rounded-lg border border-dashed border-slate-700/70 bg-[#0d1f2f]/60 text-xs text-slate-500"
               >
                 Vaga {idx + 1} livre
               </div>
@@ -811,7 +1281,7 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
           return (
             <div
               key={pilot.id}
-              className="flex h-16 flex-col justify-between overflow-hidden rounded-lg border border-slate-700 bg-[#13283a]"
+              className="flex h-[74px] flex-col justify-between overflow-hidden rounded-lg border border-slate-700 bg-[#13283a]"
             >
               <div className="h-1 w-full" style={{ backgroundColor: spec.hex }} />
               <div className="flex flex-1 items-center justify-between px-2.5">

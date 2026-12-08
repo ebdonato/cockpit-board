@@ -1,0 +1,22 @@
+{
+  "type": "intent",
+  "pilotId": "pilot-1",
+  "actionId": "move-g3-b0-d3",
+  "preview": {
+    "type": "move",
+    "gear": 3,
+    "useBrake": false,
+    "direction": 3,
+    "relativeAngleDeg": 0,
+    "steps": 3,
+    "from": { "q": 5, "r": -11 },
+    "path": [
+      { "q": 4, "r": -11 },
+      { "q": 3, "r": -11 },
+      { "q": 2, "r": -11 }
+    ],
+    "destination": { "q": 2, "r": -11 },
+    "outcome": "track",
+    "causesAbandonment": false
+  }
+}

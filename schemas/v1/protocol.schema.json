@@ -30,6 +30,15 @@
         }
       }
     },
+    "HexCoord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["q", "r"],
+      "properties": {
+        "q": { "type": "integer" },
+        "r": { "type": "integer" }
+      }
+    },
     "CarColor": {
       "type": "string",
       "enum": ["blue", "red", "yellow", "green", "orange", "white"]
@@ -37,6 +46,10 @@
     "RoomPhase": {
       "type": "string",
       "enum": ["lobby", "starting", "racing", "paused", "seat_claim", "finished"]
+    },
+    "RaceSubphase": {
+      "type": "string",
+      "enum": ["", "tire_selection", "start_rolls"]
     },
     "TurnOrderMode": {
       "type": "string",
@@ -49,6 +62,191 @@
     "MaxTurnAngleDeg": {
       "type": "integer",
       "enum": [60, 120]
+    },
+    "WeatherType": {
+      "type": "string",
+      "enum": ["", "sun", "rain"]
+    },
+    "TireType": {
+      "type": "string",
+      "enum": ["", "slick", "rain"]
+    },
+    "CarStatus": {
+      "type": "string",
+      "enum": ["grid", "racing", "oil_spin", "gravel", "pit", "pit_stopped", "finished", "abandoned"]
+    },
+    "MoveOutcome": {
+      "type": "string",
+      "enum": ["track", "boxes", "oil", "gravel", "collision", "finish"]
+    },
+    "WearTracks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suspension", "tires", "spoiler", "brakes"],
+      "properties": {
+        "suspension": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "tires": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "spoiler": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "brakes": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "WearDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "suspension": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "tires": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "spoiler": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "brakes": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "Standing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "pilotId", "name", "color", "gridPosition", "lap", "status"],
+      "properties": {
+        "position": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "pilotId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/CarColor" },
+        "gridPosition": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "lap": { "type": "integer", "minimum": 0 },
+        "status": { "$ref": "#/$defs/CarStatus" },
+        "finishOrder": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "abandonOrder": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "WeatherView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sunCount",
+        "rainCount",
+        "sunPct",
+        "rainPct",
+        "currentWeather",
+        "activeWeatherPoint",
+        "triggerLap"
+      ],
+      "properties": {
+        "sunCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "rainCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "sunPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "rainPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "currentWeather": { "$ref": "#/$defs/WeatherType" },
+        "activeWeatherPoint": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "triggerLap": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CarView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pilotId",
+        "name",
+        "color",
+        "gridPosition",
+        "position",
+        "q",
+        "r",
+        "direction",
+        "gear",
+        "vl",
+        "limiterGear",
+        "tireMismatch",
+        "status",
+        "tireType",
+        "wear",
+        "reserveCar",
+        "lap",
+        "started",
+        "progress"
+      ],
+      "properties": {
+        "pilotId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/CarColor" },
+        "gridPosition": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "position": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "q": { "type": "integer" },
+        "r": { "type": "integer" },
+        "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "vl": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "limiterGear": {
+          "oneOf": [
+            { "type": "integer", "minimum": 2, "maximum": 6 },
+            { "type": "null" }
+          ]
+        },
+        "tireMismatch": { "type": "boolean" },
+        "status": { "$ref": "#/$defs/CarStatus" },
+        "tireType": { "$ref": "#/$defs/TireType" },
+        "wear": { "$ref": "#/$defs/WearTracks" },
+        "reserveCar": { "type": "boolean" },
+        "lap": { "type": "integer", "minimum": 0 },
+        "started": { "type": "boolean" },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "lastLaunchRoll": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1, "maximum": 6 }
+        },
+        "gravelExitHex": { "$ref": "#/$defs/HexCoord" },
+        "gravelDir": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "finishOrder": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "abandonOrder": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "RaceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "subphase",
+        "round",
+        "turnOrder",
+        "activeIndex",
+        "activePilotId",
+        "leaderLap",
+        "restartCount",
+        "restartWindowOpen",
+        "weather",
+        "cars",
+        "standings"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": ["starting", "racing", "paused", "finished"]
+        },
+        "subphase": { "$ref": "#/$defs/RaceSubphase" },
+        "round": { "type": "integer", "minimum": 0 },
+        "turnOrder": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "activeIndex": { "type": "integer", "minimum": 0 },
+        "activePilotId": { "type": "string" },
+        "leaderLap": { "type": "integer", "minimum": 0 },
+        "restartCount": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "restartWindowOpen": { "type": "boolean" },
+        "weather": { "$ref": "#/$defs/WeatherView" },
+        "cars": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/CarView" }
+        },
+        "standings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/Standing" }
+        },
+        "finishReason": { "type": "string" }
+      }
     },
     "WeatherDeckConfig": {
       "type": "object",
@@ -148,15 +346,124 @@
     },
     "AvailableAction": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["actionId", "type"],
       "properties": {
-        "actionId": {
-          "type": "string",
-          "minLength": 1
-        },
+        "actionId": { "type": "string", "minLength": 1 },
         "type": {
           "type": "string",
-          "minLength": 1
+          "enum": [
+            "choose_tire",
+            "roll_launch",
+            "move",
+            "oil_straighten",
+            "gravel_return",
+            "pit_repair",
+            "pit_change_tire",
+            "pit_request_release",
+            "stay_stopped"
+          ]
+        },
+        "tireType": { "$ref": "#/$defs/TireType" },
+        "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "useBrake": { "type": "boolean" },
+        "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "relativeAngleDeg": { "type": "integer", "enum": [-120, -60, 0, 60, 120] },
+        "steps": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "from": { "$ref": "#/$defs/HexCoord" },
+        "path": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HexCoord" }
+        },
+        "destination": { "$ref": "#/$defs/HexCoord" },
+        "outcome": { "$ref": "#/$defs/MoveOutcome" },
+        "crossesFinish": { "type": "boolean" },
+        "completesLap": { "type": "boolean" },
+        "finishesRace": { "type": "boolean" },
+        "triggersWeatherPoint": { "type": "boolean" },
+        "weatherPointNumber": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "wearDelta": { "$ref": "#/$defs/WearDelta" },
+        "causesAbandonment": { "type": "boolean" },
+        "gravelExitTo": { "$ref": "#/$defs/HexCoord" },
+        "collisionTargetPilotId": { "type": "string" }
+      }
+    },
+    "IntentPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "tireType": { "$ref": "#/$defs/TireType" },
+        "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "useBrake": { "type": "boolean" },
+        "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "relativeAngleDeg": { "type": "integer", "enum": [-120, -60, 0, 60, 120] },
+        "steps": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "from": { "$ref": "#/$defs/HexCoord" },
+        "path": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HexCoord" }
+        },
+        "destination": { "$ref": "#/$defs/HexCoord" },
+        "outcome": { "$ref": "#/$defs/MoveOutcome" },
+        "causesAbandonment": { "type": "boolean" },
+        "gravelExitTo": { "$ref": "#/$defs/HexCoord" }
+      }
+    },
+    "PilotIntentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId"],
+      "properties": {
+        "actionId": { "type": ["string", "null"] }
+      }
+    },
+    "PilotActionPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "choose_tire",
+            "roll_launch",
+            "move",
+            "oil_straighten",
+            "gravel_return",
+            "pit_repair",
+            "pit_change_tire",
+            "pit_request_release",
+            "stay_stopped"
+          ]
+        },
+        "actionId": { "type": "string", "minLength": 1 },
+        "tireType": { "type": "string", "enum": ["slick", "rain"] },
+        "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "useBrake": { "type": "boolean" }
+      }
+    },
+    "PilotActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedSeq", "action"],
+      "properties": {
+        "expectedSeq": { "type": "integer", "minimum": 0 },
+        "action": { "$ref": "#/$defs/PilotActionPayload" }
+      }
+    },
+    "PilotActionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "room", "events"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "room": { "$ref": "#/$defs/RoomSnapshot" },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/GameEvent" }
         }
       }
     },
@@ -293,7 +600,10 @@
           }
         },
         "race": {
-          "type": ["object", "null"]
+          "oneOf": [
+            { "$ref": "#/$defs/RaceView" },
+            { "type": "null" }
+          ]
         }
       }
     },
@@ -444,6 +754,116 @@
             "trackName": { "type": "string", "minLength": 1 },
             "trackHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "gridOrder", "sunCount", "rainCount"],
+          "properties": {
+            "type": { "const": "race_started" },
+            "gridOrder": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "sunCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "rainCount": { "type": "integer", "minimum": 0, "maximum": 10 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "tireType"],
+          "properties": {
+            "type": { "const": "tire_chosen" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "tireType": { "type": "string", "enum": ["slick", "rain"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "weather", "activeWeatherPoint", "triggerLap", "sunCount", "rainCount"],
+          "properties": {
+            "type": { "const": "weather_routine" },
+            "weather": { "type": "string", "enum": ["sun", "rain"] },
+            "activeWeatherPoint": { "type": "integer", "minimum": 1, "maximum": 6 },
+            "triggerLap": { "type": "integer", "minimum": 1 },
+            "sunCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "rainCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "initial": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "dice", "sum", "launched", "gear", "from", "to"],
+          "properties": {
+            "type": { "const": "launch_rolled" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "dice": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 1, "maximum": 6 }
+            },
+            "sum": { "type": "integer", "minimum": 2, "maximum": 12 },
+            "launched": { "type": "boolean" },
+            "gear": { "type": "integer", "minimum": 0, "maximum": 1 },
+            "from": { "$ref": "#/$defs/HexCoord" },
+            "to": { "$ref": "#/$defs/HexCoord" },
+            "crossedFinish": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "gear", "direction", "steps", "from", "to", "path", "outcome"],
+          "properties": {
+            "type": { "const": "car_moved" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
+            "useBrake": { "type": "boolean" },
+            "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "steps": { "type": "integer", "minimum": 0, "maximum": 6 },
+            "from": { "$ref": "#/$defs/HexCoord" },
+            "to": { "$ref": "#/$defs/HexCoord" },
+            "path": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/HexCoord" }
+            },
+            "outcome": { "$ref": "#/$defs/MoveOutcome" },
+            "wearDelta": { "$ref": "#/$defs/WearDelta" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "lap", "totalLaps", "tiresWearDelta", "finishedRace"],
+          "properties": {
+            "type": { "const": "lap_completed" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "lap": { "type": "integer", "minimum": 1 },
+            "totalLaps": { "type": "integer", "minimum": 1, "maximum": 15 },
+            "tiresWearDelta": { "type": "integer", "minimum": 0, "maximum": 1 },
+            "finishedRace": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "standings", "reason"],
+          "properties": {
+            "type": { "const": "race_finished" },
+            "standings": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": { "$ref": "#/$defs/Standing" }
+            },
+            "reason": { "type": "string", "minLength": 1 }
+          }
         }
       ]
     },
@@ -454,7 +874,13 @@
       "properties": {
         "type": { "const": "intent" },
         "pilotId": { "type": "string", "minLength": 1 },
-        "actionId": { "type": ["string", "null"] }
+        "actionId": { "type": ["string", "null"] },
+        "preview": {
+          "oneOf": [
+            { "$ref": "#/$defs/IntentPreview" },
+            { "type": "null" }
+          ]
+        }
       }
     },
     "PresenceFrame": {
