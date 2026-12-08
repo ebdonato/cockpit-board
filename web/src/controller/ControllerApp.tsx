@@ -23,6 +23,7 @@ import { formatGear, formatWeatherName } from '../shared/raceMeta';
 import { DirectionFan } from './DirectionFan';
 import { GearArcSvg } from './GearArcSvg';
 import { LaunchScreens } from './LaunchScreens';
+import { PitStopControls } from './PitStopControls';
 import { RecoveryControls } from './RecoveryControls';
 import { SlideToConfirm } from './SlideToConfirm';
 import { WearTracksBar } from './WearTracksBar';
@@ -72,6 +73,7 @@ export function ControllerApp({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [undoBanner, setUndoBanner] = useState<string | null>(null);
+  const [pitFeedback, setPitFeedback] = useState<string | null>(null);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
 
   const socketRef = useRef<CockpitSocket | null>(null);
@@ -192,6 +194,7 @@ export function ControllerApp({
                   e.type === 'launch_rolled' ||
                   e.type === 'oil_straightened' ||
                   e.type === 'gravel_returned' ||
+                  e.type === 'pit_action' ||
                   e.type === 'stayed_stopped' ||
                   e.type === 'new_race_ready' ||
                   e.type === 'race_canceled' ||
@@ -199,6 +202,33 @@ export function ControllerApp({
               )
             ) {
               setUndoBanner(null);
+            }
+            const myId = frame.self?.pilotId ?? session?.pilotId;
+            if (myId) {
+              const pitEv = [...frame.events]
+                .reverse()
+                .find((e) => e.type === 'pit_action' && e.pilotId === myId);
+              if (pitEv && pitEv.type === 'pit_action') {
+                if (pitEv.pitAction === 'pit_request_release' && pitEv.released === false) {
+                  const diceStr =
+                    pitEv.dice && pitEv.dice.length === 2
+                      ? `${pitEv.dice[0]}+${pitEv.dice[1]}`
+                      : '2d6';
+                  if (pitEv.reason === 'pit_blocked') {
+                    setPitFeedback(
+                      `🎲 ${diceStr} — Sinal OK, mas saídas bloqueadas (A-16). Permanece em PM.`,
+                    );
+                  } else {
+                    setPitFeedback(
+                      `🎲 ${diceStr} — Dobradinha! Permanece em PM nos Boxes.`,
+                    );
+                  }
+                } else if (pitEv.pitAction === 'pit_request_release' && pitEv.released) {
+                  setPitFeedback(null);
+                } else if (pitEv.pitAction === 'entered_pit_stop') {
+                  setPitFeedback(null);
+                }
+              }
             }
           }
           if (frame.self) {
@@ -299,6 +329,16 @@ export function ControllerApp({
     return availableActions.filter((a) => a.type === recoveryMode);
   }, [availableActions, recoveryMode]);
 
+  const isPitStopMode = useMemo(() => {
+    if (!isMyTurn || !myCar || myCar.status !== 'pit_stopped') return false;
+    return availableActions.some(
+      (a) =>
+        a.type === 'pit_repair' ||
+        a.type === 'pit_change_tire' ||
+        a.type === 'pit_request_release',
+    );
+  }, [availableActions, isMyTurn, myCar]);
+
   const legalGears = useMemo(() => {
     const set = new Set<number>();
     for (const a of moveActions) {
@@ -309,7 +349,7 @@ export function ControllerApp({
 
   // Reset turn selection whenever seq changes or turn leaves us.
   useEffect(() => {
-    if (!isMyTurn || (moveActions.length === 0 && !recoveryMode)) {
+    if (!isMyTurn || (moveActions.length === 0 && !recoveryMode && !isPitStopMode)) {
       setSelectedGear(null);
       setSelectedActionId(null);
       setUseBrake(false);
@@ -326,7 +366,7 @@ export function ControllerApp({
       if (myCar && legalGears.includes(myCar.gear)) return myCar.gear;
       return legalGears[0] ?? null;
     });
-  }, [room?.seq, isMyTurn, legalGears.join(','), myCar?.gear, recoveryMode, moveActions.length]);
+  }, [room?.seq, isMyTurn, legalGears.join(','), myCar?.gear, recoveryMode, isPitStopMode, moveActions.length]);
 
   const actionsForSelectedGear = useMemo(() => {
     if (selectedGear === null) return [];
@@ -657,7 +697,24 @@ export function ControllerApp({
                   </span>
                 </div>
 
-                {recoveryMode ? (
+                {isPitStopMode ? (
+                  <PitStopControls
+                    car={myCar}
+                    weather={race.weather.currentWeather}
+                    actions={availableActions}
+                    selectedActionId={selectedActionId}
+                    busy={busy}
+                    pitFeedback={pitFeedback}
+                    onSelectAction={handleSelectDirection}
+                    onRequestRelease={(relAct) => {
+                      void submitAction({
+                        type: 'pit_request_release',
+                        actionId: relAct.actionId,
+                        direction: relAct.pitExitBlocked ? undefined : relAct.direction,
+                      });
+                    }}
+                  />
+                ) : recoveryMode ? (
                   <RecoveryControls
                     mode={recoveryMode}
                     actions={recoveryActions}
@@ -666,6 +723,11 @@ export function ControllerApp({
                   />
                 ) : (
                   <>
+                    {myCar.status === 'pit' && (
+                      <div className="rounded-lg border border-purple-400/60 bg-purple-950/60 px-2.5 py-1 text-[11px] font-bold text-purple-200">
+                        🔧 Nos Boxes — reduza até PM para iniciar o Pit-Stop (proibido subir marcha)
+                      </div>
+                    )}
                     <GearArcSvg
                       currentGear={myCar.gear}
                       selectedGear={selectedGear}
@@ -711,6 +773,25 @@ export function ControllerApp({
                       type: 'gravel_return',
                       actionId: act.actionId,
                       destination: act.destination,
+                    });
+                  } else if (act.type === 'pit_repair' && act.repairTrack) {
+                    void submitAction({
+                      type: 'pit_repair',
+                      actionId: act.actionId,
+                      repairTrack: act.repairTrack,
+                      tireType:
+                        act.tireType === 'slick' || act.tireType === 'rain'
+                          ? act.tireType
+                          : undefined,
+                    });
+                  } else if (
+                    act.type === 'pit_change_tire' &&
+                    (act.tireType === 'slick' || act.tireType === 'rain')
+                  ) {
+                    void submitAction({
+                      type: 'pit_change_tire',
+                      actionId: act.actionId,
+                      tireType: act.tireType,
                     });
                   } else if (act.type === 'stay_stopped') {
                     void submitAction({

@@ -1,5 +1,13 @@
 import type { GameEvent, RoomSnapshot } from '../shared/protocol';
-import { formatAbandonReason, formatDirectionShort, formatGear, formatWeatherName } from '../shared/raceMeta';
+import {
+  formatAbandonReason,
+  formatDirectionShort,
+  formatGear,
+  formatRepairTrackName,
+  formatTireName,
+  formatWeatherName,
+  formatWearValue,
+} from '../shared/raceMeta';
 
 export function formatEventSummary(ev: GameEvent, room?: RoomSnapshot | null): string {
   const pilotName = (id: string) => room?.pilots.find((p) => p.id === id)?.name ?? id;
@@ -22,7 +30,36 @@ export function formatEventSummary(ev: GameEvent, room?: RoomSnapshot | null): s
     case 'tire_chosen':
       return `${pilotName(ev.pilotId)} escolheu pneu ${ev.tireType === 'slick' ? 'Slick' : 'Biscoito'}`;
     case 'weather_routine':
-      return `Rotina Meteorológica: ${formatWeatherName(ev.weather)} · Ponto #${ev.activeWeatherPoint}`;
+      return ev.triggeredWeatherPoint
+        ? `Rotina Meteorológica (Ponto #${ev.triggeredWeatherPoint}): ${formatWeatherName(ev.weather)} · Próx. Ponto #${ev.activeWeatherPoint} (Volta ${ev.triggerLap})`
+        : `Rotina Meteorológica: ${formatWeatherName(ev.weather)} · Ponto #${ev.activeWeatherPoint}`;
+    case 'pit_action': {
+      const name = pilotName(ev.pilotId);
+      if (ev.pitAction === 'entered_pit_stop') {
+        return `${name} parou em PM nos Boxes (Pit-Stop iniciado)`;
+      }
+      if (ev.pitAction === 'pit_repair' && ev.repairTrack) {
+        const trk = formatRepairTrackName(ev.repairTrack);
+        const after = ev.wearAfter !== undefined ? formatWearValue(ev.repairTrack, ev.wearAfter) : '0';
+        const kindStr = ev.repairKind === 'slow' ? 'Reparo Lento' : 'Reparo Rápido';
+        const tireStr = ev.tireType ? ` · ${formatTireName(ev.tireType)}` : '';
+        return `${name} — Pit-Stop: ${kindStr} em ${trk} (→ ${after})${tireStr}`;
+      }
+      if (ev.pitAction === 'pit_change_tire' && ev.tireType) {
+        return `${name} — Pit-Stop: trocou pneus para ${formatTireName(ev.tireType)}`;
+      }
+      if (ev.pitAction === 'pit_request_release') {
+        const diceStr = ev.dice && ev.dice.length === 2 ? ` (${ev.dice[0]}+${ev.dice[1]})` : '';
+        if (ev.released) {
+          return `${name} — Sinal do mecânico OK${diceStr}: saiu dos Boxes em 1ª`;
+        }
+        if (ev.reason === 'pit_blocked') {
+          return `${name} — Sinal do mecânico OK${diceStr}, mas saídas bloqueadas (permanece em PM)`;
+        }
+        return `${name} — Sinal do mecânico: dobradinha${diceStr}, permanece em PM`;
+      }
+      return `${name} executou ação de Pit-Stop`;
+    }
     case 'launch_rolled':
       return `${pilotName(ev.pilotId)} rolou 2d6 (${ev.dice[0]}+${ev.dice[1]}=${ev.sum}) — ${ev.launched ? 'largou em 1ª' : 'ficou em PM'}`;
     case 'car_moved':

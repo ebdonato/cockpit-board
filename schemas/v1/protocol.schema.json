@@ -79,6 +79,14 @@
       "type": "string",
       "enum": ["track", "boxes", "oil", "gravel", "collision", "finish"]
     },
+    "RepairTrack": {
+      "type": "string",
+      "enum": ["suspension", "tires", "spoiler", "brakes"]
+    },
+    "RepairKind": {
+      "type": "string",
+      "enum": ["fast", "slow"]
+    },
     "WearTracks": {
       "type": "object",
       "additionalProperties": false,
@@ -365,6 +373,10 @@
           ]
         },
         "tireType": { "$ref": "#/$defs/TireType" },
+        "repairTrack": { "$ref": "#/$defs/RepairTrack" },
+        "repairKind": { "$ref": "#/$defs/RepairKind" },
+        "repairTargetValue": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "pitExitBlocked": { "type": "boolean" },
         "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
         "useBrake": { "type": "boolean" },
         "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
@@ -396,6 +408,8 @@
       "properties": {
         "type": { "type": "string", "minLength": 1 },
         "tireType": { "$ref": "#/$defs/TireType" },
+        "repairTrack": { "$ref": "#/$defs/RepairTrack" },
+        "repairKind": { "$ref": "#/$defs/RepairKind" },
         "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
         "useBrake": { "type": "boolean" },
         "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
@@ -442,6 +456,7 @@
         },
         "actionId": { "type": "string", "minLength": 1 },
         "tireType": { "type": "string", "enum": ["slick", "rain"] },
+        "repairTrack": { "$ref": "#/$defs/RepairTrack" },
         "gear": { "type": "integer", "minimum": 0, "maximum": 6 },
         "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
         "useBrake": { "type": "boolean" },
@@ -844,7 +859,39 @@
             "triggerLap": { "type": "integer", "minimum": 1 },
             "sunCount": { "type": "integer", "minimum": 0, "maximum": 10 },
             "rainCount": { "type": "integer", "minimum": 0, "maximum": 10 },
-            "initial": { "type": "boolean" }
+            "initial": { "type": "boolean" },
+            "triggeredByPilotId": { "type": "string", "minLength": 1 },
+            "triggeredWeatherPoint": { "type": "integer", "minimum": 1, "maximum": 6 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "pitAction"],
+          "properties": {
+            "type": { "const": "pit_action" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "pitAction": {
+              "type": "string",
+              "enum": ["entered_pit_stop", "pit_repair", "pit_change_tire", "pit_request_release"]
+            },
+            "repairTrack": { "$ref": "#/$defs/RepairTrack" },
+            "repairKind": { "$ref": "#/$defs/RepairKind" },
+            "wearBefore": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "wearAfter": { "type": "integer", "minimum": 0, "maximum": 10 },
+            "tireType": { "type": "string", "enum": ["slick", "rain"] },
+            "dice": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 1, "maximum": 6 }
+            },
+            "released": { "type": "boolean" },
+            "direction": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "from": { "$ref": "#/$defs/HexCoord" },
+            "to": { "$ref": "#/$defs/HexCoord" },
+            "outcome": { "$ref": "#/$defs/MoveOutcome" },
+            "reason": { "type": "string", "minLength": 1 }
           }
         },
         {

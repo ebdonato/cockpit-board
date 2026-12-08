@@ -1,4 +1,4 @@
-import type { MoveOutcome, TireType, WearDelta, WeatherType } from './protocol';
+import type { MoveOutcome, RepairTrack, TireType, WearDelta, WeatherType } from './protocol';
 
 export const GEAR_LABELS = ['PM', '1ª', '2ª', '3ª', '4ª', '5ª', '6ª'] as const;
 export const GEAR_SPEEDS = [0, 50, 100, 150, 200, 250, 300] as const;
@@ -110,4 +110,24 @@ export function formatAbandonReason(reason: 'suspension' | 'tires' | 'no_reserve
     case 'manual':
       return 'Abandono manual';
   }
+}
+
+export function formatRepairTrackName(track: RepairTrack): string {
+  switch (track) {
+    case 'suspension':
+      return 'Suspensão';
+    case 'tires':
+      return 'Pneus';
+    case 'spoiler':
+      return 'Spoiler';
+    case 'brakes':
+      return 'Freios';
+  }
+}
+
+export function formatWearValue(track: RepairTrack, val: number): string {
+  if ((track === 'spoiler' || track === 'brakes') && val >= 4) {
+    return '>3';
+  }
+  return String(val);
 }

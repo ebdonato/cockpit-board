@@ -1,0 +1,8 @@
+{
+  "expectedSeq": 19,
+  "action": {
+    "type": "pit_change_tire",
+    "actionId": "pit-change-tire-rain",
+    "tireType": "rain"
+  }
+}

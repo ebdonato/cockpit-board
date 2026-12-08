@@ -30,8 +30,11 @@ import {
   formatAngleLabel,
   formatDirectionShort,
   formatGear,
+  formatRepairTrackName,
+  formatTireName,
   formatTireShort,
   formatWeatherName,
+  formatWearValue,
   getOutcomeMeta,
 } from '../shared/raceMeta';
 import { TransferQrModal } from '../host/TransferQrModal';
@@ -106,6 +109,15 @@ function summarizeIntentText(intent: IntentFrame | null): string | null {
     const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
     return `🪨 Voltar 1ª → ${om.short}`;
   }
+  if (p.type === 'pit_repair' && p.repairTrack) {
+    return `🔧 Pit: ${formatRepairTrackName(p.repairTrack)}${p.repairKind === 'slow' ? ' (1/2)' : ''}`;
+  }
+  if (p.type === 'pit_change_tire' && p.tireType) {
+    return `🔄 Pit: ${formatTireName(p.tireType)}`;
+  }
+  if (p.type === 'pit_request_release') {
+    return '🎲 Sinal mecânico (2d6)';
+  }
   if (p.type === 'stay_stopped') {
     return '🚧 Permanecer (PM)';
   }
@@ -114,6 +126,7 @@ function summarizeIntentText(intent: IntentFrame | null): string | null {
 
 type BannerTone =
   | 'weather'
+  | 'pit'
   | 'lap'
   | 'launch'
   | 'finish'
@@ -203,10 +216,52 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): BannerState 
     }
     if (ev.type === 'weather_routine') {
       const icon = ev.weather === 'rain' ? '🌧️' : '☀️';
+      const lapSuffix = !ev.initial ? ` (Volta ${ev.triggerLap})` : '';
       return {
-        text: `${icon} Rotina Meteorológica: ${formatWeatherName(ev.weather).toUpperCase()} · Ponto #${ev.activeWeatherPoint}`,
+        text: `${icon} Rotina Meteorológica: ${formatWeatherName(ev.weather).toUpperCase()} · Ponto #${ev.activeWeatherPoint}${lapSuffix}`,
         tone: 'weather',
       };
+    }
+    if (ev.type === 'pit_action') {
+      const name = pilotName(ev.pilotId);
+      if (ev.pitAction === 'entered_pit_stop') {
+        return {
+          text: `🔧 Pit-Stop: ${name} parou em PM nos Boxes`,
+          tone: 'pit',
+        };
+      }
+      if (ev.pitAction === 'pit_repair' && ev.repairTrack) {
+        const trk = formatRepairTrackName(ev.repairTrack);
+        const after =
+          ev.wearAfter !== undefined ? formatWearValue(ev.repairTrack, ev.wearAfter) : '0';
+        const tireStr = ev.tireType ? ` · ${formatTireName(ev.tireType)}` : '';
+        return {
+          text: `🔧 Pit-Stop: ${name} reparou ${trk} (→ ${after})${tireStr}`,
+          tone: 'pit',
+        };
+      }
+      if (ev.pitAction === 'pit_change_tire' && ev.tireType) {
+        return {
+          text: `🔄 Pit-Stop: ${name} trocou para ${formatTireName(ev.tireType)}`,
+          tone: 'pit',
+        };
+      }
+      if (ev.pitAction === 'pit_request_release') {
+        const diceStr = ev.dice && ev.dice.length === 2 ? ` (${ev.dice[0]}+${ev.dice[1]})` : '';
+        if (ev.released) {
+          return {
+            text: `🟢 Pit-Stop: ${name} liberado pelo mecânico${diceStr} em 1ª!`,
+            tone: 'pit',
+          };
+        }
+        return {
+          text:
+            ev.reason === 'pit_blocked'
+              ? `🚧 Pit-Stop: ${name} com saídas bloqueadas${diceStr} — permanece em PM`
+              : `🎲 Pit-Stop: ${name} tirou dobradinha${diceStr} — permanece em PM`,
+          tone: 'pit',
+        };
+      }
     }
     if (ev.type === 'lap_completed') {
       const name = pilotName(ev.pilotId);
@@ -437,6 +492,17 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
         direction: p.direction,
         label: `1ª · ${om.short}`,
         tone: om.tone,
+      };
+    }
+    if (p.type === 'pit_request_release') {
+      const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+      return {
+        carColor: car.color,
+        from: p.from,
+        path,
+        direction: p.direction,
+        label: `1ª · ${om.short}`,
+        tone: 'pit',
       };
     }
     if (p.type === 'oil_straighten') {
@@ -1145,7 +1211,9 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
                     ? 'border-amber-400 bg-amber-950/95 text-amber-100'
                     : eventBanner.tone === 'weather'
                       ? 'border-sky-400 bg-[#0b253a]/95 text-sky-100'
-                      : 'border-emerald-400 bg-[#09291e]/95 text-emerald-100'
+                      : eventBanner.tone === 'pit'
+                        ? 'border-purple-400 bg-purple-950/95 text-purple-100'
+                        : 'border-emerald-400 bg-[#09291e]/95 text-emerald-100'
             }`}
           >
             {eventBanner.text}

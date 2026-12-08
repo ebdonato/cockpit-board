@@ -60,7 +60,9 @@ export function DirectionFan({
                 />
               </svg>
               <span className="font-mono-tabular text-xs font-black text-white">
-                {formatAngleLabel(deg)}
+                {act.gear === 0 && act.outcome === 'boxes'
+                  ? 'Parar nos Boxes (PM)'
+                  : formatAngleLabel(deg)}
               </span>
               <span
                 className="rounded px-1.5 py-0.5 text-[10px] leading-none font-extrabold"

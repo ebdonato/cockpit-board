@@ -74,6 +74,26 @@ const (
 	CarStatusAbandoned  CarStatus = "abandoned"
 )
 
+// RepairTrack identifies one of the 4 mechanical wear tracks repairable in Pit-Stop.
+type RepairTrack string
+
+const (
+	RepairTrackNone       RepairTrack = ""
+	RepairTrackSuspension RepairTrack = "suspension"
+	RepairTrackTires      RepairTrack = "tires"
+	RepairTrackSpoiler    RepairTrack = "spoiler"
+	RepairTrackBrakes     RepairTrack = "brakes"
+)
+
+// RepairKind distinguishes 1-turn fast repairs from 2-turn slow repairs (A-09).
+type RepairKind string
+
+const (
+	RepairKindNone RepairKind = ""
+	RepairKindFast RepairKind = "fast"
+	RepairKindSlow RepairKind = "slow"
+)
+
 // ActionType enumerates all pilot command types in protocol v1.
 type ActionType string
 
@@ -254,6 +274,7 @@ type ActionInput struct {
 	Type        ActionType      `json:"type"`
 	ActionID    string          `json:"actionId,omitempty"`
 	TireType    TireType        `json:"tireType,omitempty"`
+	RepairTrack RepairTrack     `json:"repairTrack,omitempty"`
 	Gear        *int            `json:"gear,omitempty"`
 	Direction   *int            `json:"direction,omitempty"`
 	UseBrake    bool            `json:"useBrake,omitempty"`
@@ -265,6 +286,10 @@ type AvailableAction struct {
 	ActionID               string           `json:"actionId"`
 	Type                   ActionType       `json:"type"`
 	TireType               TireType         `json:"tireType,omitempty"`
+	RepairTrack            RepairTrack      `json:"repairTrack,omitempty"`
+	RepairKind             RepairKind       `json:"repairKind,omitempty"`
+	RepairTargetValue      *int             `json:"repairTargetValue,omitempty"`
+	PitExitBlocked         bool             `json:"pitExitBlocked,omitempty"`
 	Gear                   *int             `json:"gear,omitempty"`
 	UseBrake               bool             `json:"useBrake,omitempty"`
 	Direction              *int             `json:"direction,omitempty"`
@@ -308,10 +333,12 @@ type Event struct {
 	SunCount           int              `json:"sunCount,omitempty"`
 	RainCount          int              `json:"rainCount,omitempty"`
 	TireType           TireType         `json:"tireType,omitempty"`
-	Weather            WeatherType      `json:"weather,omitempty"`
-	ActiveWeatherPoint int              `json:"activeWeatherPoint,omitempty"`
-	TriggerLap         int              `json:"triggerLap,omitempty"`
-	Initial            bool             `json:"initial,omitempty"`
+	Weather               WeatherType      `json:"weather,omitempty"`
+	ActiveWeatherPoint    int              `json:"activeWeatherPoint,omitempty"`
+	TriggerLap            int              `json:"triggerLap,omitempty"`
+	Initial               bool             `json:"initial,omitempty"`
+	TriggeredByPilotID    string           `json:"triggeredByPilotId,omitempty"`
+	TriggeredWeatherPoint int              `json:"triggeredWeatherPoint,omitempty"`
 	Dice               []int            `json:"dice,omitempty"`
 	Sum                int              `json:"sum,omitempty"`
 	Launched           bool             `json:"launched,omitempty"`
@@ -337,8 +364,14 @@ type Event struct {
 	TotalLaps          int              `json:"totalLaps,omitempty"`
 	TiresWearDelta     int              `json:"tiresWearDelta,omitempty"`
 	FinishedRace       bool             `json:"finishedRace,omitempty"`
-	Standings          []Standing       `json:"standings,omitempty"`
-	Reason             string           `json:"reason,omitempty"`
+	Standings             []Standing       `json:"standings,omitempty"`
+	Reason                string           `json:"reason,omitempty"`
+	PitAction             string           `json:"pitAction,omitempty"`
+	RepairTrack           RepairTrack      `json:"repairTrack,omitempty"`
+	RepairKind            RepairKind       `json:"repairKind,omitempty"`
+	WearBefore            *int             `json:"wearBefore,omitempty"`
+	WearAfter             *int             `json:"wearAfter,omitempty"`
+	Released              *bool            `json:"released,omitempty"`
 }
 
 // WeatherView is the public weather projection included in RaceView.

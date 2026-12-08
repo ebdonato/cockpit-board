@@ -3,7 +3,10 @@ import type { AvailableAction } from '../shared/protocol';
 import {
   formatDirectionShort,
   formatGear,
+  formatRepairTrackName,
+  formatTireName,
   formatWearDelta,
+  formatWearValue,
   getOutcomeMeta,
 } from '../shared/raceMeta';
 
@@ -99,6 +102,27 @@ export function SlideToConfirm({ selectedAction, busy, onConfirm }: SlideToConfi
                   : formatDirectionShort(selectedAction.direction ?? 0)}
               </strong>{' '}
               · <strong style={{ color: om.color }}>{om.label}</strong>
+            </span>
+          ) : selectedAction.type === 'pit_repair' && selectedAction.repairTrack ? (
+            <span className="truncate font-semibold">
+              🔧 Pit-Stop:{' '}
+              <strong className="text-purple-300">
+                {formatRepairTrackName(selectedAction.repairTrack)} →{' '}
+                {formatWearValue(
+                  selectedAction.repairTrack,
+                  selectedAction.repairTargetValue ?? 0,
+                )}
+                {selectedAction.tireType && selectedAction.repairTrack === 'tires'
+                  ? ` (${formatTireName(selectedAction.tireType)})`
+                  : ''}
+              </strong>
+            </span>
+          ) : selectedAction.type === 'pit_change_tire' && selectedAction.tireType ? (
+            <span className="truncate font-semibold">
+              🔄 Pit-Stop:{' '}
+              <strong className="text-sky-300">
+                Trocar para {formatTireName(selectedAction.tireType)}
+              </strong>
             </span>
           ) : selectedAction.type === 'stay_stopped' ? (
             <span className="truncate font-semibold">
