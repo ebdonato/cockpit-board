@@ -60,6 +60,8 @@ type Room struct {
 	raceEventLog            []Event                 // canonical chronological event log for active race (truncated on Undo)
 	undoStack               []undoEntry             // in-memory step-by-step Undo stack (deep-copy snapshots)
 	undoBlockedByLaunchRoll bool                    // true once a 2d6 launch roll has been revealed
+	autosave                AutosaveStore           // optional atomic local autosave persister
+	autosaveMu              sync.Mutex              // serializes off-lock autosave disk writes
 	nextPilotNum            uint64
 	nextSockNum             uint64
 	nextSubID               uint64
@@ -188,8 +190,10 @@ func (r *Room) StartRace() (Snapshot, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
 			Seq:    snap.Seq,
@@ -226,6 +230,10 @@ func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.A
 	if r.phase == PhasePaused {
 		r.mu.Unlock()
 		return ActionResult{}, newDomainError(http.StatusConflict, "RACE_PAUSED", "A corrida está pausada pelo Anfitrião.")
+	}
+	if r.phase == PhaseSeatClaim {
+		r.mu.Unlock()
+		return ActionResult{}, newDomainError(http.StatusConflict, "SEAT_CLAIM_IN_PROGRESS", "Aguardando a conclusão da Retomada de Assentos pelo Anfitrião.")
 	}
 
 	prevSeq := r.seq
@@ -268,8 +276,10 @@ func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.A
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	if hadIntent {
 		dispatch(subs, Notification{
 			Intent: &IntentEvent{
@@ -329,6 +339,10 @@ func (r *Room) SetPilotIntent(token string, actionID *string) (IntentEvent, erro
 		r.mu.Unlock()
 		return IntentEvent{}, newDomainError(http.StatusConflict, "RACE_PAUSED", "A corrida está pausada pelo Anfitrião.")
 	}
+	if r.phase == PhaseSeatClaim {
+		r.mu.Unlock()
+		return IntentEvent{}, newDomainError(http.StatusConflict, "SEAT_CLAIM_IN_PROGRESS", "Aguardando a conclusão da Retomada de Assentos pelo Anfitrião.")
+	}
 
 	actions := engine.AvailableActions(r.loadedTrack, r.race, pilotID)
 	var matched *engine.AvailableAction
@@ -385,7 +399,7 @@ func (r *Room) AvailableActionsForPilot(token string) []engine.AvailableAction {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.tokenIndex[token]
-	if !ok || r.race == nil || r.phase == PhasePaused {
+	if !ok || r.race == nil || r.phase == PhasePaused || r.phase == PhaseSeatClaim {
 		return []engine.AvailableAction{}
 	}
 	return engine.AvailableActions(r.loadedTrack, r.race, p.id)
@@ -398,7 +412,7 @@ func (r *Room) AvailableActionsForPilotID(pilotID string) []engine.AvailableActi
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.race == nil || r.phase == PhasePaused {
+	if r.race == nil || r.phase == PhasePaused || r.phase == PhaseSeatClaim {
 		return []engine.AvailableAction{}
 	}
 	return engine.AvailableActions(r.loadedTrack, r.race, pilotID)
@@ -433,8 +447,10 @@ func (r *Room) PauseRace() (Snapshot, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	for _, intentEvt := range clearedIntents {
 		ev := intentEvt
 		dispatch(subs, Notification{Intent: &ev})
@@ -449,12 +465,40 @@ func (r *Room) PauseRace() (Snapshot, error) {
 	return snap, nil
 }
 
-// ResumeRace resumes a paused race (or releases Retomada de Assentos) back to its prior active phase.
+// ResumeRace resumes a paused race (or releases Retomada de Assentos once all active seats are claimed).
 func (r *Room) ResumeRace() (Snapshot, error) {
+	return r.ResumeRaceWithForce(false)
+}
+
+// ResumeRaceWithForce resumes a paused race or releases Retomada de Assentos.
+// When force is false during PhaseSeatClaim, all active cars (not finished/abandoned) must be claimed first.
+func (r *Room) ResumeRaceWithForce(force bool) (Snapshot, error) {
 	r.mu.Lock()
 	if r.race == nil || (r.phase != PhasePaused && r.phase != PhaseSeatClaim) {
 		r.mu.Unlock()
 		return Snapshot{}, newDomainError(http.StatusConflict, "RACE_NOT_PAUSED", "A corrida não está pausada no momento.")
+	}
+
+	if r.phase == PhaseSeatClaim && !force {
+		unclaimed := make([]string, 0, len(r.pilots))
+		for _, p := range r.pilots {
+			car := r.race.CarByPilotID(p.id)
+			if car == nil || car.Status == engine.CarStatusFinished || car.Status == engine.CarStatusAbandoned {
+				continue
+			}
+			if !p.seatClaimed {
+				unclaimed = append(unclaimed, p.name)
+			}
+		}
+		if len(unclaimed) > 0 {
+			r.mu.Unlock()
+			return Snapshot{}, &DomainError{
+				HTTPStatus: http.StatusConflict,
+				Code:       "UNCLAIMED_ACTIVE_SEATS",
+				Message:    fmt.Sprintf("Ainda há assentos ativos aguardando reivindicação: %s. Aguarde os Pilotos ou declare Abandono manual.", strings.Join(unclaimed, ", ")),
+				Details:    map[string]any{"unclaimed": unclaimed},
+			}
+		}
 	}
 
 	targetPhase := r.pausedFromPhase
@@ -473,8 +517,10 @@ func (r *Room) ResumeRace() (Snapshot, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
 			Seq:    snap.Seq,
@@ -610,8 +656,10 @@ func (r *Room) Undo() (ActionResult, error) {
 	r.recordTransitionLocked(events)
 	snap := r.snapshotLocked()
 	subs := r.copySubsLocked()
+	asStore, asBytes, asClear := r.prepareAutosaveLocked()
 	r.mu.Unlock()
 
+	r.flushAutosave(asStore, asBytes, asClear)
 	for _, intentEvt := range clearedIntents {
 		ie := intentEvt
 		dispatch(subs, Notification{Intent: &ie})
@@ -794,14 +842,22 @@ func (r *Room) ClaimTransfer(transferToken string) (JoinResult, error) {
 // HostExtras returns host-only status fields.
 func (r *Room) HostExtras() HostExtras {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	canUndo := r.race != nil && r.phase != PhaseLobby && len(r.undoStack) > 0
-	blocked := r.race != nil && r.phase != PhaseLobby && !canUndo && r.undoBlockedByLaunchRoll
-	return HostExtras{
+	canUndo := r.race != nil && r.phase != PhaseLobby && r.phase != PhaseSeatClaim && len(r.undoStack) > 0
+	blocked := r.race != nil && r.phase != PhaseLobby && r.phase != PhaseSeatClaim && !canUndo && r.undoBlockedByLaunchRoll
+	depth := len(r.undoStack)
+	store := r.autosave
+	r.mu.Unlock()
+
+	extras := HostExtras{
 		CanUndo:             canUndo,
-		UndoDepth:           len(r.undoStack),
+		UndoDepth:           depth,
 		UndoBlockedByLaunch: blocked,
 	}
+	if store != nil {
+		st := store.Status()
+		extras.Autosave = &st
+	}
+	return extras
 }
 
 // SetPhase updates the room phase (used by race transitions and tests).
@@ -1047,12 +1103,12 @@ func (r *Room) LeavePilot(token string) error {
 	return nil
 }
 
-// RemovePilot removes a pilot from the Lobby (Anfitrião action).
+// RemovePilot removes a pilot from the Lobby, or releases a claimed seat during Retomada de Assentos (Anfitrião action).
 func (r *Room) RemovePilot(pilotID string) error {
 	r.mu.Lock()
-	if r.phase != PhaseLobby {
+	if r.phase != PhaseLobby && r.phase != PhaseSeatClaim {
 		r.mu.Unlock()
-		return errRoomNotInLobby("Só é possível remover Pilotos enquanto a Sala estiver no Lobby.")
+		return errRoomNotInLobby("Só é possível remover Pilotos no Lobby ou desvincular assentos durante a Retomada de Assentos.")
 	}
 	var target *pilotRecord
 	for _, p := range r.pilots {
@@ -1065,6 +1121,52 @@ func (r *Room) RemovePilot(pilotID string) error {
 		r.mu.Unlock()
 		return newDomainError(http.StatusNotFound, "PILOT_NOT_FOUND", "Piloto não encontrado na Sala.")
 	}
+
+	if r.phase == PhaseSeatClaim {
+		revokedToken := target.token
+		if revokedToken != "" {
+			delete(r.tokenIndex, revokedToken)
+			target.token = ""
+		}
+		r.cancelDisconnectTimerLocked(target)
+		for sockID := range target.sockets {
+			delete(r.socketOwner, sockID)
+		}
+		target.sockets = make(map[string]struct{})
+		wasConnected := target.connected
+		target.connected = false
+		target.seatClaimed = false
+		r.seq++
+		events := []Event{{Type: "seat_released", PilotID: pilotID}}
+		r.recordTransitionLocked(events)
+		snap := r.snapshotLocked()
+		subs := r.copySubsLocked()
+		r.mu.Unlock()
+
+		if revokedToken != "" {
+			dispatch(subs, Notification{
+				SessionInvalidated: &SessionInvalidatedNotification{
+					Tokens:  []string{revokedToken},
+					Code:    "SEAT_RELEASED",
+					Message: "O Anfitrião desvinculou este assento na Retomada de Assentos.",
+				},
+			})
+		}
+		if wasConnected {
+			dispatch(subs, Notification{
+				Presence: &PresenceEvent{Type: "presence", PilotID: pilotID, Connected: false},
+			})
+		}
+		dispatch(subs, Notification{
+			StateUpdate: &StateUpdateNotification{
+				Seq:    snap.Seq,
+				Room:   snap,
+				Events: events,
+			},
+		})
+		return nil
+	}
+
 	removedToken := target.token
 	r.removePilotLocked(target)
 	r.seq++

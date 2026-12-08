@@ -16,6 +16,7 @@ import (
 
 	"github.com/ebdonato/cockpit-board/internal/assets"
 	"github.com/ebdonato/cockpit-board/internal/room"
+	"github.com/ebdonato/cockpit-board/internal/save"
 	"github.com/ebdonato/cockpit-board/internal/server"
 	"github.com/ebdonato/cockpit-board/internal/track"
 )
@@ -64,9 +65,21 @@ func main() {
 		}
 	}
 
+	dataDir := resolveExecutableSubdir("")
 	tracksDir := resolveExecutableSubdir("tracks")
 	uisDir := resolveExecutableSubdir("uis")
 	r := room.New(loadedTrack, room.RealClock{})
+	autosaveStore := save.NewAutosaveStore(dataDir, save.DefaultFallbackDir())
+	asStatus := autosaveStore.Inspect()
+	r.SetAutosave(autosaveStore)
+	if asStatus.StorageDegraded {
+		fmt.Fprintf(os.Stderr, "Aviso: %s\n", asStatus.StorageWarning)
+	} else if asStatus.Corrupt {
+		fmt.Fprintf(os.Stderr, "Aviso: %s (iniciando normalmente no Lobby; você pode descartá-lo na tela do Anfitrião).\n", asStatus.CorruptError)
+	} else if asStatus.Available && asStatus.Summary != nil {
+		fmt.Printf("Auto-save detectado (%s — Volta %d/%d). Use o Tabuleiro ou /host para retomar.\n",
+			asStatus.Summary.TrackName, asStatus.Summary.LeaderLap, asStatus.Summary.TotalLaps)
+	}
 	srv := server.New(r, server.Config{
 		Version:   version,
 		Port:      *port,

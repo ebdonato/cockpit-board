@@ -241,10 +241,54 @@ export interface PilotActionResponse {
   events: GameEvent[];
 }
 
+export type SaveIntegrityStatus = 'valid' | 'missing' | 'mismatch';
+
+export interface SaveIntegrityReport {
+  status: SaveIntegrityStatus;
+  expectedDigest?: string;
+  actualDigest: string;
+  warning?: string;
+}
+
+export interface AutosaveSummary {
+  trackId: string;
+  trackName: string;
+  savedAt: string;
+  phase: RacePhase;
+  round: number;
+  leaderLap: number;
+  totalLaps: number;
+  pilotCount: number;
+  activePilotCount: number;
+  integrityStatus: SaveIntegrityStatus;
+  integrityWarning?: string;
+}
+
+export interface AutosaveStatus {
+  available: boolean;
+  corrupt: boolean;
+  storageDegraded: boolean;
+  storageWarning?: string;
+  usingFallbackDir: boolean;
+  path?: string;
+  corruptError?: string;
+  summary?: AutosaveSummary;
+}
+
+export interface HostSaveLoadResponse {
+  room: RoomSnapshot;
+  integrity: SaveIntegrityReport;
+}
+
+export interface SessionClaimRequest {
+  pilotId: string;
+}
+
 export interface HostExtras {
   canUndo: boolean;
   undoDepth: number;
   undoBlockedByLaunch?: boolean;
+  autosave?: AutosaveStatus;
 }
 
 export interface EventTransition {
@@ -620,7 +664,10 @@ export type GameEvent =
   | { type: 'pilot_abandoned'; pilotId: string; reason: string }
   | { type: 'race_canceled' }
   | { type: 'new_race_ready' }
-  | { type: 'room_reset' };
+  | { type: 'room_reset' }
+  | { type: 'save_loaded'; phase: 'seat_claim' | 'finished'; trackId: string; trackName: string }
+  | { type: 'seat_claimed'; pilotId: string }
+  | { type: 'seat_released'; pilotId: string };
 
 export type WsClientFrame =
   | { type: 'auth'; token: string }

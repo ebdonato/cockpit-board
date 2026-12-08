@@ -191,3 +191,50 @@ func TestAllFourCanonicalSchemasEmbeddedAndCompiled(t *testing.T) {
 		t.Fatalf("NewValidator() must compile all 4 canonical schemas cleanly: %v", err)
 	}
 }
+
+func TestSaveSchemaFixtures(t *testing.T) {
+	v, err := contracts.NewValidator()
+	if err != nil {
+		t.Fatalf("NewValidator() failed: %v", err)
+	}
+
+	validDir := filepath.Join("..", "..", "testdata", "contracts", "save", "valid")
+	validFiles, err := os.ReadDir(validDir)
+	if err != nil {
+		t.Fatalf("read valid save fixtures: %v", err)
+	}
+	if len(validFiles) == 0 {
+		t.Fatal("expected at least one valid save fixture")
+	}
+	for _, f := range validFiles {
+		t.Run("valid/"+f.Name(), func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(validDir, f.Name()))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+			if err := v.ValidateSave(data); err != nil {
+				t.Errorf("expected valid save fixture %s to pass, got: %v", f.Name(), err)
+			}
+		})
+	}
+
+	invalidDir := filepath.Join("..", "..", "testdata", "contracts", "save", "invalid")
+	invalidFiles, err := os.ReadDir(invalidDir)
+	if err != nil {
+		t.Fatalf("read invalid save fixtures: %v", err)
+	}
+	if len(invalidFiles) == 0 {
+		t.Fatal("expected at least one invalid save fixture")
+	}
+	for _, f := range invalidFiles {
+		t.Run("invalid/"+f.Name(), func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(invalidDir, f.Name()))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+			if err := v.ValidateSave(data); err == nil {
+				t.Errorf("expected invalid save fixture %s to fail validation", f.Name())
+			}
+		})
+	}
+}

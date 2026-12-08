@@ -276,14 +276,22 @@ export function ControllerApp({
           (frame.error.code === 'UNAUTHORIZED' ||
             frame.error.code === 'SESSION_TRANSFERRED' ||
             frame.error.code === 'ROOM_RESET' ||
-            frame.error.code === 'PILOT_REMOVED')
+            frame.error.code === 'PILOT_REMOVED' ||
+            frame.error.code === 'SAVE_LOADED' ||
+            frame.error.code === 'SEAT_RELEASED' ||
+            frame.error.code === 'PILOT_ABANDONED')
         ) {
           clearSavedSession();
           setSession(null);
           setSelf(null);
           setAvailableActions([]);
           initializedFormRef.current = false;
-          setErrorMsg(frame.error.message);
+          if (frame.error.code === 'SAVE_LOADED' || frame.error.code === 'SEAT_RELEASED') {
+            setStatusMsg(frame.error.message);
+            setErrorMsg(null);
+          } else {
+            setErrorMsg(frame.error.message);
+          }
         } else if (frame.type === 'ui_changed') {
           if (frame.slots.controller !== 'official') {
             triggerUiReload();
@@ -508,6 +516,32 @@ export function ControllerApp({
     }
   }
 
+  async function handleClaimSeat(pilotId: string) {
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await client.claimSeat(pilotId);
+      const nextSession: SavedPilotSession = { pilotId: res.pilotId, token: res.token };
+      saveSession(nextSession);
+      setSession(nextSession);
+      setSelf({
+        pilotId: res.pilot.id,
+        name: res.pilot.name,
+        color: res.pilot.color,
+        connected: res.pilot.connected,
+      });
+      setNameInput(res.pilot.name);
+      setSelectedColor(res.pilot.color);
+      initializedFormRef.current = true;
+      setStatusMsg(`Assento reivindicado: ${res.pilot.name}!`);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Não foi possível reivindicar este assento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleUnlink() {
     if (!session) return;
     setBusy(true);
@@ -528,7 +562,12 @@ export function ControllerApp({
     }
   }
 
-  const isLateVisitor = room !== null && room.phase !== 'lobby' && !self;
+  const isLateVisitor =
+    room !== null &&
+    room.phase !== 'lobby' &&
+    room.phase !== 'seat_claim' &&
+    room.phase !== 'finished' &&
+    !self;
   const selfColor = self ? getCarColorSpec(self.color) : null;
   const showWearTracks =
     myCar !== null &&
@@ -713,6 +752,144 @@ export function ControllerApp({
             </a>
           </section>
         </main>
+      ) : room && race && room.phase === 'seat_claim' ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 p-4">
+          <section className="flex flex-col gap-3 rounded-2xl border-2 border-sky-400/60 bg-[#091529]/90 p-5 shadow-xl">
+            <div className="text-center">
+              <span className="rounded-full bg-sky-500/20 px-3 py-0.5 text-[10px] font-black tracking-wider text-sky-300 uppercase">
+                Partida Carregada
+              </span>
+              <h1 className="mt-1.5 text-xl font-black text-white">Retomada de Assentos</h1>
+              <p className="mt-1 text-xs text-blue-200">
+                {room.trackName} · Volta {race.leaderLap}/{room.settings.totalLaps} ·{' '}
+                {formatWeatherName(race.weather.currentWeather)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-blue-300/75">
+                Pista, configurações, nomes e cores estão em modo somente leitura.
+              </p>
+            </div>
+
+            {statusMsg && (
+              <p
+                role="status"
+                className="rounded-lg border border-emerald-400/50 bg-emerald-950/70 px-3 py-2 text-xs font-semibold text-emerald-200"
+              >
+                {statusMsg}
+              </p>
+            )}
+
+            {self ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-emerald-400/60 bg-emerald-950/40 p-4 text-center">
+                <div className="text-xs font-black tracking-wider text-emerald-300 uppercase">
+                  Assento reivindicado
+                </div>
+                <div className="flex items-center justify-center gap-2 text-base font-black text-white">
+                  {selfColor && (
+                    <span
+                      className="h-4 w-4 rounded-full border border-white"
+                      style={{ backgroundColor: selfColor.hex }}
+                    />
+                  )}
+                  <span>{self.name}</span>
+                  {selfColor && (
+                    <span className="text-xs font-normal text-blue-200">({selfColor.name})</span>
+                  )}
+                </div>
+                <p className="text-xs text-blue-100">
+                  Aguarde os demais Pilotos reivindicarem seus carros e o Anfitrião clicar em{' '}
+                  <strong>Retomar Corrida</strong>.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleUnlink()}
+                  className="rounded-lg border border-red-400/50 bg-red-950/60 px-3 py-2 text-xs font-bold text-red-200 hover:bg-red-900/60"
+                >
+                  Desvincular assento
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <h2 className="text-xs font-bold tracking-wider text-sky-300 uppercase">
+                  Escolha seu carro ativo
+                </h2>
+                {race.cars
+                  .filter((car) => car.status !== 'finished' && car.status !== 'abandoned')
+                  .map((car) => {
+                    const pilot = room.pilots.find((p) => p.id === car.pilotId);
+                    const claimed = pilot?.seatClaimed === true;
+                    const spec = getCarColorSpec(car.color);
+                    return (
+                      <div
+                        key={car.pilotId}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-[#0d2244]/90 px-3 py-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="h-4 w-4 shrink-0 rounded-full border border-white"
+                            style={{ backgroundColor: spec.hex }}
+                          />
+                          <div>
+                            <div className="text-sm font-extrabold text-white">{car.name}</div>
+                            <div className="font-mono-tabular text-[11px] text-blue-200">
+                              {spec.name} · P{car.position} · V{car.lap}/{room.settings.totalLaps} ·{' '}
+                              {formatGear(car.gear)}
+                            </div>
+                          </div>
+                        </div>
+                        {claimed ? (
+                          <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                            Já reivindicado
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleClaimSeat(car.pilotId)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            Reivindicar {car.name}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+
+            {race.cars.some((c) => c.status === 'finished' || c.status === 'abandoned') && (
+              <div className="mt-1 border-t border-slate-700/70 pt-3">
+                <h2 className="mb-1.5 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                  Carros finalizados / em Abandono (informativo)
+                </h2>
+                <ul className="space-y-1">
+                  {race.cars
+                    .filter((c) => c.status === 'finished' || c.status === 'abandoned')
+                    .map((car) => {
+                      const spec = getCarColorSpec(car.color);
+                      return (
+                        <li
+                          key={car.pilotId}
+                          className="flex items-center justify-between rounded-lg bg-[#0d2244]/50 px-3 py-1.5 text-xs text-slate-300 opacity-75"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-3 w-3 rounded-full border border-white/60"
+                              style={{ backgroundColor: spec.hex }}
+                            />
+                            <span className="font-bold">{car.name}</span>
+                          </div>
+                          <span className="text-[11px] font-semibold">
+                            {car.status === 'abandoned' ? 'Abandono' : 'Finalizou'}
+                          </span>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </div>
+            )}
+          </section>
+        </main>
       ) : room && race && myCar && room.phase === 'paused' ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-4">
           <section className="w-full rounded-2xl border-2 border-amber-400/70 bg-[#091529]/90 p-6 text-center shadow-xl">
@@ -882,7 +1059,7 @@ export function ControllerApp({
             </main>
           )}
         </div>
-      ) : room && race && myCar && room.phase === 'finished' ? (
+      ) : room && race && room.phase === 'finished' ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 p-4">
           <section className="rounded-2xl border border-amber-400/50 bg-[#091529]/90 p-5 text-center shadow-xl">
             <div className="text-3xl" aria-hidden="true">
@@ -890,7 +1067,9 @@ export function ControllerApp({
             </div>
             <h1 className="mt-1 text-xl font-black text-white">Corrida Encerrada</h1>
             <p className="mt-1 text-sm font-bold text-amber-300">
-              Você terminou em P{myCar.position}!
+              {myCar
+                ? `Você terminou em P${myCar.position}!`
+                : 'Classificação final em modo somente leitura'}
             </p>
             <ol className="mt-4 space-y-1.5 text-left">
               {race.standings.map((st) => {
@@ -899,7 +1078,7 @@ export function ControllerApp({
                   <li
                     key={st.pilotId}
                     className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs ${
-                      st.pilotId === myCar.pilotId
+                      myCar && st.pilotId === myCar.pilotId
                         ? 'border border-amber-400 bg-amber-950/35'
                         : 'bg-[#0d2244]/80'
                     }`}

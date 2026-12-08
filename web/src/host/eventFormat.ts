@@ -110,5 +110,13 @@ export function formatEventSummary(ev: GameEvent, room?: RoomSnapshot | null): s
       return 'Nova Corrida (mesmo grupo) pronta no Lobby';
     case 'room_reset':
       return 'Sala resetada pelo Anfitrião';
+    case 'save_loaded':
+      return ev.phase === 'finished'
+        ? `Arquivo de Partida encerrado carregado (${ev.trackName})`
+        : `Arquivo de Partida carregado (${ev.trackName}) — Retomada de Assentos`;
+    case 'seat_claimed':
+      return `${pilotName(ev.pilotId)} reivindicou o assento`;
+    case 'seat_released':
+      return `Assento de ${pilotName(ev.pilotId)} desvinculado pelo Anfitrião`;
   }
 }

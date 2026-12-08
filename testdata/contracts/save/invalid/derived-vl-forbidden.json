@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "savedAt": "2026-12-08T19:00:00Z",
+  "settings": {
+    "totalLaps": 7,
+    "weatherDeck": { "sun": 6, "rain": 6 },
+    "maxTurnAngleDeg": 60,
+    "turnOrder": "fixed",
+    "finishRule": "all_finish"
+  },
+  "state": {
+    "phase": "racing",
+    "subphase": "",
+    "round": 1,
+    "turnOrder": ["pilot-1"],
+    "activeIndex": 0,
+    "restartCount": 0,
+    "restartWindowOpen": false,
+    "weather": {
+      "inPlayDeck": ["sun", "rain", "sun", "sun", "rain", "sun", "rain", "rain", "sun", "rain"],
+      "currentWeather": "sun",
+      "activeWeatherPoint": 1,
+      "triggerLap": 1
+    },
+    "cars": [
+      {
+        "pilotId": "pilot-1",
+        "name": "Ayrton",
+        "color": "yellow",
+        "gridPosition": 1,
+        "q": 5,
+        "r": 0,
+        "direction": 0,
+        "gear": 1,
+        "vl": 6,
+        "status": "racing",
+        "tireType": "slick",
+        "wear": { "suspension": 0, "tires": 0, "spoiler": 0, "brakes": 0 },
+        "reserveCar": true,
+        "lap": 0,
+        "started": true,
+        "maxSectorReached": 0
+      }
+    ],
+    "finishOrder": [],
+    "abandonOrder": []
+  },
+  "events": [],
+  "track": {
+    "schemaVersion": 1,
+    "id": "oval-teste",
+    "name": "Oval de Teste",
+    "version": "1.0.0",
+    "orientation": "flat-top",
+    "defaultLaps": 7,
+    "restartCutoffWeatherPoint": 2,
+    "cells": [{ "q": 0, "r": 0, "surface": "track" }],
+    "barriers": [],
+    "finishEdges": [{ "from": { "q": 4, "r": 0 }, "to": { "q": 5, "r": 0 } }],
+    "grid": [
+      { "position": 1, "q": 4, "r": 0, "direction": 0 },
+      { "position": 2, "q": 3, "r": 0, "direction": 0 },
+      { "position": 3, "q": 2, "r": 0, "direction": 0 },
+      { "position": 4, "q": 1, "r": 0, "direction": 0 },
+      { "position": 5, "q": 0, "r": 0, "direction": 0 },
+      { "position": 6, "q": -1, "r": 1, "direction": 5 }
+    ],
+    "weatherPoints": [
+      { "number": 1, "hexes": [{ "q": 6, "r": 0 }] },
+      { "number": 2, "hexes": [{ "q": 7, "r": 2 }] },
+      { "number": 3, "hexes": [{ "q": 4, "r": 4 }] },
+      { "number": 4, "hexes": [{ "q": 1, "r": 4 }] },
+      { "number": 5, "hexes": [{ "q": -1, "r": 3 }] },
+      { "number": 6, "hexes": [{ "q": 1, "r": 0 }] }
+    ]
+  }
+}

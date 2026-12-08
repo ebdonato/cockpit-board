@@ -170,6 +170,7 @@ func (s *Server) registerRoutes() {
 
 	// Pilot session, profile, intent & action routes (CORS open, Bearer auth)
 	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
+	s.mux.HandleFunc("/api/v1/session/claim", withOpenCORS(s.handleSessionClaim))
 	s.mux.HandleFunc("/api/v1/session/transfer", withOpenCORS(s.handleSessionTransfer))
 	s.mux.HandleFunc("/api/v1/session", withOpenCORS(s.handleSessionDelete))
 	s.mux.HandleFunc("/api/v1/pilot/profile", withOpenCORS(s.handlePilotProfile))
@@ -195,6 +196,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/host/tracks/upload", withHostGuard(s.handleHostTracksUpload))
 	s.mux.HandleFunc("/api/v1/host/uis", withHostGuard(s.handleHostUIsList))
 	s.mux.HandleFunc("/api/v1/host/uis/select", withHostGuard(s.handleHostUIsSelect))
+	s.mux.HandleFunc("/api/v1/host/save/export", withHostGuard(s.handleHostSaveExport))
+	s.mux.HandleFunc("/api/v1/host/save/load", withHostGuard(s.handleHostSaveLoad))
+	s.mux.HandleFunc("/api/v1/host/autosave", withHostGuard(s.handleHostAutosave))
+	s.mux.HandleFunc("/api/v1/host/autosave/resume", withHostGuard(s.handleHostAutosaveResume))
 
 	// WebSocket endpoint
 	s.mux.HandleFunc("/ws/v1", s.handleWS)
@@ -540,7 +545,19 @@ func (s *Server) handleHostResume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
-	snap, err := s.room.ResumeRace()
+	force := false
+	if r.Body != nil {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+		if len(strings.TrimSpace(string(raw))) > 0 {
+			var req hostResumeRequest
+			if err := decodeStrictJSON(strings.NewReader(string(raw)), &req); err != nil {
+				writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao retomar a corrida.", nil)
+				return
+			}
+			force = req.Force
+		}
+	}
+	snap, err := s.room.ResumeRaceWithForce(force)
 	if err != nil {
 		writeDomainError(w, err)
 		return

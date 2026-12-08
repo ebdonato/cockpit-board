@@ -1,7 +1,9 @@
 import type {
+  AutosaveStatus,
   ErrorEnvelope,
   EventsResponse,
   HostExtras,
+  HostSaveLoadResponse,
   HostSettingsPatch,
   HostTracksResponse,
   HostTrackUploadResponse,
@@ -173,6 +175,13 @@ export class CockpitClient {
     });
   }
 
+  claimSeat(pilotId: string): Promise<SessionJoinResponse> {
+    return this.request<SessionJoinResponse>('/api/v1/session/claim', {
+      method: 'POST',
+      body: JSON.stringify({ pilotId }),
+    });
+  }
+
   claimTransfer(transferToken: string): Promise<SessionJoinResponse> {
     return this.request<SessionJoinResponse>('/api/v1/session/transfer', {
       method: 'POST',
@@ -253,9 +262,62 @@ export class CockpitClient {
     });
   }
 
-  resumeHostRace(): Promise<RoomSnapshot> {
+  resumeHostRace(force = false): Promise<RoomSnapshot> {
     return this.request<RoomSnapshot>('/api/v1/host/resume', {
       method: 'POST',
+      ...(force ? { body: JSON.stringify({ force: true }) } : {}),
+    });
+  }
+
+  async exportHostSave(): Promise<{ blob: Blob; filename: string }> {
+    const resp = await this.fetchImpl(`${this.baseUrl}/api/v1/host/save/export`, {
+      method: 'GET',
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      let parsed: Partial<ErrorEnvelope> | null = null;
+      try {
+        parsed = JSON.parse(text) as Partial<ErrorEnvelope>;
+      } catch {
+        parsed = null;
+      }
+      if (parsed?.error?.code && parsed.error.message) {
+        throw new ApiError(resp.status, parsed.error.code, parsed.error.message, parsed.error.details);
+      }
+      throw new ApiError(
+        resp.status,
+        'HTTP_ERROR',
+        `Não foi possível exportar o Arquivo de Partida (HTTP ${resp.status}).`,
+      );
+    }
+    const cd = resp.headers.get('Content-Disposition') ?? '';
+    const match = /filename="([^"]+)"/i.exec(cd);
+    const filename = match?.[1] ?? 'cockpit-partida.save.json';
+    const text = await resp.text();
+    const blob = new Blob([text], { type: 'application/json; charset=utf-8' });
+    return { blob, filename };
+  }
+
+  loadHostSave(rawJson: string): Promise<HostSaveLoadResponse> {
+    return this.request<HostSaveLoadResponse>('/api/v1/host/save/load', {
+      method: 'POST',
+      body: rawJson,
+    });
+  }
+
+  fetchHostAutosave(): Promise<AutosaveStatus> {
+    return this.request<AutosaveStatus>('/api/v1/host/autosave');
+  }
+
+  resumeHostAutosave(): Promise<HostSaveLoadResponse> {
+    return this.request<HostSaveLoadResponse>('/api/v1/host/autosave/resume', {
+      method: 'POST',
+    });
+  }
+
+  discardHostAutosave(): Promise<AutosaveStatus> {
+    return this.request<AutosaveStatus>('/api/v1/host/autosave', {
+      method: 'DELETE',
     });
   }
 
