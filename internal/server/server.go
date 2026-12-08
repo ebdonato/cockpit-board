@@ -12,22 +12,26 @@ import (
 
 	"github.com/ebdonato/cockpit-board/internal/assets"
 	"github.com/ebdonato/cockpit-board/internal/room"
+	"github.com/ebdonato/cockpit-board/internal/track"
 )
 
 // Config holds runtime metadata and optional embedded filesystem overrides for Server.
 type Config struct {
-	Version   string
-	Port      int
-	ActiveIP  string
-	LANURLs   []string
-	Offline   bool
-	WebDistFS fs.FS
-	SchemasFS fs.FS
+	Version      string
+	Port         int
+	ActiveIP     string
+	LANURLs      []string
+	Offline      bool
+	TracksDir    string
+	TrackCatalog *track.Catalog
+	WebDistFS    fs.FS
+	SchemasFS    fs.FS
 }
 
 // Server wires HTTP API routes, WebSocket streaming, schemas, and embedded MPA assets.
 type Server struct {
 	room      *room.Room
+	catalog   *track.Catalog
 	cfg       Config
 	mux       *http.ServeMux
 	webFS     fs.FS
@@ -86,8 +90,15 @@ func New(r *room.Room, cfg Config) *Server {
 		schemasFS = assets.SchemasV1FS()
 	}
 
+	catalog := cfg.TrackCatalog
+	if catalog == nil {
+		catalog = track.NewCatalog(r.Track(), cfg.TracksDir)
+		catalog.Discover()
+	}
+
 	s := &Server{
 		room:      r,
+		catalog:   catalog,
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
 		webFS:     webFS,
@@ -125,6 +136,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/info", withOpenCORS(s.handleInfo))
 	s.mux.HandleFunc("/api/v1/room", withOpenCORS(s.handleRoom))
 	s.mux.HandleFunc("/api/v1/track", withOpenCORS(s.handleTrack))
+	s.mux.HandleFunc("/api/v1/tracks", withOpenCORS(s.handleTracksList))
+	s.mux.HandleFunc("/api/v1/tracks/{id}", withOpenCORS(s.handleTrackByID))
 
 	// Pilot session & profile routes (CORS open, Bearer auth)
 	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
@@ -134,6 +147,9 @@ func (s *Server) registerRoutes() {
 	// Host routes (strict loopback + Host + Origin guard, NO permissive CORS)
 	s.mux.HandleFunc("/api/v1/host/settings", withHostGuard(s.handleHostSettings))
 	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}", withHostGuard(s.handleHostPilotDelete))
+	s.mux.HandleFunc("/api/v1/host/tracks", withHostGuard(s.handleHostTracksList))
+	s.mux.HandleFunc("/api/v1/host/tracks/select", withHostGuard(s.handleHostTracksSelect))
+	s.mux.HandleFunc("/api/v1/host/tracks/upload", withHostGuard(s.handleHostTracksUpload))
 
 	// WebSocket endpoint
 	s.mux.HandleFunc("/ws/v1", s.handleWS)

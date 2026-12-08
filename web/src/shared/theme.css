@@ -28,3 +28,26 @@
   background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
   background-size: 10px 10px;
 }
+
+@keyframes svgPulse {
+  0%, 100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes svgMarch {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.svg-pulse {
+  animation: svgPulse 1.5s ease-in-out infinite;
+}
+
+.svg-march {
+  animation: svgMarch 0.8s linear infinite;
+}
