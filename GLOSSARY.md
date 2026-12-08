@@ -44,6 +44,16 @@ _Avoid_: Pit lane, garagem, oficina
 Grupo de **Casas** numerado (1 a 6) ao longo da **Pista** que dispara uma nova **Rotina Meteorológica** quando atingido ou ultrapassado pelo líder.
 _Avoid_: Checkpoint de clima, zona climática, marcador do tempo
 
+### Sala e Operação
+
+**Sala**:
+Sessão local única aberta na rede doméstica pelo programa, responsável por reunir os **Pilotos** no lobby, conduzir a corrida (ou retomar uma partida salva) e encerrar a classificação final.
+_Avoid_: Room, servidor, partida (quando se refere ao ambiente de conexão)
+
+**Anfitrião**:
+Operador humano no computador local que gerencia a **Sala** (configurações, escolha de **Pista**, salvamento, pausa, desfazer, transferência de aparelho e encerramento), sem confundir-se com o **Diretor de Prova**.
+_Avoid_: Host, admin, moderador, supervisor
+
 ### Corrida e Regras
 
 **Piloto**:
@@ -75,5 +85,5 @@ Parada completa (Ponto Morto) nos **Boxes** para reparar trilhas de desgaste, tr
 _Avoid_: Parada, manutenção, box
 
 **Abandono**:
-Retirada definitiva de um carro da **Pista** por esgotar Suspensão (10), Pneus (7) ou causar segunda **Nova Largada** sem **Carro Reserva**.
+Retirada definitiva de um carro da **Pista** por esgotar Suspensão (10), Pneus (7), causar segunda **Nova Largada** sem **Carro Reserva** ou por retirada manual declarada pelo **Anfitrião**.
 _Avoid_: DNF, eliminação, quebra
