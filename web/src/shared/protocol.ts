@@ -93,9 +93,127 @@ export interface RoomSnapshot {
   race: Record<string, unknown> | null;
 }
 
+export interface HexCoord {
+  q: number;
+  r: number;
+}
+
+export type TrackOrientation = 'flat-top' | 'pointy-top';
+export type CellSurface = 'track' | 'pit';
+
+export interface TrackCell {
+  q: number;
+  r: number;
+  surface: CellSurface;
+  oil?: boolean;
+}
+
+export interface TrackBarrier {
+  a: HexCoord;
+  b: HexCoord;
+}
+
+export interface TrackFinishEdge {
+  from: HexCoord;
+  to: HexCoord;
+}
+
+export interface TrackGridSlot {
+  position: number;
+  q: number;
+  r: number;
+  direction: number;
+}
+
+export interface TrackWeatherPoint {
+  number: number;
+  hexes: HexCoord[];
+}
+
+export interface TrackVisualPalette {
+  background?: string;
+  gravel?: string;
+  asphalt?: string;
+  pit?: string;
+}
+
+export interface TrackVisualLabel {
+  text: string;
+  pos: HexCoord;
+}
+
+export interface TrackWeatherPointBadge {
+  number: number;
+  badgePos: HexCoord;
+}
+
+export interface TrackVisual {
+  displayRotationDeg?: number;
+  palette?: TrackVisualPalette;
+  labels?: TrackVisualLabel[];
+  weatherPointBadges?: TrackWeatherPointBadge[];
+}
+
+export interface TrackDefinition {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  version: string;
+  author?: string;
+  description?: string;
+  orientation: TrackOrientation;
+  defaultLaps: number;
+  restartCutoffWeatherPoint: number;
+  cells: TrackCell[];
+  barriers: TrackBarrier[];
+  finishEdges: TrackFinishEdge[];
+  grid: TrackGridSlot[];
+  weatherPoints: TrackWeatherPoint[];
+  visual?: TrackVisual;
+}
+
+export interface TrackValidationError {
+  code: string;
+  message: string;
+  coord?: HexCoord;
+  element?: string;
+}
+
+export interface TrackSummary {
+  id: string;
+  name: string;
+  version: string;
+  author?: string;
+  description?: string;
+  orientation: TrackOrientation;
+  defaultLaps: number;
+  cellCount: number;
+  pitCount: number;
+  oilCount: number;
+  hash: string;
+  source: 'embedded' | 'directory' | 'upload';
+  fileName?: string;
+}
+
+export interface InvalidTrackDiagnostic {
+  fileName: string;
+  errors: TrackValidationError[];
+}
+
+export interface HostTracksResponse {
+  activeTrackId: string;
+  tracks: TrackSummary[];
+  invalidTracks: InvalidTrackDiagnostic[];
+}
+
+export interface HostTrackUploadResponse {
+  track: TrackSummary;
+  room: RoomSnapshot;
+}
+
 export interface TrackResponse {
   trackHash: string;
-  track: Record<string, unknown>;
+  track: TrackDefinition;
 }
 
 export interface SessionJoinRequest {
@@ -119,7 +237,8 @@ export type GameEvent =
   | { type: 'pilot_updated'; pilotId: string; name: string; color: CarColor }
   | { type: 'pilot_left'; pilotId: string }
   | { type: 'pilot_removed'; pilotId: string }
-  | { type: 'settings_updated'; settings: RoomSettings };
+  | { type: 'settings_updated'; settings: RoomSettings }
+  | { type: 'track_selected'; trackId: string; trackName: string; trackHash: string };
 
 export type WsClientFrame =
   | { type: 'auth'; token: string }

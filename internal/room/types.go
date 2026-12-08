@@ -155,11 +155,14 @@ type Snapshot struct {
 
 // Event is a typed domain event emitted alongside a state_update.
 type Event struct {
-	Type     string    `json:"type"`
-	PilotID  string    `json:"pilotId,omitempty"`
-	Name     string    `json:"name,omitempty"`
-	Color    string    `json:"color,omitempty"`
-	Settings *Settings `json:"settings,omitempty"`
+	Type      string    `json:"type"`
+	PilotID   string    `json:"pilotId,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Color     string    `json:"color,omitempty"`
+	Settings  *Settings `json:"settings,omitempty"`
+	TrackID   string    `json:"trackId,omitempty"`
+	TrackName string    `json:"trackName,omitempty"`
+	TrackHash string    `json:"trackHash,omitempty"`
 }
 
 // PresenceEvent is broadcast outside seq when a pilot's connected status changes.

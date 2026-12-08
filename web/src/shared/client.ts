@@ -1,6 +1,8 @@
 import type {
   ErrorEnvelope,
   HostSettingsPatch,
+  HostTracksResponse,
+  HostTrackUploadResponse,
   PilotProfileRequest,
   PilotSummary,
   RoomSettings,
@@ -172,6 +174,24 @@ export class CockpitClient {
   removeHostPilot(pilotId: string): Promise<void> {
     return this.request<void>(`/api/v1/host/pilots/${encodeURIComponent(pilotId)}`, {
       method: 'DELETE',
+    });
+  }
+
+  fetchHostTracks(): Promise<HostTracksResponse> {
+    return this.request<HostTracksResponse>('/api/v1/host/tracks');
+  }
+
+  selectHostTrack(trackId: string): Promise<RoomSnapshot> {
+    return this.request<RoomSnapshot>('/api/v1/host/tracks/select', {
+      method: 'POST',
+      body: JSON.stringify({ trackId }),
+    });
+  }
+
+  uploadHostTrack(rawJson: string): Promise<HostTrackUploadResponse> {
+    return this.request<HostTrackUploadResponse>('/api/v1/host/tracks/upload', {
+      method: 'POST',
+      body: rawJson,
     });
   }
 }

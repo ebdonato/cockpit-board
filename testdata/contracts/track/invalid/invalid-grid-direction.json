@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "invalid-grid-dir",
+  "name": "Direção de Grid Inválida",
+  "version": "1.0.0",
+  "orientation": "flat-top",
+  "defaultLaps": 7,
+  "restartCutoffWeatherPoint": 5,
+  "cells": [
+    { "q": 0, "r": 0, "surface": "track" },
+    { "q": 1, "r": 0, "surface": "track" },
+    { "q": 2, "r": 0, "surface": "track" },
+    { "q": 2, "r": 1, "surface": "track" },
+    { "q": 1, "r": 1, "surface": "track" },
+    { "q": 0, "r": 1, "surface": "track" }
+  ],
+  "barriers": [],
+  "finishEdges": [
+    { "from": { "q": 0, "r": 0 }, "to": { "q": 1, "r": 0 } }
+  ],
+  "grid": [
+    { "position": 1, "q": 0, "r": 0, "direction": 6 },
+    { "position": 2, "q": 0, "r": 1, "direction": 0 },
+    { "position": 3, "q": 1, "r": 1, "direction": 0 },
+    { "position": 4, "q": 2, "r": 1, "direction": 0 },
+    { "position": 5, "q": 2, "r": 0, "direction": 0 },
+    { "position": 6, "q": 1, "r": 0, "direction": 0 }
+  ],
+  "weatherPoints": [
+    { "number": 1, "hexes": [{ "q": 0, "r": 0 }] },
+    { "number": 2, "hexes": [{ "q": 1, "r": 0 }] },
+    { "number": 3, "hexes": [{ "q": 2, "r": 0 }] },
+    { "number": 4, "hexes": [{ "q": 2, "r": 1 }] },
+    { "number": 5, "hexes": [{ "q": 1, "r": 1 }] },
+    { "number": 6, "hexes": [{ "q": 0, "r": 1 }] }
+  ]
+}

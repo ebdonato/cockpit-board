@@ -1456,36 +1456,36 @@
     {
       "position": 1,
       "q": 6,
-      "r": -10,
+      "r": -11,
       "direction": 3
     },
     {
       "position": 2,
+      "q": 6,
+      "r": -9,
+      "direction": 3
+    },
+    {
+      "position": 3,
       "q": 8,
       "r": -11,
       "direction": 3
     },
     {
-      "position": 3,
-      "q": 7,
+      "position": 4,
+      "q": 8,
       "r": -9,
       "direction": 3
     },
     {
-      "position": 4,
-      "q": 9,
-      "r": -10,
-      "direction": 3
-    },
-    {
       "position": 5,
-      "q": 7,
+      "q": 10,
       "r": -11,
       "direction": 3
     },
     {
       "position": 6,
-      "q": 6,
+      "q": 10,
       "r": -9,
       "direction": 3
     }

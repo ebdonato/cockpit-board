@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -63,13 +64,15 @@ func main() {
 		}
 	}
 
+	tracksDir := resolveTracksDir()
 	r := room.New(loadedTrack, room.RealClock{})
 	srv := server.New(r, server.Config{
-		Version:  version,
-		Port:     *port,
-		ActiveIP: activeIP,
-		LANURLs:  lanURLs,
-		Offline:  offline,
+		Version:   version,
+		Port:      *port,
+		ActiveIP:  activeIP,
+		LANURLs:   lanURLs,
+		Offline:   offline,
+		TracksDir: tracksDir,
 	})
 	defer srv.Close()
 
@@ -117,6 +120,17 @@ func main() {
 		defer cancel()
 		_ = httpSrv.Shutdown(ctx)
 	}
+}
+
+func resolveTracksDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.Join(filepath.Dir(exe), "tracks")
 }
 
 func detectPrivateIPv4s() []string {

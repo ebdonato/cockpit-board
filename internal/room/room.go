@@ -75,6 +75,40 @@ func (r *Room) Track() *track.LoadedTrack {
 	return r.loadedTrack
 }
 
+// SelectTrack changes the active Pista in the Lobby and broadcasts a track_selected update.
+func (r *Room) SelectTrack(loaded *track.LoadedTrack) (Snapshot, error) {
+	if loaded == nil {
+		return Snapshot{}, newDomainError(http.StatusBadRequest, "INVALID_TRACK", "Pista inválida para seleção na Sala.")
+	}
+	r.mu.Lock()
+	if r.phase != PhaseLobby {
+		r.mu.Unlock()
+		return Snapshot{}, errRoomNotInLobby("A Pista só pode ser trocada enquanto a Sala estiver no Lobby.")
+	}
+	r.loadedTrack = loaded
+	if loaded.Def.DefaultLaps >= 1 && loaded.Def.DefaultLaps <= 15 {
+		r.settings.TotalLaps = loaded.Def.DefaultLaps
+	}
+	r.seq++
+	snap := r.snapshotLocked()
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:  snap.Seq,
+			Room: snap,
+			Events: []Event{{
+				Type:      "track_selected",
+				TrackID:   loaded.Def.ID,
+				TrackName: loaded.Def.Name,
+				TrackHash: loaded.Hash,
+			}},
+		},
+	})
+	return snap, nil
+}
+
 // Snapshot returns a deep copy of the current RoomSnapshot.
 func (r *Room) Snapshot() Snapshot {
 	r.mu.Lock()

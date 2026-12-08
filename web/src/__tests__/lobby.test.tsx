@@ -1,9 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardApp } from '../board/BoardApp';
 import { ControllerApp } from '../controller/ControllerApp';
-import { CockpitClient, saveSession } from '../shared/client';
-import type { RoomSnapshot, ServerInfo, WsServerFrame } from '../shared/protocol';
+import { ApiError, CockpitClient, saveSession } from '../shared/client';
+import type {
+  HostTracksResponse,
+  RoomSnapshot,
+  ServerInfo,
+  TrackDefinition,
+  WsServerFrame,
+} from '../shared/protocol';
+
+const repoRoot = resolve(__dirname, '..', '..', '..');
+const interlagosTrack = JSON.parse(
+  readFileSync(resolve(repoRoot, 'tracks', 'interlagos.track.json'), 'utf8'),
+) as TrackDefinition;
+const monzaTrack = JSON.parse(
+  readFileSync(resolve(repoRoot, 'testdata', 'contracts', 'track', 'valid', 'monza-pointy.json'), 'utf8'),
+) as TrackDefinition;
 
 class MockWS {
   static instances: MockWS[] = [];
@@ -87,18 +103,24 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows QR code, LAN URL, rules and pilots with status, and hides host controls on LAN', async () => {
+  it('shows QR code, LAN URL, live SVG board, rules and pilots with status, and hides host controls on LAN', async () => {
     const client = new CockpitClient({
       fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith('/api/v1/info')) {
           return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
         }
+        if (url.endsWith('/api/v1/track')) {
+          return new Response(
+            JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
+            { status: 200 },
+          );
+        }
         return new Response(JSON.stringify(makeRoom()), { status: 200 });
       }) as unknown as typeof fetch,
     });
 
-    render(
+    const { container } = render(
       <BoardApp
         client={client}
         wsUrl="ws://192.168.1.25:8080/ws/v1"
@@ -108,6 +130,9 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
 
     await screen.findByText('http://192.168.1.25:8080/play');
     expect(screen.getByRole('img', { name: /QR code/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-track-id="interlagos-f1"]')).not.toBeNull();
+    });
     expect(screen.getAllByText('Ayrton').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Conectado')).toBeInTheDocument();
     expect(screen.getByText('Desconectado')).toBeInTheDocument();
@@ -115,9 +140,10 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     // Host controls MUST NOT exist in DOM when accessed from LAN
     expect(screen.queryByRole('button', { name: /Anfitrião/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remover/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Selecionar Pista/i)).not.toBeInTheDocument();
   });
 
-  it('allows host on localhost to adjust settings and remove a pilot in Lobby', async () => {
+  it('allows host on localhost to adjust settings, select discovered tracks, see invalid diagnostics, upload a track, and remove a pilot in Lobby', async () => {
     const updateSettingsSpy = vi.fn(async () => ({
       totalLaps: 10,
       weatherDeck: { sun: 6, rain: 6 },
@@ -126,6 +152,70 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
       finishRule: 'all_finish' as const,
     }));
     const removePilotSpy = vi.fn(async () => undefined);
+    const hostTracksPayload: HostTracksResponse = {
+      activeTrackId: 'interlagos-f1',
+      tracks: [
+        {
+          id: 'interlagos-f1',
+          name: 'Interlagos (Grow F-1)',
+          version: '1.0.0',
+          orientation: 'flat-top',
+          defaultLaps: 7,
+          cellCount: 242,
+          pitCount: 20,
+          oilCount: 8,
+          hash: 'a'.repeat(64),
+          source: 'embedded',
+        },
+        {
+          id: 'monza-pointy-custom',
+          name: 'Monza Custom',
+          version: '1.0.0',
+          orientation: 'pointy-top',
+          defaultLaps: 7,
+          cellCount: 186,
+          pitCount: 25,
+          oilCount: 5,
+          hash: 'b'.repeat(64),
+          source: 'directory',
+          fileName: 'monza.track.json',
+        },
+      ],
+      invalidTracks: [
+        {
+          fileName: 'quebrada.track.json',
+          errors: [
+            {
+              code: 'FINISH_EDGES_INCOMPLETE_CUT',
+              message: 'A Linha de Chegada não forma um corte completo da Pista.',
+              element: 'finishEdges',
+            },
+          ],
+        },
+      ],
+    };
+    const selectTrackSpy = vi.fn(async (_trackId: string) =>
+      makeRoom({
+        seq: 2,
+        trackId: 'monza-pointy-custom',
+        trackName: 'Monza Custom',
+        trackHash: 'b'.repeat(64),
+      }),
+    );
+    const uploadTrackSpy = vi.fn(async () => {
+      throw new ApiError(400, 'INVALID_TRACK', 'A Pista enviada contém erros de validação e foi rejeitada.', {
+        errors: [
+          {
+            code: 'PIT_NOT_CONTIGUOUS',
+            message: 'Os Boxes devem formar um único componente contíguo.',
+            coord: { q: 2, r: 5 },
+          },
+        ],
+      });
+    });
+
+    let currentTrack = interlagosTrack;
+    let currentHash = 'a'.repeat(64);
 
     const client = new CockpitClient({
       fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
@@ -133,13 +223,27 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
         if (url.endsWith('/api/v1/info')) {
           return new Response(JSON.stringify(makeInfo(true)), { status: 200 });
         }
+        if (url.endsWith('/api/v1/track')) {
+          return new Response(JSON.stringify({ trackHash: currentHash, track: currentTrack }), {
+            status: 200,
+          });
+        }
+        if (url.endsWith('/api/v1/host/tracks')) {
+          return new Response(JSON.stringify(hostTracksPayload), { status: 200 });
+        }
         return new Response(JSON.stringify(makeRoom()), { status: 200 });
       }) as unknown as typeof fetch,
     });
     client.updateHostSettings = updateSettingsSpy;
     client.removeHostPilot = removePilotSpy;
+    client.selectHostTrack = async (id: string) => {
+      currentTrack = monzaTrack;
+      currentHash = 'b'.repeat(64);
+      return selectTrackSpy(id);
+    };
+    client.uploadHostTrack = uploadTrackSpy;
 
-    render(
+    const { container } = render(
       <BoardApp
         client={client}
         wsUrl="ws://localhost:8080/ws/v1"
@@ -149,6 +253,27 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
 
     const hostToggle = await screen.findByRole('button', { name: /Anfitrião/i });
     fireEvent.click(hostToggle);
+
+    // Invalid file diagnostic from tracks/ is shown cleanly in PT-BR
+    await screen.findByText(/quebrada\.track\.json/i);
+    expect(screen.getByText(/FINISH_EDGES_INCOMPLETE_CUT/)).toBeInTheDocument();
+
+    // Host selects Monza -> calls selectHostTrack and updates rendered SVG board
+    const trackSelect = await screen.findByLabelText(/Selecionar Pista/i);
+    fireEvent.change(trackSelect, { target: { value: 'monza-pointy-custom' } });
+    await waitFor(() => {
+      expect(selectTrackSpy).toHaveBeenCalledWith('monza-pointy-custom');
+      expect(container.querySelector('svg[data-track-id="monza-pointy-custom"]')).not.toBeNull();
+    });
+
+    // Host uploads an invalid track file -> structured PT-BR validation error displayed
+    const fileInput = screen.getByLabelText(/Enviar arquivo de Pista/i);
+    const badFile = new File(['{"schemaVersion":1}'], 'invalida.track.json', {
+      type: 'application/json',
+    });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    await screen.findByText(/PIT_NOT_CONTIGUOUS/);
+    expect(screen.getByText(/Os Boxes devem formar um único componente contíguo/i)).toBeInTheDocument();
 
     const lapsInput = await screen.findByLabelText(/Total de voltas/i);
     fireEvent.change(lapsInput, { target: { value: '10' } });

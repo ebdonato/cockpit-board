@@ -433,6 +433,17 @@
             "type": { "const": "settings_updated" },
             "settings": { "$ref": "#/$defs/RoomSettings" }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "trackId", "trackName", "trackHash"],
+          "properties": {
+            "type": { "const": "track_selected" },
+            "trackId": { "type": "string", "minLength": 1 },
+            "trackName": { "type": "string", "minLength": 1 },
+            "trackHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          }
         }
       ]
     },
