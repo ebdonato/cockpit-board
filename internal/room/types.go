@@ -181,6 +181,7 @@ type Snapshot struct {
 type Event struct {
 	Type               string             `json:"type"`
 	PilotID            string             `json:"pilotId,omitempty"`
+	TargetPilotID      string             `json:"targetPilotId,omitempty"`
 	Name               string             `json:"name,omitempty"`
 	Color              string             `json:"color,omitempty"`
 	Settings           *Settings          `json:"settings,omitempty"`
@@ -204,10 +205,18 @@ type Event struct {
 	Steps              *int               `json:"steps,omitempty"`
 	From               *track.HexCoord    `json:"from,omitempty"`
 	To                 *track.HexCoord    `json:"to,omitempty"`
-	Path               []track.HexCoord   `json:"path,omitempty"`
+	Path               *[]track.HexCoord  `json:"path,omitempty"`
 	Outcome            engine.Outcome     `json:"outcome,omitempty"`
 	CrossedFinish      *bool              `json:"crossedFinish,omitempty"`
 	WearDelta          *engine.WearDelta  `json:"wearDelta,omitempty"`
+	TargetWearDelta    *engine.WearDelta  `json:"targetWearDelta,omitempty"`
+	HighSpeed          *bool              `json:"highSpeed,omitempty"`
+	TriggeredRestart   *bool              `json:"triggeredRestart,omitempty"`
+	RestartCount       *int               `json:"restartCount,omitempty"`
+	CausadorAbandoned  *bool              `json:"causadorAbandoned,omitempty"`
+	GravelExitHex      *track.HexCoord    `json:"gravelExitHex,omitempty"`
+	GravelDir          *int               `json:"gravelDir,omitempty"`
+	AbandonOrder       *int               `json:"abandonOrder,omitempty"`
 	Lap                *int               `json:"lap,omitempty"`
 	TotalLaps          *int               `json:"totalLaps,omitempty"`
 	TiresWearDelta     *int               `json:"tiresWearDelta,omitempty"`
@@ -220,22 +229,25 @@ func fromEngineEvents(src []engine.Event) []Event {
 	out := make([]Event, 0, len(src))
 	for _, ev := range src {
 		e := Event{
-			Type:      ev.Type,
-			PilotID:   ev.PilotID,
-			GridOrder: ev.GridOrder,
-			TireType:  ev.TireType,
-			Weather:   ev.Weather,
-			Dice:      ev.Dice,
-			Gear:      ev.Gear,
-			Direction: ev.Direction,
-			Steps:     ev.Steps,
-			From:      ev.From,
-			To:        ev.To,
-			Path:      ev.Path,
-			Outcome:   ev.Outcome,
-			WearDelta: ev.WearDelta,
-			Standings: ev.Standings,
-			Reason:    ev.Reason,
+			Type:            ev.Type,
+			PilotID:         ev.PilotID,
+			TargetPilotID:   ev.TargetPilotID,
+			GridOrder:       ev.GridOrder,
+			TireType:        ev.TireType,
+			Weather:         ev.Weather,
+			Dice:            ev.Dice,
+			Gear:            ev.Gear,
+			Direction:       ev.Direction,
+			Steps:           ev.Steps,
+			From:            ev.From,
+			To:              ev.To,
+			Outcome:         ev.Outcome,
+			WearDelta:       ev.WearDelta,
+			TargetWearDelta: ev.TargetWearDelta,
+			GravelExitHex:   ev.GravelExitHex,
+			GravelDir:       ev.GravelDir,
+			Standings:       ev.Standings,
+			Reason:          ev.Reason,
 		}
 		switch ev.Type {
 		case "race_started":
@@ -263,9 +275,27 @@ func fromEngineEvents(src []engine.Event) []Event {
 				b := true
 				e.UseBrake = &b
 			}
-			if e.Path == nil {
-				e.Path = []track.HexCoord{}
+			p := ev.Path
+			if p == nil {
+				p = []track.HexCoord{}
 			}
+			e.Path = &p
+		case "collision":
+			hs := ev.HighSpeed
+			tr := ev.TriggeredRestart
+			e.HighSpeed = &hs
+			e.TriggeredRestart = &tr
+		case "gravel_trap":
+			hs := ev.HighSpeed
+			e.HighSpeed = &hs
+		case "restart_triggered":
+			rc := ev.RestartCount
+			ca := ev.CausadorAbandoned
+			e.RestartCount = &rc
+			e.CausadorAbandoned = &ca
+		case "car_abandoned":
+			ao := ev.AbandonOrder
+			e.AbandonOrder = &ao
 		case "lap_completed":
 			lap, total, wear := ev.Lap, ev.TotalLaps, ev.TiresWearDelta
 			fin := ev.FinishedRace
@@ -293,6 +323,7 @@ type IntentPreview struct {
 	Destination       *track.HexCoord   `json:"destination,omitempty"`
 	Outcome           engine.Outcome    `json:"outcome,omitempty"`
 	CausesAbandonment bool              `json:"causesAbandonment,omitempty"`
+	TriggersRestart   bool              `json:"triggersRestart,omitempty"`
 	GravelExitTo      *track.HexCoord   `json:"gravelExitTo,omitempty"`
 }
 

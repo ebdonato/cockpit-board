@@ -1,0 +1,7 @@
+{
+  "type": "restart_triggered",
+  "pilotId": "pilot-1",
+  "restartCount": 1,
+  "causadorAbandoned": false,
+  "gridOrder": ["pilot-1", "pilot-2", "pilot-3"]
+}

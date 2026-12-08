@@ -141,10 +141,22 @@ export function LaunchScreens({
   const sum = dice && dice.length === 2 ? dice[0] + dice[1] : null;
   return (
     <section className="flex flex-1 flex-col gap-3 p-3">
-      {/* 1st Weather Routine Result Banner */}
-      <div className="rounded-xl border border-sky-400/50 bg-[#091529]/90 p-3 text-center">
-        <div className="text-[10px] font-black tracking-wider text-sky-300 uppercase">
-          1ª Rotina Meteorológica Executada
+      {/* 1st Weather Routine Result Banner (or Nova Largada notice) */}
+      <div
+        className={`rounded-xl border p-3 text-center ${
+          race.restartCount > 0
+            ? 'border-red-400/80 bg-red-950/60'
+            : 'border-sky-400/50 bg-[#091529]/90'
+        }`}
+      >
+        <div
+          className={`text-[10px] font-black tracking-wider uppercase ${
+            race.restartCount > 0 ? 'text-red-200' : 'text-sky-300'
+          }`}
+        >
+          {race.restartCount > 0
+            ? `🚨 Nova Largada #${race.restartCount} · Danos zerados · Clima e pneus mantidos`
+            : '1ª Rotina Meteorológica Executada'}
         </div>
         <div className="mt-1 text-lg font-black text-white">
           {race.weather.currentWeather === 'rain' ? '🌧️' : '☀️'} Clima:{' '}
@@ -164,44 +176,56 @@ export function LaunchScreens({
 
       {/* 2d6 Launch Trigger or Result */}
       <div className="flex flex-col items-center gap-3 rounded-xl border border-white/15 bg-[#091529]/85 p-4 text-center">
-        <div className="text-sm font-black text-white">
-          {isMyTurn
-            ? `Grid #${myCar.gridPosition} — Sua vez de largar!`
-            : dice
-              ? `Sua largada registrada`
-              : `⏳ Vez de ${activeCar?.name ?? 'Piloto'} largar (2d6)`}
-        </div>
-        <p className="text-xs text-blue-200/90">
-          Soma <strong>6 a 12</strong>: engata 1ª e avança 1 Casa. Soma <strong>2 a 5</strong>:
-          atrasa e fica em PM.
-        </p>
-
-        <div className="font-mono-tabular flex items-center gap-3">
-          {[0, 1].map((idx) => (
-            <div
-              key={idx}
-              className="flex h-14 w-14 items-center justify-center rounded-xl border-2 border-slate-300 bg-white text-2xl font-black text-slate-950 shadow-md"
-            >
-              {dice ? dice[idx] : '?'}
+        {myCar.status === 'abandoned' ? (
+          <>
+            <div className="text-sm font-black text-red-300">⛔ Seu carro sofreu Abandono</div>
+            <p className="text-xs text-blue-200/90">
+              Você ficou sem Carro Reserva após nova colisão na largada. Sua vaga do grid permanece
+              vazia enquanto os demais Pilotos realizam a Nova Largada.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="text-sm font-black text-white">
+              {isMyTurn
+                ? `Grid #${myCar.gridPosition} — Sua vez de largar!`
+                : dice
+                  ? `Sua largada registrada`
+                  : `⏳ Vez de ${activeCar?.name ?? 'Piloto'} largar (2d6)`}
             </div>
-          ))}
-        </div>
+            <p className="text-xs text-blue-200/90">
+              Soma <strong>6 a 12</strong>: engata 1ª e avança 1 Casa. Soma <strong>2 a 5</strong>:
+              atrasa e fica em PM.
+            </p>
 
-        {sum !== null && (
-          <p className={`text-xs font-extrabold ${sum > 5 ? 'text-emerald-300' : 'text-amber-300'}`}>
-            Soma {sum} — {sum > 5 ? 'Largou em 1ª (+1 Casa)!' : 'Atrasou na largada (PM).'}
-          </p>
-        )}
+            <div className="font-mono-tabular flex items-center gap-3">
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex h-14 w-14 items-center justify-center rounded-xl border-2 border-slate-300 bg-white text-2xl font-black text-slate-950 shadow-md"
+                >
+                  {dice ? dice[idx] : '?'}
+                </div>
+              ))}
+            </div>
 
-        {isMyTurn && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRollLaunch}
-            className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black tracking-wide text-white shadow-lg hover:bg-emerald-500 disabled:opacity-50"
-          >
-            {busy ? 'Rolando…' : 'Largar (rolar 2d6)'}
-          </button>
+            {sum !== null && (
+              <p className={`text-xs font-extrabold ${sum > 5 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                Soma {sum} — {sum > 5 ? 'Largou em 1ª (+1 Casa)!' : 'Atrasou na largada (PM).'}
+              </p>
+            )}
+
+            {isMyTurn && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRollLaunch}
+                className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black tracking-wide text-white shadow-lg hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {busy ? 'Rolando…' : 'Largar (rolar 2d6)'}
+              </button>
+            )}
+          </>
         )}
       </div>
     </section>

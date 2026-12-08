@@ -665,6 +665,7 @@ export function TrackBoardSvg({
               <g
                 key={car.id}
                 data-car-id={car.id}
+                data-car-status={car.status}
                 transform={`translate(${pos.x.toFixed(1)},${pos.y.toFixed(1)})`}
               >
                 {car.isActiveTurn && (

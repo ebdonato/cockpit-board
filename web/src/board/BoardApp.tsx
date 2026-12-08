@@ -23,7 +23,9 @@ import type {
   WsServerFrame,
 } from '../shared/protocol';
 import {
+  formatAbandonReason,
   formatAngleLabel,
+  formatDirectionShort,
   formatGear,
   formatTireShort,
   formatWeatherName,
@@ -122,12 +124,28 @@ function summarizeIntentText(intent: IntentFrame | null): string | null {
     const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
     const brakeStr = p.useBrake ? '+F' : '';
     const angleStr = p.relativeAngleDeg !== undefined ? ` ${formatAngleLabel(p.relativeAngleDeg)}` : '';
-    return `▶ ${formatGear(p.gear)}${brakeStr}${angleStr} → ${om.short}`;
+    const outcomeStr = p.triggersRestart && !p.causesAbandonment ? 'Nova Larg.' : om.short;
+    return `▶ ${formatGear(p.gear)}${brakeStr}${angleStr} → ${outcomeStr}`;
+  }
+  if (p.type === 'oil_straighten' && p.direction !== undefined) {
+    return `🌀 Endireitar → ${formatDirectionShort(p.direction)}`;
+  }
+  if (p.type === 'gravel_return') {
+    const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+    return `🪨 Voltar 1ª → ${om.short}`;
+  }
+  if (p.type === 'stay_stopped') {
+    return '🚧 Permanecer (PM)';
   }
   return null;
 }
 
-function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: string; tone: 'weather' | 'lap' | 'launch' | 'finish' } | null {
+type BannerTone = 'weather' | 'lap' | 'launch' | 'finish' | 'danger' | 'restart' | 'warn';
+
+function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: string; tone: BannerTone } | null {
+  const pilotName = (id: string) => room.pilots.find((p) => p.id === id)?.name ?? id;
+
+  // Priority scan for major race events first (finish, restart, abandonment, incidents, weather).
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
     if (ev.type === 'race_finished') {
@@ -139,6 +157,45 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: stri
         tone: 'finish',
       };
     }
+    if (ev.type === 'restart_triggered') {
+      const name = pilotName(ev.pilotId);
+      return {
+        text: ev.causadorAbandoned
+          ? `🚨 Nova Largada #${ev.restartCount}! ${name} sofreu Abandono (sem Carro Reserva)`
+          : `🚨 Nova Largada #${ev.restartCount}! Colisão de ${name} (Carro Reserva consumido)`,
+        tone: 'restart',
+      };
+    }
+  }
+
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.type === 'car_abandoned') {
+      return {
+        text: `⛔ Abandono: ${pilotName(ev.pilotId)} (${formatAbandonReason(ev.reason)})`,
+        tone: 'danger',
+      };
+    }
+    if (ev.type === 'collision') {
+      const band = ev.highSpeed ? 'Alta' : 'Baixa';
+      return {
+        text: `💥 Colisão (${band}): ${pilotName(ev.pilotId)} atingiu ${pilotName(ev.targetPilotId)}`,
+        tone: 'danger',
+      };
+    }
+    if (ev.type === 'gravel_trap') {
+      const band = ev.highSpeed ? 'Alta' : 'Baixa';
+      return {
+        text: `🪨 ${pilotName(ev.pilotId)} atolou na Brita (${band})`,
+        tone: 'danger',
+      };
+    }
+    if (ev.type === 'oil_spin') {
+      return {
+        text: `🌀 ${pilotName(ev.pilotId)} sofreu Derrapagem na Mancha de Óleo`,
+        tone: 'warn',
+      };
+    }
     if (ev.type === 'weather_routine') {
       const icon = ev.weather === 'rain' ? '🌧️' : '☀️';
       return {
@@ -147,8 +204,7 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: stri
       };
     }
     if (ev.type === 'lap_completed') {
-      const pilot = room.pilots.find((p) => p.id === ev.pilotId);
-      const name = pilot?.name ?? ev.pilotId;
+      const name = pilotName(ev.pilotId);
       return {
         text: ev.finishedRace
           ? `🏁 ${name} cruzou a Linha de Chegada!`
@@ -157,8 +213,7 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): { text: stri
       };
     }
     if (ev.type === 'launch_rolled') {
-      const pilot = room.pilots.find((p) => p.id === ev.pilotId);
-      const name = pilot?.name ?? ev.pilotId;
+      const name = pilotName(ev.pilotId);
       return {
         text: ev.launched
           ? `🟢 ${name} largou (${ev.dice[0]}+${ev.dice[1]}=${ev.sum}) em 1ª!`
@@ -188,7 +243,7 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
   const [uploadErrors, setUploadErrors] = useState<TrackValidationError[]>([]);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
-  const [eventBanner, setEventBanner] = useState<{ text: string; tone: 'weather' | 'lap' | 'launch' | 'finish' } | null>(null);
+  const [eventBanner, setEventBanner] = useState<{ text: string; tone: BannerTone } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -333,23 +388,48 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
   const intentPreview = useMemo<BoardIntentPreview | null>(() => {
     if (!race || !activeIntent?.actionId || !activeIntent.preview) return null;
     const p = activeIntent.preview;
-    if (p.type !== 'move' || !p.from || p.direction === undefined || p.gear === undefined) {
+    if (!p.from || p.direction === undefined) {
       return null;
     }
     const car = race.cars.find((c) => c.pilotId === activeIntent.pilotId);
     if (!car) return null;
     const path = p.path && p.path.length > 0 ? p.path : p.destination ? [p.destination] : [];
     if (path.length === 0) return null;
-    const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
-    return {
-      carColor: car.color,
-      from: p.from,
-      path,
-      direction: p.direction,
-      label: `${formatGear(p.gear)}${p.useBrake ? '+F' : ''} · ${om.short}`,
-      tone: om.tone,
-      gravelExitTo: p.gravelExitTo,
-    };
+    if (p.type === 'move' && p.gear !== undefined) {
+      const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+      const labelOutcome = p.triggersRestart && !p.causesAbandonment ? 'Nova Larg.' : om.short;
+      return {
+        carColor: car.color,
+        from: p.from,
+        path,
+        direction: p.direction,
+        label: `${formatGear(p.gear)}${p.useBrake ? '+F' : ''} · ${labelOutcome}`,
+        tone: p.triggersRestart ? 'danger' : om.tone,
+        gravelExitTo: p.gravelExitTo,
+      };
+    }
+    if (p.type === 'gravel_return') {
+      const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
+      return {
+        carColor: car.color,
+        from: p.from,
+        path,
+        direction: p.direction,
+        label: `1ª · ${om.short}`,
+        tone: om.tone,
+      };
+    }
+    if (p.type === 'oil_straighten') {
+      return {
+        carColor: car.color,
+        from: p.from,
+        path,
+        direction: p.direction,
+        label: `PM · ${formatDirectionShort(p.direction)}`,
+        tone: 'warn',
+      };
+    }
+    return null;
   }, [activeIntent, race]);
 
   async function handleStartRace() {
@@ -794,12 +874,17 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
         {eventBanner && room && room.phase !== 'lobby' && (
           <div
             role="status"
+            data-banner-tone={eventBanner.tone}
             className={`absolute top-3 z-20 rounded-full border-2 px-4 py-1.5 text-xs font-black tracking-wide shadow-xl ${
-              eventBanner.tone === 'weather'
-                ? 'border-sky-400 bg-[#0b253a]/95 text-sky-100'
-                : eventBanner.tone === 'finish'
+              eventBanner.tone === 'restart' || eventBanner.tone === 'danger'
+                ? 'border-red-500 bg-red-950/95 text-red-100'
+                : eventBanner.tone === 'warn'
                   ? 'border-amber-400 bg-amber-950/95 text-amber-100'
-                  : 'border-emerald-400 bg-[#09291e]/95 text-emerald-100'
+                  : eventBanner.tone === 'weather'
+                    ? 'border-sky-400 bg-[#0b253a]/95 text-sky-100'
+                    : eventBanner.tone === 'finish'
+                      ? 'border-amber-400 bg-amber-950/95 text-amber-100'
+                      : 'border-emerald-400 bg-[#09291e]/95 text-emerald-100'
             }`}
           >
             {eventBanner.text}
@@ -1022,13 +1107,23 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
           <div className="relative z-10 mx-4 w-full max-w-2xl rounded-2xl border-2 border-sky-400/60 bg-[#0d2233]/94 p-5 shadow-2xl backdrop-blur-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-3">
               <div>
-                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black tracking-wider text-amber-300 uppercase">
-                  Largada Oficial F-1
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black tracking-wider uppercase ${
+                    race.restartCount > 0
+                      ? 'bg-red-500/25 text-red-200'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {race.restartCount > 0
+                    ? `Nova Largada #${race.restartCount} (A-06)`
+                    : 'Largada Oficial F-1'}
                 </span>
                 <h1 className="mt-1 text-lg font-black text-white">
                   {race.subphase === 'tire_selection'
                     ? 'Escolha Pública de Pneus (Ordem do Grid)'
-                    : 'Semáforo de Largada (Rolagem 2d6)'}
+                    : race.restartCount > 0
+                      ? `Nova Largada #${race.restartCount} · Semáforo (Rolagem 2d6)`
+                      : 'Semáforo de Largada (Rolagem 2d6)'}
                 </h1>
               </div>
               <div className="rounded-lg border border-sky-400/50 bg-[#091826] px-3 py-1.5 text-right text-xs">
@@ -1079,7 +1174,9 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
                       <span className="font-bold text-white">{car.name}</span>
                     </div>
                     <div className="font-mono-tabular text-right font-bold">
-                      {race.subphase === 'tire_selection' ? (
+                      {car.status === 'abandoned' ? (
+                        <span className="text-red-300">Abandono · vaga vazia</span>
+                      ) : race.subphase === 'tire_selection' ? (
                         car.tireType ? (
                           <span className="text-sky-200">
                             {car.tireType === 'slick' ? '☀️ Slick' : '🌧️ Biscoito'}

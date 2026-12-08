@@ -184,6 +184,7 @@ export interface AvailableAction {
   weatherPointNumber?: number;
   wearDelta?: WearDelta;
   causesAbandonment?: boolean;
+  triggersRestart?: boolean;
   gravelExitTo?: HexCoord;
   collisionTargetPilotId?: string;
 }
@@ -201,6 +202,7 @@ export interface IntentPreview {
   destination?: HexCoord;
   outcome?: MoveOutcome;
   causesAbandonment?: boolean;
+  triggersRestart?: boolean;
   gravelExitTo?: HexCoord;
 }
 
@@ -211,6 +213,7 @@ export interface PilotActionPayload {
   gear?: number;
   direction?: number;
   useBrake?: boolean;
+  destination?: HexCoord;
 }
 
 export interface PilotActionRequest {
@@ -442,6 +445,61 @@ export type GameEvent =
       totalLaps: number;
       tiresWearDelta: number;
       finishedRace: boolean;
+    }
+  | {
+      type: 'collision';
+      pilotId: string;
+      targetPilotId: string;
+      highSpeed: boolean;
+      triggeredRestart: boolean;
+      wearDelta?: WearDelta;
+      targetWearDelta?: WearDelta;
+    }
+  | {
+      type: 'gravel_trap';
+      pilotId: string;
+      highSpeed: boolean;
+      gravelExitHex: HexCoord;
+      gravelDir: number;
+      wearDelta?: WearDelta;
+    }
+  | {
+      type: 'oil_spin';
+      pilotId: string;
+      to: HexCoord;
+    }
+  | {
+      type: 'oil_straightened';
+      pilotId: string;
+      direction: number;
+      to: HexCoord;
+    }
+  | {
+      type: 'gravel_returned';
+      pilotId: string;
+      from: HexCoord;
+      to: HexCoord;
+      direction: number;
+      outcome: MoveOutcome;
+    }
+  | {
+      type: 'stayed_stopped';
+      pilotId: string;
+      to: HexCoord;
+      reason: string;
+    }
+  | {
+      type: 'restart_triggered';
+      pilotId: string;
+      restartCount: number;
+      causadorAbandoned: boolean;
+      gridOrder: string[];
+    }
+  | {
+      type: 'car_abandoned';
+      pilotId: string;
+      reason: 'suspension' | 'tires' | 'no_reserve_car' | 'manual';
+      abandonOrder: number;
     }
   | { type: 'race_finished'; standings: Standing[]; reason: string };
 
