@@ -1,0 +1,368 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+
+	"github.com/ebdonato/cockpit-board/internal/assets"
+	"github.com/ebdonato/cockpit-board/internal/room"
+)
+
+// Config holds runtime metadata and optional embedded filesystem overrides for Server.
+type Config struct {
+	Version   string
+	Port      int
+	ActiveIP  string
+	LANURLs   []string
+	Offline   bool
+	WebDistFS fs.FS
+	SchemasFS fs.FS
+}
+
+// Server wires HTTP API routes, WebSocket streaming, schemas, and embedded MPA assets.
+type Server struct {
+	room      *room.Room
+	cfg       Config
+	mux       *http.ServeMux
+	webFS     fs.FS
+	schemasFS fs.FS
+
+	clientsMu sync.RWMutex
+	clients   map[*wsClient]struct{}
+	unsubRoom func()
+}
+
+type uiSlots struct {
+	Board      string `json:"board"`
+	Controller string `json:"controller"`
+}
+
+type serverInfoResponse struct {
+	App             string   `json:"app"`
+	Version         string   `json:"version"`
+	ProtocolVersion int      `json:"protocolVersion"`
+	LANURLs         []string `json:"lanUrls"`
+	PlayURL         string   `json:"playUrl"`
+	ActiveIP        string   `json:"activeIp"`
+	Port            int      `json:"port"`
+	Offline         bool     `json:"offline"`
+	IsLoopback      bool     `json:"isLoopback"`
+	UISlots         uiSlots  `json:"uiSlots"`
+}
+
+type trackResponse struct {
+	TrackHash string          `json:"trackHash"`
+	Track     json.RawMessage `json:"track"`
+}
+
+type joinRequest struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+// New constructs a Server connected to the provided Room.
+func New(r *room.Room, cfg Config) *Server {
+	if cfg.Version == "" {
+		cfg.Version = "0.1.0"
+	}
+	if cfg.Port <= 0 {
+		cfg.Port = 8080
+	}
+	if cfg.LANURLs == nil {
+		cfg.LANURLs = []string{}
+	}
+	webFS := cfg.WebDistFS
+	if webFS == nil {
+		webFS = assets.WebDistFS()
+	}
+	schemasFS := cfg.SchemasFS
+	if schemasFS == nil {
+		schemasFS = assets.SchemasV1FS()
+	}
+
+	s := &Server{
+		room:      r,
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		webFS:     webFS,
+		schemasFS: schemasFS,
+		clients:   make(map[*wsClient]struct{}),
+	}
+	s.registerRoutes()
+	s.unsubRoom = r.Subscribe(s.handleRoomNotification)
+	return s
+}
+
+// Handler returns the root http.Handler for the server.
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+// Close detaches Room subscriptions and closes active WebSocket clients.
+func (s *Server) Close() {
+	if s.unsubRoom != nil {
+		s.unsubRoom()
+	}
+	s.clientsMu.Lock()
+	for c := range s.clients {
+		c.close()
+	}
+	s.clients = make(map[*wsClient]struct{})
+	s.clientsMu.Unlock()
+}
+
+func (s *Server) registerRoutes() {
+	// Schemas (CORS open)
+	s.mux.HandleFunc("/schemas/v1/{name}", withOpenCORS(s.handleSchema))
+
+	// Public API routes (CORS open)
+	s.mux.HandleFunc("/api/v1/info", withOpenCORS(s.handleInfo))
+	s.mux.HandleFunc("/api/v1/room", withOpenCORS(s.handleRoom))
+	s.mux.HandleFunc("/api/v1/track", withOpenCORS(s.handleTrack))
+
+	// Pilot session & profile routes (CORS open, Bearer auth)
+	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
+	s.mux.HandleFunc("/api/v1/session", withOpenCORS(s.handleSessionDelete))
+	s.mux.HandleFunc("/api/v1/pilot/profile", withOpenCORS(s.handlePilotProfile))
+
+	// Host routes (strict loopback + Host + Origin guard, NO permissive CORS)
+	s.mux.HandleFunc("/api/v1/host/settings", withHostGuard(s.handleHostSettings))
+	s.mux.HandleFunc("/api/v1/host/pilots/{pilotId}", withHostGuard(s.handleHostPilotDelete))
+
+	// WebSocket endpoint
+	s.mux.HandleFunc("/ws/v1", s.handleWS)
+
+	// Embedded MPA static frontend routes
+	s.mux.HandleFunc("/", s.handleWeb)
+}
+
+func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	name := path.Base(r.PathValue("name"))
+	if !strings.HasSuffix(name, ".schema.json") {
+		writeError(w, http.StatusNotFound, "SCHEMA_NOT_FOUND", "Contrato JSON Schema não encontrado.", nil)
+		return
+	}
+	data, err := fs.ReadFile(s.schemasFS, name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "SCHEMA_NOT_FOUND", "Contrato JSON Schema não encontrado.", nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/schema+json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	playURL := fmt.Sprintf("http://localhost:%d/play", s.cfg.Port)
+	if !s.cfg.Offline && len(s.cfg.LANURLs) > 0 {
+		playURL = strings.TrimRight(s.cfg.LANURLs[0], "/") + "/play"
+	}
+	isLoopback := isLoopbackRemoteAddr(r.RemoteAddr) && isAllowedLoopbackHost(r.Host)
+
+	writeJSON(w, http.StatusOK, serverInfoResponse{
+		App:             "cockpit-digital",
+		Version:         s.cfg.Version,
+		ProtocolVersion: room.ProtocolVersion,
+		LANURLs:         s.cfg.LANURLs,
+		PlayURL:         playURL,
+		ActiveIP:        s.cfg.ActiveIP,
+		Port:            s.cfg.Port,
+		Offline:         s.cfg.Offline,
+		IsLoopback:      isLoopback,
+		UISlots: uiSlots{
+			Board:      "official",
+			Controller: "official",
+		},
+	})
+}
+
+func (s *Server) handleRoom(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.room.Snapshot())
+}
+
+func (s *Server) handleTrack(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	lt := s.room.Track()
+	if lt == nil {
+		writeError(w, http.StatusNotFound, "TRACK_NOT_FOUND", "Nenhuma Pista carregada na Sala.", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, trackResponse{
+		TrackHash: lt.Hash,
+		Track:     lt.RawJSON,
+	})
+}
+
+func (s *Server) handleSessionJoin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	var req joinRequest
+	if err := decodeStrictJSON(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao entrar na Sala.", nil)
+		return
+	}
+	res, err := s.room.JoinPilot(req.Name, req.Color)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *Server) handlePilotProfile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	token := extractBearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Cabeçalho Authorization: Bearer <token> obrigatório.", nil)
+		return
+	}
+	var patch room.ProfilePatch
+	if err := decodeStrictJSON(r.Body, &patch); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao atualizar perfil do Piloto.", nil)
+		return
+	}
+	summary, err := s.room.UpdatePilotProfile(token, patch)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	token := extractBearerToken(r)
+	if token == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Cabeçalho Authorization: Bearer <token> obrigatório.", nil)
+		return
+	}
+	if err := s.room.LeavePilot(token); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleHostSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	var patch room.SettingsPatch
+	if err := decodeStrictJSON(r.Body, &patch); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao alterar configurações da Sala.", nil)
+		return
+	}
+	updated, err := s.room.UpdateSettings(patch)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleHostPilotDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	pilotID := r.PathValue("pilotId")
+	if err := s.room.RemovePilot(pilotID); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var mpaEntrypoints = map[string]string{
+	"/":        "index.html",
+	"/play":    "play.html",
+	"/play/":   "play.html",
+	"/host":    "host.html",
+	"/host/":   "host.html",
+	"/about":   "about.html",
+	"/about/":  "about.html",
+	"/guide":   "guide.html",
+	"/guide/":  "guide.html",
+	"/create":  "create.html",
+	"/create/": "create.html",
+}
+
+func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Rota da API não encontrada.", nil)
+		return
+	}
+
+	if target, ok := mpaEntrypoints[r.URL.Path]; ok {
+		if r.URL.Path == "/host" || r.URL.Path == "/host/" {
+			if status, code, msg, ok := validateHostAccess(r); !ok {
+				writeError(w, status, code, msg, nil)
+				return
+			}
+		}
+		if data, err := fs.ReadFile(s.webFS, target); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Cockpit Digital</title></head><body><h1>Cockpit Digital</h1><p>Interface web ainda não compilada. Execute <code>bun run build</code> em <code>web/</code> antes de compilar o executável Go.</p></body></html>")
+		return
+	}
+
+	// Serve static assets (JS, CSS, SVG, etc.)
+	cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if cleanPath != "" && cleanPath != "." {
+		if f, err := s.webFS.Open(cleanPath); err == nil {
+			_ = f.Close()
+			http.FileServer(http.FS(s.webFS)).ServeHTTP(w, r)
+			return
+		}
+	}
+
+	http.NotFound(w, r)
+}
+
+func decodeStrictJSON(body io.Reader, dst any) error {
+	dec := json.NewDecoder(io.LimitReader(body, 64*1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("trailing JSON data")
+	}
+	return nil
+}

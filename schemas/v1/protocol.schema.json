@@ -1,0 +1,590 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cockpit-digital.local/schemas/v1/protocol.schema.json",
+  "title": "Cockpit Digital Protocol v1",
+  "description": "Modular JSON Schema Draft 2020-12 definitions for HTTP and WebSocket protocol v1.",
+  "$defs": {
+    "ErrorDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {}
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      }
+    },
+    "CarColor": {
+      "type": "string",
+      "enum": ["blue", "red", "yellow", "green", "orange", "white"]
+    },
+    "RoomPhase": {
+      "type": "string",
+      "enum": ["lobby", "starting", "racing", "paused", "seat_claim", "finished"]
+    },
+    "TurnOrderMode": {
+      "type": "string",
+      "enum": ["fixed", "dynamic"]
+    },
+    "FinishRule": {
+      "type": "string",
+      "enum": ["all_finish", "first_crosses"]
+    },
+    "MaxTurnAngleDeg": {
+      "type": "integer",
+      "enum": [60, 120]
+    },
+    "WeatherDeckConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sun", "rain"],
+      "properties": {
+        "sun": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "rain": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        }
+      }
+    },
+    "RoomSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "totalLaps",
+        "weatherDeck",
+        "maxTurnAngleDeg",
+        "turnOrder",
+        "finishRule"
+      ],
+      "properties": {
+        "totalLaps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "weatherDeck": {
+          "$ref": "#/$defs/WeatherDeckConfig"
+        },
+        "maxTurnAngleDeg": {
+          "$ref": "#/$defs/MaxTurnAngleDeg"
+        },
+        "turnOrder": {
+          "$ref": "#/$defs/TurnOrderMode"
+        },
+        "finishRule": {
+          "$ref": "#/$defs/FinishRule"
+        }
+      }
+    },
+    "PilotSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "color", "connected", "seatClaimed"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "color": {
+          "$ref": "#/$defs/CarColor"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "seatClaimed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PilotView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pilotId", "name", "color", "connected"],
+      "properties": {
+        "pilotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "color": {
+          "$ref": "#/$defs/CarColor"
+        },
+        "connected": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AvailableAction": {
+      "type": "object",
+      "required": ["actionId", "type"],
+      "properties": {
+        "actionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "HostExtras": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canUndo", "undoDepth"],
+      "properties": {
+        "canUndo": {
+          "type": "boolean"
+        },
+        "undoDepth": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "UiSlots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["board", "controller"],
+      "properties": {
+        "board": {
+          "type": "string",
+          "minLength": 1
+        },
+        "controller": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ServerInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "version",
+        "protocolVersion",
+        "lanUrls",
+        "playUrl",
+        "activeIp",
+        "port",
+        "offline",
+        "isLoopback",
+        "uiSlots"
+      ],
+      "properties": {
+        "app": {
+          "const": "cockpit-digital"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "lanUrls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "playUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activeIp": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "isLoopback": {
+          "type": "boolean"
+        },
+        "uiSlots": {
+          "$ref": "#/$defs/UiSlots"
+        }
+      }
+    },
+    "RoomSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocolVersion",
+        "seq",
+        "phase",
+        "trackId",
+        "trackName",
+        "trackHash",
+        "settings",
+        "pilots",
+        "race"
+      ],
+      "properties": {
+        "protocolVersion": {
+          "const": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phase": {
+          "$ref": "#/$defs/RoomPhase"
+        },
+        "trackId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trackName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trackHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "settings": {
+          "$ref": "#/$defs/RoomSettings"
+        },
+        "pilots": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/PilotSummary"
+          }
+        },
+        "race": {
+          "type": ["object", "null"]
+        }
+      }
+    },
+    "TrackResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trackHash", "track"],
+      "properties": {
+        "trackHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "track": {
+          "type": "object"
+        }
+      }
+    },
+    "SessionJoinRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "color"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "color": {
+          "$ref": "#/$defs/CarColor"
+        }
+      }
+    },
+    "SessionJoinResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pilotId", "token", "pilot"],
+      "properties": {
+        "pilotId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "token": {
+          "type": "string",
+          "minLength": 16
+        },
+        "pilot": {
+          "$ref": "#/$defs/PilotSummary"
+        }
+      }
+    },
+    "PilotProfileRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "color": {
+          "$ref": "#/$defs/CarColor"
+        }
+      }
+    },
+    "HostSettingsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "totalLaps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "weatherDeck": {
+          "$ref": "#/$defs/WeatherDeckConfig"
+        },
+        "maxTurnAngleDeg": {
+          "$ref": "#/$defs/MaxTurnAngleDeg"
+        },
+        "turnOrder": {
+          "$ref": "#/$defs/TurnOrderMode"
+        },
+        "finishRule": {
+          "$ref": "#/$defs/FinishRule"
+        }
+      }
+    },
+    "GameEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "name", "color"],
+          "properties": {
+            "type": { "const": "pilot_joined" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "name": { "type": "string", "minLength": 1 },
+            "color": { "$ref": "#/$defs/CarColor" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "name", "color"],
+          "properties": {
+            "type": { "const": "pilot_updated" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "name": { "type": "string", "minLength": 1 },
+            "color": { "$ref": "#/$defs/CarColor" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "pilot_left" },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "pilot_removed" },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "settings"],
+          "properties": {
+            "type": { "const": "settings_updated" },
+            "settings": { "$ref": "#/$defs/RoomSettings" }
+          }
+        }
+      ]
+    },
+    "IntentFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "pilotId", "actionId"],
+      "properties": {
+        "type": { "const": "intent" },
+        "pilotId": { "type": "string", "minLength": 1 },
+        "actionId": { "type": ["string", "null"] }
+      }
+    },
+    "PresenceFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "pilotId", "connected"],
+      "properties": {
+        "type": { "const": "presence" },
+        "pilotId": { "type": "string", "minLength": 1 },
+        "connected": { "type": "boolean" }
+      }
+    },
+    "WsClientFrame": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "token"],
+          "properties": {
+            "type": { "const": "auth" },
+            "token": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "role"],
+          "properties": {
+            "type": { "const": "auth" },
+            "role": { "const": "host" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "ping" }
+          }
+        }
+      ]
+    },
+    "WsServerFrame": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "room"],
+          "properties": {
+            "type": { "const": "snapshot" },
+            "room": { "$ref": "#/$defs/RoomSnapshot" },
+            "self": {
+              "oneOf": [
+                { "$ref": "#/$defs/PilotView" },
+                { "type": "null" }
+              ]
+            },
+            "availableActions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/AvailableAction" }
+            },
+            "host": { "$ref": "#/$defs/HostExtras" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "seq", "room", "events"],
+          "properties": {
+            "type": { "const": "state_update" },
+            "seq": { "type": "integer", "minimum": 0 },
+            "room": { "$ref": "#/$defs/RoomSnapshot" },
+            "events": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/GameEvent" }
+            },
+            "self": {
+              "oneOf": [
+                { "$ref": "#/$defs/PilotView" },
+                { "type": "null" }
+              ]
+            },
+            "availableActions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/AvailableAction" }
+            },
+            "host": { "$ref": "#/$defs/HostExtras" }
+          }
+        },
+        {
+          "$ref": "#/$defs/PresenceFrame"
+        },
+        {
+          "$ref": "#/$defs/IntentFrame"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "role"],
+          "properties": {
+            "type": { "const": "auth_ok" },
+            "role": { "type": "string", "enum": ["pilot", "host"] },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "error"],
+          "properties": {
+            "type": { "const": "error" },
+            "error": { "$ref": "#/$defs/ErrorDetail" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "pong" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "slots"],
+          "properties": {
+            "type": { "const": "ui_changed" },
+            "slots": { "$ref": "#/$defs/UiSlots" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "message"],
+          "properties": {
+            "type": { "const": "shutdown" },
+            "message": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

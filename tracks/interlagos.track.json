@@ -1,0 +1,1702 @@
+{
+  "schemaVersion": 1,
+  "id": "interlagos-f1",
+  "name": "Interlagos (Grow F-1)",
+  "version": "1.0.0",
+  "author": "Cockpit Digital (Oficial)",
+  "description": "Traçado oficial inspirado no tabuleiro clássico de Interlagos (Grow), renderizado em paisagem 16:9 via displayRotationDeg: -90.",
+  "orientation": "flat-top",
+  "defaultLaps": 7,
+  "restartCutoffWeatherPoint": 5,
+  "cells": [
+    {
+      "q": -9,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -9,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": -4,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": -3,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 3,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": -8,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -8,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -7,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -6,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -4,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -3,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": -7,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": -7,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": -6,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": -6,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": -5,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": -5,
+      "r": -7,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": -5,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -5,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": -5,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": -4,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": -4,
+      "r": -8,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": -4,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -4,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": -3,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": -3,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": -3,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": -3,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -3,
+      "r": 8,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": -3,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -2,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": -1,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": -1,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 12,
+      "surface": "track"
+    },
+    {
+      "q": -1,
+      "r": 13,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 0,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 0,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 11,
+      "surface": "track"
+    },
+    {
+      "q": 0,
+      "r": 12,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 1,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 1,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 4,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": 1,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 11,
+      "surface": "track"
+    },
+    {
+      "q": 1,
+      "r": 12,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 2,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 2,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": 2,
+      "r": 11,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 3,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 3,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": 3,
+      "r": 10,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 4,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 4,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 5,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": 4,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": 4,
+      "r": 8,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": 4,
+      "r": 9,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 5,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 5,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": 5,
+      "r": 8,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 6,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 6,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": 6,
+      "r": 7,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 7,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 7,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": 5,
+      "surface": "track"
+    },
+    {
+      "q": 7,
+      "r": 6,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": -8,
+      "surface": "pit"
+    },
+    {
+      "q": 8,
+      "r": -7,
+      "surface": "pit"
+    },
+    {
+      "q": 8,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 8,
+      "r": 4,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -7,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -6,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -4,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -3,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": 2,
+      "surface": "track"
+    },
+    {
+      "q": 9,
+      "r": 3,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -7,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -6,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -4,
+      "surface": "track",
+      "oil": true
+    },
+    {
+      "q": 10,
+      "r": -3,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": 0,
+      "surface": "track"
+    },
+    {
+      "q": 10,
+      "r": 1,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -11,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -10,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -9,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -8,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -7,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -6,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -5,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -4,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -3,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -2,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": -1,
+      "surface": "track"
+    },
+    {
+      "q": 11,
+      "r": 0,
+      "surface": "track"
+    }
+  ],
+  "barriers": [
+    {
+      "a": {
+        "q": 1,
+        "r": -8
+      },
+      "b": {
+        "q": 1,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 1,
+        "r": -8
+      },
+      "b": {
+        "q": 2,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 2,
+        "r": -8
+      },
+      "b": {
+        "q": 2,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 2,
+        "r": -8
+      },
+      "b": {
+        "q": 3,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 3,
+        "r": -8
+      },
+      "b": {
+        "q": 3,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 3,
+        "r": -8
+      },
+      "b": {
+        "q": 4,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 4,
+        "r": -8
+      },
+      "b": {
+        "q": 4,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 4,
+        "r": -8
+      },
+      "b": {
+        "q": 5,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 5,
+        "r": -8
+      },
+      "b": {
+        "q": 5,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 5,
+        "r": -8
+      },
+      "b": {
+        "q": 6,
+        "r": -9
+      }
+    },
+    {
+      "a": {
+        "q": 2,
+        "r": 2
+      },
+      "b": {
+        "q": 3,
+        "r": 2
+      }
+    },
+    {
+      "a": {
+        "q": 2,
+        "r": 3
+      },
+      "b": {
+        "q": 3,
+        "r": 3
+      }
+    },
+    {
+      "a": {
+        "q": 2,
+        "r": 3
+      },
+      "b": {
+        "q": 3,
+        "r": 2
+      }
+    },
+    {
+      "a": {
+        "q": 3,
+        "r": 1
+      },
+      "b": {
+        "q": 3,
+        "r": 2
+      }
+    }
+  ],
+  "finishEdges": [
+    {
+      "from": {
+        "q": 4,
+        "r": -7
+      },
+      "to": {
+        "q": 3,
+        "r": -7
+      }
+    },
+    {
+      "from": {
+        "q": 6,
+        "r": -11
+      },
+      "to": {
+        "q": 5,
+        "r": -11
+      }
+    },
+    {
+      "from": {
+        "q": 5,
+        "r": -10
+      },
+      "to": {
+        "q": 5,
+        "r": -11
+      }
+    },
+    {
+      "from": {
+        "q": 5,
+        "r": -10
+      },
+      "to": {
+        "q": 4,
+        "r": -10
+      }
+    },
+    {
+      "from": {
+        "q": 5,
+        "r": -9
+      },
+      "to": {
+        "q": 4,
+        "r": -9
+      }
+    },
+    {
+      "from": {
+        "q": 4,
+        "r": -8
+      },
+      "to": {
+        "q": 3,
+        "r": -7
+      }
+    },
+    {
+      "from": {
+        "q": 5,
+        "r": -10
+      },
+      "to": {
+        "q": 4,
+        "r": -9
+      }
+    },
+    {
+      "from": {
+        "q": 4,
+        "r": -8
+      },
+      "to": {
+        "q": 3,
+        "r": -8
+      }
+    }
+  ],
+  "grid": [
+    {
+      "position": 1,
+      "q": 6,
+      "r": -10,
+      "direction": 3
+    },
+    {
+      "position": 2,
+      "q": 8,
+      "r": -11,
+      "direction": 3
+    },
+    {
+      "position": 3,
+      "q": 7,
+      "r": -9,
+      "direction": 3
+    },
+    {
+      "position": 4,
+      "q": 9,
+      "r": -10,
+      "direction": 3
+    },
+    {
+      "position": 5,
+      "q": 7,
+      "r": -11,
+      "direction": 3
+    },
+    {
+      "position": 6,
+      "q": 6,
+      "r": -9,
+      "direction": 3
+    }
+  ],
+  "weatherPoints": [
+    {
+      "number": 6,
+      "hexes": [
+        {
+          "q": 3,
+          "r": -10
+        },
+        {
+          "q": 2,
+          "r": -10
+        },
+        {
+          "q": 3,
+          "r": -11
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "hexes": [
+        {
+          "q": -8,
+          "r": -1
+        },
+        {
+          "q": -7,
+          "r": -2
+        },
+        {
+          "q": -8,
+          "r": -2
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "hexes": [
+        {
+          "q": -5,
+          "r": 9
+        },
+        {
+          "q": -5,
+          "r": 10
+        },
+        {
+          "q": -6,
+          "r": 10
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "hexes": [
+        {
+          "q": 1,
+          "r": 0
+        },
+        {
+          "q": 0,
+          "r": 1
+        },
+        {
+          "q": 0,
+          "r": 0
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "hexes": [
+        {
+          "q": 2,
+          "r": 8
+        },
+        {
+          "q": 1,
+          "r": 9
+        },
+        {
+          "q": 2,
+          "r": 9
+        }
+      ]
+    },
+    {
+      "number": 1,
+      "hexes": [
+        {
+          "q": 10,
+          "r": 0
+        },
+        {
+          "q": 10,
+          "r": -1
+        },
+        {
+          "q": 11,
+          "r": -1
+        }
+      ]
+    }
+  ],
+  "visual": {
+    "displayRotationDeg": -90,
+    "labels": [
+      {
+        "text": "RETA DOS BOXES",
+        "pos": {
+          "q": 5,
+          "r": -13
+        }
+      },
+      {
+        "text": "S DO SENNA",
+        "pos": {
+          "q": -6,
+          "r": -9
+        }
+      },
+      {
+        "text": "RETA OPOSTA",
+        "pos": {
+          "q": -10,
+          "r": 4
+        }
+      },
+      {
+        "text": "DESCIDA DO LAGO",
+        "pos": {
+          "q": -7,
+          "r": 13
+        }
+      },
+      {
+        "text": "LARANJINHA",
+        "pos": {
+          "q": -2,
+          "r": 0
+        }
+      },
+      {
+        "text": "PINHEIRINHO",
+        "pos": {
+          "q": 3,
+          "r": 2
+        }
+      },
+      {
+        "text": "BICO DE PATO",
+        "pos": {
+          "q": 7,
+          "r": 3
+        }
+      },
+      {
+        "text": "JUNÇÃO",
+        "pos": {
+          "q": -1,
+          "r": 14
+        }
+      }
+    ],
+    "weatherPointBadges": [
+      {
+        "number": 6,
+        "badgePos": {
+          "q": 3,
+          "r": -13
+        }
+      },
+      {
+        "number": 5,
+        "badgePos": {
+          "q": -5,
+          "r": -3
+        }
+      },
+      {
+        "number": 4,
+        "badgePos": {
+          "q": -8,
+          "r": 12
+        }
+      },
+      {
+        "number": 3,
+        "badgePos": {
+          "q": 0,
+          "r": -2
+        }
+      },
+      {
+        "number": 2,
+        "badgePos": {
+          "q": -1,
+          "r": 10
+        }
+      },
+      {
+        "number": 1,
+        "badgePos": {
+          "q": 13,
+          "r": -1
+        }
+      }
+    ]
+  }
+}

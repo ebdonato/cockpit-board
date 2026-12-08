@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "COLOR_ALREADY_TAKEN",
+    "message": "A cor escolhida já está ocupada por outro Piloto."
+  }
+}

@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cockpit-digital.local/schemas/v1/track.schema.json",
+  "title": "Cockpit Digital Track v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "version",
+    "orientation",
+    "defaultLaps",
+    "restartCutoffWeatherPoint",
+    "cells",
+    "barriers",
+    "finishEdges",
+    "grid",
+    "weatherPoints"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "orientation": {
+      "type": "string",
+      "enum": ["flat-top", "pointy-top"]
+    },
+    "defaultLaps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 15
+    },
+    "restartCutoffWeatherPoint": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 6
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/TrackCell"
+      }
+    },
+    "barriers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/UndirectedEdge"
+      }
+    },
+    "finishEdges": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/DirectedEdge"
+      }
+    },
+    "grid": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/GridSlot"
+      }
+    },
+    "weatherPoints": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/WeatherPoint"
+      }
+    },
+    "visual": {
+      "$ref": "#/$defs/TrackVisual"
+    }
+  },
+  "$defs": {
+    "HexCoord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["q", "r"],
+      "properties": {
+        "q": {
+          "type": "integer"
+        },
+        "r": {
+          "type": "integer"
+        }
+      }
+    },
+    "TrackCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["q", "r", "surface"],
+      "properties": {
+        "q": {
+          "type": "integer"
+        },
+        "r": {
+          "type": "integer"
+        },
+        "surface": {
+          "type": "string",
+          "enum": ["track", "pit"]
+        },
+        "oil": {
+          "type": "boolean"
+        }
+      },
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "pit"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "oil": {
+            "const": false
+          }
+        }
+      }
+    },
+    "UndirectedEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["a", "b"],
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/HexCoord"
+        },
+        "b": {
+          "$ref": "#/$defs/HexCoord"
+        }
+      }
+    },
+    "DirectedEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/HexCoord"
+        },
+        "to": {
+          "$ref": "#/$defs/HexCoord"
+        }
+      }
+    },
+    "GridSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "q", "r", "direction"],
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "q": {
+          "type": "integer"
+        },
+        "r": {
+          "type": "integer"
+        },
+        "direction": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+    "WeatherPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "hexes"],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "hexes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/HexCoord"
+          }
+        }
+      }
+    },
+    "TrackVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "displayRotationDeg": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "palette": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "gravel": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "asphalt": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "pit": { "type": "string", "minLength": 1, "maxLength": 40 }
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "pos"],
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 60 },
+              "pos": { "$ref": "#/$defs/HexCoord" }
+            }
+          }
+        },
+        "weatherPointBadges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["number", "badgePos"],
+            "properties": {
+              "number": { "type": "integer", "minimum": 1, "maximum": 6 },
+              "badgePos": { "$ref": "#/$defs/HexCoord" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

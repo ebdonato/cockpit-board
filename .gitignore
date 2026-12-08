@@ -1,0 +1,17 @@
+# Go build outputs
+/cockpit
+/cockpit.exe
+*.test
+*.out
+coverage.txt
+
+# Frontend dependencies & Vite build outputs (preserve placeholder.txt for clean go test)
+web/node_modules/
+web/dist/*
+!web/dist/placeholder.txt
+
+# Local runtime files
+autosave.save.json
+*.save.json
+.DS_Store
+Thumbs.db
