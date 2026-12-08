@@ -21,28 +21,34 @@ import (
 
 // Config holds runtime metadata and optional embedded filesystem overrides for Server.
 type Config struct {
-	Version      string
-	Port         int
-	ActiveIP     string
-	LANURLs      []string
-	Offline      bool
-	TracksDir    string
-	TrackCatalog *track.Catalog
-	UIsDir       string
-	UIManager    *uipkg.Manager
-	WebDistFS    fs.FS
-	SchemasFS    fs.FS
+	Version          string
+	Port             int
+	ActiveIP         string
+	LANURLs          []string
+	Offline          bool
+	Network          NetworkController
+	DataDir          string
+	EffectiveDataDir string
+	OnShutdown       func(reason string)
+	TracksDir        string
+	TrackCatalog     *track.Catalog
+	UIsDir           string
+	UIManager        *uipkg.Manager
+	WebDistFS        fs.FS
+	SchemasFS        fs.FS
 }
 
 // Server wires HTTP API routes, WebSocket streaming, schemas, and embedded MPA assets.
 type Server struct {
-	room      *room.Room
-	catalog   *track.Catalog
-	uiManager *uipkg.Manager
-	cfg       Config
-	mux       *http.ServeMux
-	webFS     fs.FS
-	schemasFS fs.FS
+	room         *room.Room
+	catalog      *track.Catalog
+	uiManager    *uipkg.Manager
+	network      NetworkController
+	cfg          Config
+	mux          *http.ServeMux
+	webFS        fs.FS
+	schemasFS    fs.FS
+	shutdownOnce sync.Once
 
 	clientsMu sync.RWMutex
 	clients   map[*wsClient]struct{}
@@ -122,10 +128,16 @@ func New(r *room.Room, cfg Config) *Server {
 		uiManager.Discover()
 	}
 
+	netCtrl := cfg.Network
+	if netCtrl == nil {
+		netCtrl = newStaticNetworkController(cfg)
+	}
+
 	s := &Server{
 		room:      r,
 		catalog:   catalog,
 		uiManager: uiManager,
+		network:   netCtrl,
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
 		webFS:     webFS,
@@ -196,6 +208,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/host/tracks/upload", withHostGuard(s.handleHostTracksUpload))
 	s.mux.HandleFunc("/api/v1/host/uis", withHostGuard(s.handleHostUIsList))
 	s.mux.HandleFunc("/api/v1/host/uis/select", withHostGuard(s.handleHostUIsSelect))
+	s.mux.HandleFunc("/api/v1/host/network", withHostGuard(s.handleHostNetworkGet))
+	s.mux.HandleFunc("/api/v1/host/network/refresh", withHostGuard(s.handleHostNetworkRefresh))
+	s.mux.HandleFunc("/api/v1/host/network/select", withHostGuard(s.handleHostNetworkSelect))
+	s.mux.HandleFunc("/api/v1/host/shutdown", withHostGuard(s.handleHostShutdown))
 	s.mux.HandleFunc("/api/v1/host/save/export", withHostGuard(s.handleHostSaveExport))
 	s.mux.HandleFunc("/api/v1/host/save/load", withHostGuard(s.handleHostSaveLoad))
 	s.mux.HandleFunc("/api/v1/host/autosave", withHostGuard(s.handleHostAutosave))
@@ -232,10 +248,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) playURL() string {
-	if !s.cfg.Offline && len(s.cfg.LANURLs) > 0 {
-		return strings.TrimRight(s.cfg.LANURLs[0], "/") + "/play"
-	}
-	return fmt.Sprintf("http://localhost:%d/play", s.cfg.Port)
+	return s.currentNetworkState().PlayURL
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
@@ -243,7 +256,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
-	playURL := s.playURL()
+	netState := s.currentNetworkState()
 	isLoopback := isLoopbackRemoteAddr(r.RemoteAddr) && isAllowedLoopbackHost(r.Host)
 
 	activeSlots := s.uiManager.ActiveSlots()
@@ -251,11 +264,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		App:             "cockpit-digital",
 		Version:         s.cfg.Version,
 		ProtocolVersion: room.ProtocolVersion,
-		LANURLs:         s.cfg.LANURLs,
-		PlayURL:         playURL,
-		ActiveIP:        s.cfg.ActiveIP,
-		Port:            s.cfg.Port,
-		Offline:         s.cfg.Offline,
+		LANURLs:         netState.LANURLs,
+		PlayURL:         netState.PlayURL,
+		ActiveIP:        netState.ActiveIP,
+		Port:            netState.Port,
+		Offline:         netState.Offline,
 		IsLoopback:      isLoopback,
 		UISlots: uiSlots{
 			Board:      activeSlots.Board,

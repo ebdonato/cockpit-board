@@ -93,6 +93,29 @@ func (r *Room) flushAutosave(store AutosaveStore, data []byte, shouldClear bool)
 	}
 }
 
+// FlushAutosave synchronously writes the latest atomic autosave.save.json if a race is active,
+// or waits for any in-flight autosave disk operation to finish without discarding an existing
+// recoverable autosave in the Lobby.
+func (r *Room) FlushAutosave() {
+	r.mu.Lock()
+	store := r.autosave
+	if store == nil {
+		r.mu.Unlock()
+		return
+	}
+	if r.race == nil || r.phase == PhaseLobby || r.phase == PhaseFinished {
+		r.mu.Unlock()
+		r.autosaveMu.Lock()
+		r.autosaveMu.Unlock()
+		return
+	}
+	asStore, asBytes, _ := r.prepareAutosaveLocked()
+	r.mu.Unlock()
+	if asStore != nil && len(asBytes) > 0 {
+		r.flushAutosave(asStore, asBytes, false)
+	}
+}
+
 // LoadSave validates and loads an uploaded *.save.json file.
 // On validation failure, the active Room is left completely untouched.
 func (r *Room) LoadSave(raw []byte) (SaveLoadResult, error) {
