@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AvailableAction } from '../shared/protocol';
-import { formatGear, formatWearDelta, getOutcomeMeta } from '../shared/raceMeta';
+import {
+  formatDirectionShort,
+  formatGear,
+  formatWearDelta,
+  getOutcomeMeta,
+} from '../shared/raceMeta';
 
 export interface SlideToConfirmProps {
   selectedAction: AvailableAction | null;
@@ -26,7 +31,7 @@ export function SlideToConfirm({ selectedAction, busy, onConfirm }: SlideToConfi
   const om = selectedAction
     ? getOutcomeMeta(selectedAction.outcome, selectedAction.causesAbandonment)
     : null;
-  const isDanger = om?.isDanger ?? false;
+  const isDanger = Boolean(om?.isDanger || selectedAction?.triggersRestart);
   const wearSummary = formatWearDelta(selectedAction?.wearDelta);
 
   function computeRatioFromClientX(clientX: number): number {
@@ -78,13 +83,40 @@ export function SlideToConfirm({ selectedAction, busy, onConfirm }: SlideToConfi
     <footer className="shrink-0 border-t-2 border-white/12 bg-[#091529] px-3 pt-2 pb-2.5">
       <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-blue-100">
         {selectedAction && om ? (
-          <span className="truncate font-semibold">
-            📺 {formatGear(selectedAction.gear ?? 0)}
-            {selectedAction.useBrake ? '+F' : ''} ({selectedAction.steps ?? 0}c) →{' '}
-            <strong style={{ color: om.color }}>{om.label}</strong>
-          </span>
+          selectedAction.type === 'oil_straighten' ? (
+            <span className="truncate font-semibold">
+              🌀 Endireitar carro →{' '}
+              <strong className="text-amber-300">
+                {formatDirectionShort(selectedAction.direction ?? 0)} (PM)
+              </strong>
+            </span>
+          ) : selectedAction.type === 'gravel_return' ? (
+            <span className="truncate font-semibold">
+              🪨 Brita (1ª) →{' '}
+              <strong>
+                {selectedAction.actionId === 'gravel-return-self'
+                  ? 'Casa de saída'
+                  : formatDirectionShort(selectedAction.direction ?? 0)}
+              </strong>{' '}
+              · <strong style={{ color: om.color }}>{om.label}</strong>
+            </span>
+          ) : selectedAction.type === 'stay_stopped' ? (
+            <span className="truncate font-semibold">
+              🚧 <strong className="text-amber-300">Permanecer parado (PM)</strong>
+            </span>
+          ) : (
+            <span className="truncate font-semibold">
+              📺 {formatGear(selectedAction.gear ?? 0)}
+              {selectedAction.useBrake ? '+F' : ''} ({selectedAction.steps ?? 0}c) →{' '}
+              <strong style={{ color: om.color }}>
+                {selectedAction.triggersRestart && !selectedAction.causesAbandonment
+                  ? 'Nova Largada'
+                  : om.label}
+              </strong>
+            </span>
+          )
         ) : (
-          <span className="text-blue-200/80">Selecione marcha e direção para liberar</span>
+          <span className="text-blue-200/80">Selecione a jogada para liberar</span>
         )}
         {wearSummary && (
           <span className="shrink-0 font-bold text-amber-400">{wearSummary}</span>
@@ -94,6 +126,7 @@ export function SlideToConfirm({ selectedAction, busy, onConfirm }: SlideToConfi
       <div
         ref={trackRef}
         role="slider"
+        data-danger={isDanger ? 'true' : 'false'}
         tabIndex={ready ? 0 : -1}
         aria-label="Deslize para confirmar jogada"
         aria-valuemin={0}

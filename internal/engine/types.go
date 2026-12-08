@@ -251,12 +251,13 @@ func (s *RaceState) CarByPilotID(pilotID string) *CarState {
 
 // ActionInput is the command submitted by a Piloto to ApplyAction.
 type ActionInput struct {
-	Type      ActionType `json:"type"`
-	ActionID  string     `json:"actionId,omitempty"`
-	TireType  TireType   `json:"tireType,omitempty"`
-	Gear      *int       `json:"gear,omitempty"`
-	Direction *int       `json:"direction,omitempty"`
-	UseBrake  bool       `json:"useBrake,omitempty"`
+	Type        ActionType      `json:"type"`
+	ActionID    string          `json:"actionId,omitempty"`
+	TireType    TireType        `json:"tireType,omitempty"`
+	Gear        *int            `json:"gear,omitempty"`
+	Direction   *int            `json:"direction,omitempty"`
+	UseBrake    bool            `json:"useBrake,omitempty"`
+	Destination *track.HexCoord `json:"destination,omitempty"`
 }
 
 // AvailableAction is a precomputed legal action delivered to the active Piloto.
@@ -280,6 +281,7 @@ type AvailableAction struct {
 	WeatherPointNumber     int              `json:"weatherPointNumber,omitempty"`
 	WearDelta              *WearDelta       `json:"wearDelta,omitempty"`
 	CausesAbandonment      bool             `json:"causesAbandonment,omitempty"`
+	TriggersRestart        bool             `json:"triggersRestart,omitempty"`
 	GravelExitTo           *track.HexCoord  `json:"gravelExitTo,omitempty"`
 	CollisionTargetPilotID string           `json:"collisionTargetPilotId,omitempty"`
 }
@@ -301,6 +303,7 @@ type Standing struct {
 type Event struct {
 	Type               string           `json:"type"`
 	PilotID            string           `json:"pilotId,omitempty"`
+	TargetPilotID      string           `json:"targetPilotId,omitempty"`
 	GridOrder          []string         `json:"gridOrder,omitempty"`
 	SunCount           int              `json:"sunCount,omitempty"`
 	RainCount          int              `json:"rainCount,omitempty"`
@@ -322,6 +325,14 @@ type Event struct {
 	Outcome            Outcome          `json:"outcome,omitempty"`
 	CrossedFinish      bool             `json:"crossedFinish,omitempty"`
 	WearDelta          *WearDelta       `json:"wearDelta,omitempty"`
+	TargetWearDelta    *WearDelta       `json:"targetWearDelta,omitempty"`
+	HighSpeed          bool             `json:"highSpeed,omitempty"`
+	TriggeredRestart   bool             `json:"triggeredRestart,omitempty"`
+	RestartCount       int              `json:"restartCount,omitempty"`
+	CausadorAbandoned  bool             `json:"causadorAbandoned,omitempty"`
+	GravelExitHex      *track.HexCoord  `json:"gravelExitHex,omitempty"`
+	GravelDir          *int             `json:"gravelDir,omitempty"`
+	AbandonOrder       int              `json:"abandonOrder,omitempty"`
 	Lap                int              `json:"lap,omitempty"`
 	TotalLaps          int              `json:"totalLaps,omitempty"`
 	TiresWearDelta     int              `json:"tiresWearDelta,omitempty"`

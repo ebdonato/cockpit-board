@@ -1,0 +1,17 @@
+{
+  "type": "collision",
+  "pilotId": "pilot-1",
+  "targetPilotId": "pilot-2",
+  "highSpeed": true,
+  "triggeredRestart": false,
+  "wearDelta": {
+    "suspension": 2,
+    "tires": 1,
+    "spoiler": 1,
+    "brakes": 1
+  },
+  "targetWearDelta": {
+    "suspension": 1,
+    "spoiler": 2
+  }
+}

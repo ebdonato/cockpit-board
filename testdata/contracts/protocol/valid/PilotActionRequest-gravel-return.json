@@ -1,0 +1,8 @@
+{
+  "expectedSeq": 14,
+  "action": {
+    "type": "gravel_return",
+    "actionId": "gravel-return-d3",
+    "destination": { "q": 4, "r": -9 }
+  }
+}

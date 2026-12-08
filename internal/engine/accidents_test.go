@@ -1,0 +1,1241 @@
+package engine_test
+
+import (
+	"testing"
+
+	"github.com/ebdonato/cockpit-board/internal/engine"
+	"github.com/ebdonato/cockpit-board/internal/track"
+)
+
+func setupRacingState(t *testing.T, lt *track.LoadedTrack, pilotCount int, settings engine.Settings) *engine.RaceState {
+	t.Helper()
+	rng := engine.NewSeededRNG(101)
+	st, _, err := engine.NewRace(lt, defaultPilots(pilotCount), settings, rng)
+	if err != nil {
+		t.Fatalf("NewRace: %v", err)
+	}
+	for _, pid := range st.TurnOrder {
+		st, _, err = engine.ApplyAction(lt, st, pid, engine.ActionInput{
+			Type:     engine.ActionChooseTire,
+			TireType: engine.TireSlick,
+		}, rng)
+		if err != nil {
+			t.Fatalf("choose_tire %s: %v", pid, err)
+		}
+	}
+	launchVals := make([]int, 0, pilotCount*2)
+	for i := 0; i < pilotCount; i++ {
+		launchVals = append(launchVals, 4, 4) // 5+5 = 10 > 5
+	}
+	launchRNG := newScriptedRNG(launchVals...)
+	for _, pid := range st.TurnOrder {
+		st, _, err = engine.ApplyAction(lt, st, pid, engine.ActionInput{
+			Type: engine.ActionRollLaunch,
+		}, launchRNG)
+		if err != nil {
+			t.Fatalf("roll_launch %s: %v", pid, err)
+		}
+	}
+	return st
+}
+
+func defaultTestSettings() engine.Settings {
+	return engine.Settings{
+		TotalLaps:       7,
+		WeatherDeck:     engine.WeatherDeckConfig{Sun: 12, Rain: 0},
+		MaxTurnAngleDeg: 60,
+		TurnOrder:       engine.TurnOrderFixed,
+		FinishRule:      engine.FinishRuleAllFinish,
+	}
+}
+
+func TestDeliberateBrakingA13AndBrakeExhaustion(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+	st := setupRacingState(t, lt, 2, defaultTestSettings())
+
+	p1 := st.ActivePilotID()
+	p2 := st.TurnOrder[1]
+	c1 := st.CarByPilotID(p1)
+	c2 := st.CarByPilotID(p2)
+
+	// Golden scenario #8: Car A in 6th gear, Car B 5 hexes ahead along straight dir 3.
+	// Place c1 at (5,-11), c2 at (0,-11) -> 5 steps ahead in dir 3.
+	// c1 shifts to 5th + brakes -> moves 4 hexes to (1,-11), avoiding collision!
+	// Wear: +1 Tires, +1 Brakes; car gear stays 5th.
+	c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 3, 6
+	c1.Wear = engine.WearTracks{Suspension: 0, Tires: 0, Spoiler: 0, Brakes: 0}
+	c2.Q, c2.R, c2.Direction, c2.Gear = 0, -11, 3, 2
+	st.RestartWindowOpen = false
+
+	acts := engine.AvailableActions(lt, st, p1)
+	var brakeAvoidAct *engine.AvailableAction
+	var noBrakeCollideAct *engine.AvailableAction
+	for i := range acts {
+		a := &acts[i]
+		if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 5 && a.Direction != nil && *a.Direction == 3 {
+			if a.UseBrake {
+				brakeAvoidAct = a
+			} else {
+				noBrakeCollideAct = a
+			}
+		}
+	}
+	if brakeAvoidAct == nil {
+		t.Fatalf("expected 5th gear + brake action in AvailableActions, got %d actions", len(acts))
+	}
+	if brakeAvoidAct.Steps == nil || *brakeAvoidAct.Steps != 4 {
+		t.Fatalf("5th + brake must have steps=4, got %+v", brakeAvoidAct.Steps)
+	}
+	if brakeAvoidAct.Outcome != engine.OutcomeTrack {
+		t.Fatalf("5th + brake should avoid collision and end on track, got %s", brakeAvoidAct.Outcome)
+	}
+	if brakeAvoidAct.WearDelta == nil || brakeAvoidAct.WearDelta.Tires != 1 || brakeAvoidAct.WearDelta.Brakes != 1 {
+		t.Fatalf("5th + brake must preview +1 Tires, +1 Brakes, got %+v", brakeAvoidAct.WearDelta)
+	}
+	if noBrakeCollideAct == nil || noBrakeCollideAct.Outcome != engine.OutcomeCollision {
+		t.Fatalf("5th without brake must preview collision, got %+v", noBrakeCollideAct)
+	}
+
+	// Apply 5th + brake
+	next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+		Type:      engine.ActionMove,
+		Gear:      intPtr(5),
+		Direction: intPtr(3),
+		UseBrake:  true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("apply 5th + brake failed: %v", err)
+	}
+	c1After := next.CarByPilotID(p1)
+	if c1After.Q != 1 || c1After.R != -11 {
+		t.Fatalf("expected car at (1,-11) after 5th+brake, got (%d,%d)", c1After.Q, c1After.R)
+	}
+	if c1After.Gear != 5 {
+		t.Fatalf("car gear must remain 5th after deliberate braking, got %d", c1After.Gear)
+	}
+	if c1After.Wear.Tires != 1 || c1After.Wear.Brakes != 1 || c1After.Wear.Suspension != 0 || c1After.Wear.Spoiler != 0 {
+		t.Fatalf("expected wear (+1 Tires, +1 Brakes), got %+v", c1After.Wear)
+	}
+	if len(evs) == 0 || !evs[0].UseBrake || evs[0].Steps == nil || *evs[0].Steps != 4 {
+		t.Fatalf("expected car_moved event with useBrake=true steps=4, got %+v", evs)
+	}
+
+	// Golden scenario #9: Brakes == 3 blocks deliberate braking completely!
+	stLocked := st.Clone()
+	stLocked.CarByPilotID(p1).Wear.Brakes = 3
+	actsLocked := engine.AvailableActions(lt, stLocked, p1)
+	for _, a := range actsLocked {
+		if a.UseBrake {
+			t.Fatalf("deliberate braking must be absent from AvailableActions when Brakes >= 3: %+v", a)
+		}
+	}
+	if _, _, err := engine.ApplyAction(lt, stLocked, p1, engine.ActionInput{
+		Type:      engine.ActionMove,
+		Gear:      intPtr(5),
+		Direction: intPtr(3),
+		UseBrake:  true,
+	}, nil); err == nil {
+		t.Fatal("expected ApplyAction to reject deliberate braking when Brakes == 3")
+	}
+
+	// PM (gear 0) cannot use deliberate braking (requires movement >= 1 before reduction).
+	stPit := st.Clone()
+	cp := stPit.CarByPilotID(p1)
+	cp.Q, cp.R, cp.Direction, cp.Gear = 4, -8, 3, 1 // pit cell on Interlagos -> legal gears [0, 1]
+	actsPit := engine.AvailableActions(lt, stPit, p1)
+	for _, a := range actsPit {
+		if a.Gear != nil && *a.Gear == 0 && a.UseBrake {
+			t.Fatalf("PM (gear 0) must never allow deliberate braking: %+v", a)
+		}
+	}
+	if _, _, err := engine.ApplyAction(lt, stPit, p1, engine.ActionInput{
+		Type:      engine.ActionMove,
+		Gear:      intPtr(0),
+		Direction: intPtr(3),
+		UseBrake:  true,
+	}, nil); err == nil {
+		t.Fatal("expected ApplyAction to reject deliberate braking in PM (gear 0)")
+	}
+
+	// 1st gear + brake (movement = 1 >= 1 before reduction => 0 steps, +1 Tires, +1 Brakes).
+	stG1 := st.Clone()
+	cg1 := stG1.CarByPilotID(p1)
+	cg1.Q, cg1.R, cg1.Direction, cg1.Gear = 5, -11, 3, 1
+	cg1.Wear = engine.WearTracks{Tires: 6, Brakes: 0} // +1 Tires -> 7 => causes abandonment!
+	actsG1 := engine.AvailableActions(lt, stG1, p1)
+	foundG1BrakeAbandon := false
+	for _, a := range actsG1 {
+		if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 1 && a.UseBrake && a.Direction != nil && *a.Direction == 3 {
+			if a.Steps != nil && *a.Steps == 0 && a.CausesAbandonment && a.WearDelta != nil && a.WearDelta.Tires == 1 && a.WearDelta.Brakes == 1 {
+				foundG1BrakeAbandon = true
+			}
+		}
+	}
+	if !foundG1BrakeAbandon {
+		t.Fatalf("expected 1st+brake action with steps=0 and causesAbandonment=true when Tires=6")
+	}
+}
+
+func TestCumulativeVLAndSaturationWithoutAbandonment(t *testing.T) {
+	tests := []struct {
+		name         string
+		wear         engine.WearTracks
+		tire         engine.TireType
+		weather      engine.WeatherType
+		wantVL       int
+		wantLimiter  *int
+		wantMismatch bool
+	}{
+		{
+			name:        "all clean, matching tire -> VL 6, no limiter",
+			wear:        engine.WearTracks{},
+			tire:        engine.TireSlick,
+			weather:     engine.WeatherSun,
+			wantVL:      6,
+			wantLimiter: nil,
+		},
+		{
+			name:        "golden #10: suspension 5 -> VL 5, limiter 6",
+			wear:        engine.WearTracks{Suspension: 5},
+			tire:        engine.TireSlick,
+			weather:     engine.WeatherSun,
+			wantVL:      5,
+			wantLimiter: intPtr(6),
+		},
+		{
+			name:        "golden #11: suspension 6 (-1) + spoiler 3 (-1) -> VL 4, limiter 5",
+			wear:        engine.WearTracks{Suspension: 6, Spoiler: 3},
+			tire:        engine.TireSlick,
+			weather:     engine.WeatherSun,
+			wantVL:      4,
+			wantLimiter: intPtr(5),
+		},
+		{
+			name:         "golden #12: slick in rain (-1) + suspension 6 (-1) -> VL 4",
+			wear:         engine.WearTracks{Suspension: 6},
+			tire:         engine.TireSlick,
+			weather:      engine.WeatherRain,
+			wantVL:       4,
+			wantLimiter:  intPtr(5),
+			wantMismatch: true,
+		},
+		{
+			name:        "brakes 3 has 0 VL penalty, brakes 4 (>3) has -1 VL penalty",
+			wear:        engine.WearTracks{Brakes: 3},
+			tire:        engine.TireSlick,
+			weather:     engine.WeatherSun,
+			wantVL:      6,
+			wantLimiter: nil,
+		},
+		{
+			name:        "brakes 4 (>3) -> VL 5, limiter 6",
+			wear:        engine.WearTracks{Brakes: 4},
+			tire:        engine.TireSlick,
+			weather:     engine.WeatherSun,
+			wantVL:      5,
+			wantLimiter: intPtr(6),
+		},
+		{
+			name:        "tires 6 (-1) + suspension 8 (-2) + spoiler 4 (-1) -> VL 2, limiter 3",
+			wear:        engine.WearTracks{Suspension: 8, Tires: 6, Spoiler: 4},
+			tire:        engine.TireRain,
+			weather:     engine.WeatherRain,
+			wantVL:      2,
+			wantLimiter: intPtr(3),
+		},
+		{
+			name:         "all 5 cumulative penalties clamp at VL 1 (never 0), limiter 2",
+			wear:         engine.WearTracks{Suspension: 9, Tires: 6, Spoiler: 4, Brakes: 4},
+			tire:         engine.TireSlick,
+			weather:      engine.WeatherRain,
+			wantVL:       1,
+			wantLimiter:  intPtr(2),
+			wantMismatch: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			vl, lim, mismatch := engine.ComputeVL(tc.wear, tc.tire, tc.weather)
+			if vl != tc.wantVL || mismatch != tc.wantMismatch {
+				t.Fatalf("ComputeVL(%+v): got vl=%d mismatch=%v, want vl=%d mismatch=%v",
+					tc.wear, vl, mismatch, tc.wantVL, tc.wantMismatch)
+			}
+			if (lim == nil) != (tc.wantLimiter == nil) || (lim != nil && *lim != *tc.wantLimiter) {
+				t.Fatalf("ComputeVL limiter: got %v, want %v", lim, tc.wantLimiter)
+			}
+		})
+	}
+}
+
+func TestCollisionsQuadroDeEventosA03A13AndAbandonmentA18(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+
+	// Table-driven test for Baixa (4th), Alta (6th), and Alta with Brakes (5th + brakes, A-13).
+	cases := []struct {
+		name              string
+		causadorGear      int
+		useBrake          bool
+		targetInitialGear int
+		causadorStart     track.HexCoord
+		targetPos         track.HexCoord
+		wantCausadorStop  track.HexCoord
+		wantCausadorWear  engine.WearTracks
+		wantTargetWear    engine.WearTracks
+		wantHighSpeed     bool
+	}{
+		{
+			name:              "golden #6: collision in low speed (4th gear)",
+			causadorGear:      4,
+			useBrake:          false,
+			targetInitialGear: 3,
+			causadorStart:     track.HexCoord{Q: 5, R: -11},
+			targetPos:         track.HexCoord{Q: 2, R: -11}, // 3 steps ahead in dir 3
+			wantCausadorStop:  track.HexCoord{Q: 3, R: -11}, // stops 2 steps ahead (adjacent to target)
+			wantCausadorWear:  engine.WearTracks{Suspension: 1, Tires: 1, Spoiler: 1, Brakes: 1},
+			wantTargetWear:    engine.WearTracks{Suspension: 1, Tires: 0, Spoiler: 1, Brakes: 0},
+			wantHighSpeed:     false,
+		},
+		{
+			name:              "golden #7: target in 2nd hit by causador in 6th (high speed)",
+			causadorGear:      6,
+			useBrake:          false,
+			targetInitialGear: 2,
+			causadorStart:     track.HexCoord{Q: 5, R: -11},
+			targetPos:         track.HexCoord{Q: 1, R: -11}, // 4 steps ahead in dir 3
+			wantCausadorStop:  track.HexCoord{Q: 2, R: -11},
+			wantCausadorWear:  engine.WearTracks{Suspension: 2, Tires: 1, Spoiler: 1, Brakes: 1},
+			wantTargetWear:    engine.WearTracks{Suspension: 1, Tires: 0, Spoiler: 2, Brakes: 0},
+			wantHighSpeed:     true,
+		},
+		{
+			name:              "A-13: 5th + brakes colliding is STILL high speed (+2 Susp causador, +2 Spoiler target, plus brake wear)",
+			causadorGear:      5,
+			useBrake:          true,
+			targetInitialGear: 2,
+			causadorStart:     track.HexCoord{Q: 5, R: -11},
+			targetPos:         track.HexCoord{Q: 2, R: -11}, // 3 steps ahead; 5th+brake wants 4 steps -> hits at step 3!
+			wantCausadorStop:  track.HexCoord{Q: 3, R: -11},
+			wantCausadorWear:  engine.WearTracks{Suspension: 2, Tires: 2, Spoiler: 1, Brakes: 2},
+			wantTargetWear:    engine.WearTracks{Suspension: 1, Tires: 0, Spoiler: 2, Brakes: 0},
+			wantHighSpeed:     true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := setupRacingState(t, lt, 2, defaultTestSettings())
+			st.RestartWindowOpen = false
+			p1 := st.ActivePilotID()
+			p2 := st.TurnOrder[1]
+			c1 := st.CarByPilotID(p1)
+			c2 := st.CarByPilotID(p2)
+
+			c1.Q, c1.R, c1.Direction, c1.Gear = tc.causadorStart.Q, tc.causadorStart.R, 3, tc.causadorGear
+			c2.Q, c2.R, c2.Direction, c2.Gear = tc.targetPos.Q, tc.targetPos.R, 3, tc.targetInitialGear
+
+			// Verify AvailableActions previews exact collision wearDelta before execution.
+			acts := engine.AvailableActions(lt, st, p1)
+			var matched *engine.AvailableAction
+			for i := range acts {
+				a := &acts[i]
+				if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == tc.causadorGear &&
+					a.Direction != nil && *a.Direction == 3 && a.UseBrake == tc.useBrake {
+					matched = a
+					break
+				}
+			}
+			if matched == nil || matched.Outcome != engine.OutcomeCollision || matched.CollisionTargetPilotID != p2 {
+				t.Fatalf("expected collision preview against %s, got %+v", p2, matched)
+			}
+			if matched.WearDelta == nil ||
+				matched.WearDelta.Suspension != tc.wantCausadorWear.Suspension ||
+				matched.WearDelta.Tires != tc.wantCausadorWear.Tires ||
+				matched.WearDelta.Spoiler != tc.wantCausadorWear.Spoiler ||
+				matched.WearDelta.Brakes != tc.wantCausadorWear.Brakes {
+				t.Fatalf("preview wearDelta mismatch: got %+v want %+v", matched.WearDelta, tc.wantCausadorWear)
+			}
+
+			next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+				Type:      engine.ActionMove,
+				Gear:      intPtr(tc.causadorGear),
+				Direction: intPtr(3),
+				UseBrake:  tc.useBrake,
+			}, nil)
+			if err != nil {
+				t.Fatalf("ApplyAction collision failed: %v", err)
+			}
+
+			c1After := next.CarByPilotID(p1)
+			c2After := next.CarByPilotID(p2)
+			if c1After.Q != tc.wantCausadorStop.Q || c1After.R != tc.wantCausadorStop.R {
+				t.Fatalf("causador must stop at %+v, got (%d,%d)", tc.wantCausadorStop, c1After.Q, c1After.R)
+			}
+			if c1After.Gear != 0 {
+				t.Fatalf("causador must drop to PM (0), got %d", c1After.Gear)
+			}
+			if c2After.Gear != 1 {
+				t.Fatalf("target must drop to 1st gear (1), got %d", c2After.Gear)
+			}
+			if c1After.Wear != tc.wantCausadorWear {
+				t.Fatalf("causador wear: got %+v, want %+v", c1After.Wear, tc.wantCausadorWear)
+			}
+			if c2After.Wear != tc.wantTargetWear {
+				t.Fatalf("target wear: got %+v, want %+v", c2After.Wear, tc.wantTargetWear)
+			}
+
+			foundCollisionEvt := false
+			for _, ev := range evs {
+				if ev.Type == "collision" && ev.PilotID == p1 && ev.TargetPilotID == p2 && ev.HighSpeed == tc.wantHighSpeed && !ev.TriggeredRestart {
+					foundCollisionEvt = true
+				}
+			}
+			if !foundCollisionEvt {
+				t.Fatalf("expected typed collision event (highSpeed=%v), got %+v", tc.wantHighSpeed, evs)
+			}
+		})
+	}
+
+	// Golden #19 & A-18: Suspension 9 + high-speed collision (+2) -> clamp 10 -> Abandono & immediate removal from Pista!
+	// Also test Spoiler/Brakes saturation at 4 (>3) WITHOUT causing Abandono.
+	t.Run("golden #19 abandonment clamps at 10, removes from track, and spoiler/brakes saturate at 4 without abandonment", func(t *testing.T) {
+		st := setupRacingState(t, lt, 3, defaultTestSettings())
+		st.RestartWindowOpen = false
+		p1, p2, p3 := st.TurnOrder[0], st.TurnOrder[1], st.TurnOrder[2]
+		c1, c2, c3 := st.CarByPilotID(p1), st.CarByPilotID(p2), st.CarByPilotID(p3)
+
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 3, 2
+		c1.Wear = engine.WearTracks{Suspension: 9, Tires: 0, Spoiler: 4, Brakes: 4} // VL = 6 - 4 = 2
+		c2.Q, c2.R, c2.Direction, c2.Gear = 3, -11, 3, 2
+		c2.Wear = engine.WearTracks{Suspension: 0, Tires: 0, Spoiler: 4, Brakes: 4}
+		c3.Q, c3.R, c3.Direction, c3.Gear = 5, -9, 3, 2
+
+		// Verify preview marks causesAbandonment=true for c1.
+		acts := engine.AvailableActions(lt, st, p1)
+		foundDanger := false
+		for _, a := range acts {
+			if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 2 && !a.UseBrake && a.Direction != nil && *a.Direction == 3 {
+				if a.CausesAbandonment {
+					foundDanger = true
+				}
+			}
+		}
+		if !foundDanger {
+			t.Fatal("expected causesAbandonment=true on preview when Susp=9 collides")
+		}
+
+		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, nil)
+		if err != nil {
+			t.Fatalf("collision abandon move failed: %v", err)
+		}
+
+		c1After := next.CarByPilotID(p1)
+		c2After := next.CarByPilotID(p2)
+		if c1After.Status != engine.CarStatusAbandoned || c1After.Wear.Suspension != 10 || c1After.AbandonOrder != 1 {
+			t.Fatalf("c1 should abandon with Susp=10 AbandonOrder=1, got %+v", c1After)
+		}
+		if c1After.Wear.Spoiler != 4 || c1After.Wear.Brakes != 4 {
+			t.Fatalf("spoiler and brakes must clamp at 4 (>3), got %+v", c1After.Wear)
+		}
+		// c2 had Spoiler=4 (+1 -> clamp 4) and Brakes=4: MUST NOT abandon!
+		if c2After.Status == engine.CarStatusAbandoned || c2After.Wear.Spoiler != 4 || c2After.Wear.Suspension != 1 {
+			t.Fatalf("c2 must NOT abandon when Spoiler saturates at 4: %+v", c2After)
+		}
+
+		foundAbandonEvt := false
+		for _, ev := range evs {
+			if ev.Type == "car_abandoned" && ev.PilotID == p1 && ev.Reason == "suspension" && ev.AbandonOrder == 1 {
+				foundAbandonEvt = true
+			}
+		}
+		if !foundAbandonEvt {
+			t.Fatalf("expected car_abandoned event for %s, got %+v", p1, evs)
+		}
+
+		// A-18: Abandoned c1's former hex (4,-11) must NOT block other cars!
+		// Place p2 (now active) at (5,-11) moving dir 3 in 2nd gear right through (4,-11) -> (3,-11).
+		c2After.Q, c2After.R, c2After.Direction, c2After.Gear = 5, -11, 3, 2
+		actsP2 := engine.AvailableActions(lt, next, p2)
+		foundClearThrough := false
+		for _, a := range actsP2 {
+			if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 2 && !a.UseBrake && a.Direction != nil && *a.Direction == 3 {
+				if a.Outcome == engine.OutcomeTrack && a.Destination != nil && a.Destination.Q == 3 && a.Destination.R == -11 {
+					foundClearThrough = true
+				}
+			}
+		}
+		if !foundClearThrough {
+			t.Fatal("A-18 violated: abandoned car must be removed from track and not block hex (4,-11)")
+		}
+	})
+}
+
+func TestGravelAndBarrierA14A13AndBlockedStayStoppedA16(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+
+	// 1. Golden #5 + A-13: High-speed gravel (5th + brakes hitting off-track / barrier) -> Alta penalties (+2 Susp, +1 Pneus, +1 Spoiler) + brake wear!
+	// 2. Low-speed barrier crossing ((5,-9) -> (5,-8) dir 1 has a Muro!) -> Baixa penalties (+1 Susp, +1 Pneus, +1 Spoiler).
+	cases := []struct {
+		name           string
+		start          track.HexCoord
+		dir            int
+		gear           int
+		useBrake       bool
+		wantExitHex    track.HexCoord
+		wantWear       engine.WearTracks
+		wantHighSpeed  bool
+	}{
+		{
+			name:          "low speed crossing Muro (pit barrier (5,-9)->(5,-8) dir 1) -> Baixa penalties",
+			start:         track.HexCoord{Q: 5, R: -9},
+			dir:           1, // (5,-9) -> (5,-8) is a Muro!
+			gear:          2,
+			useBrake:      false,
+			wantExitHex:   track.HexCoord{Q: 5, R: -9},
+			wantWear:      engine.WearTracks{Suspension: 1, Tires: 1, Spoiler: 1, Brakes: 0},
+			wantHighSpeed: false,
+		},
+		{
+			name:          "golden #5 + A-13: 5th + brakes leaving track -> Alta penalties + brake wear",
+			start:         track.HexCoord{Q: 5, R: -11},
+			dir:           4, // (5,-11) -> (5,-12) is off-track!
+			gear:          5,
+			useBrake:      true,
+			wantExitHex:   track.HexCoord{Q: 5, R: -11},
+			wantWear:      engine.WearTracks{Suspension: 2, Tires: 2, Spoiler: 1, Brakes: 1},
+			wantHighSpeed: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := setupRacingState(t, lt, 1, defaultTestSettings())
+			p1 := st.ActivePilotID()
+			c1 := st.CarByPilotID(p1)
+			c1.Q, c1.R, c1.Direction, c1.Gear = tc.start.Q, tc.start.R, tc.dir, tc.gear
+
+			// Verify preview wearDelta matches!
+			acts := engine.AvailableActions(lt, st, p1)
+			var matched *engine.AvailableAction
+			for i := range acts {
+				a := &acts[i]
+				if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == tc.gear &&
+					a.Direction != nil && *a.Direction == tc.dir && a.UseBrake == tc.useBrake {
+					matched = a
+					break
+				}
+			}
+			if matched == nil || matched.Outcome != engine.OutcomeGravel || matched.WearDelta == nil {
+				t.Fatalf("expected gravel preview with wearDelta, got %+v", matched)
+			}
+			if matched.WearDelta.Suspension != tc.wantWear.Suspension ||
+				matched.WearDelta.Tires != tc.wantWear.Tires ||
+				matched.WearDelta.Spoiler != tc.wantWear.Spoiler ||
+				matched.WearDelta.Brakes != tc.wantWear.Brakes {
+				t.Fatalf("gravel preview wearDelta mismatch: got %+v want %+v", matched.WearDelta, tc.wantWear)
+			}
+
+			next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+				Type:      engine.ActionMove,
+				Gear:      intPtr(tc.gear),
+				Direction: intPtr(tc.dir),
+				UseBrake:  tc.useBrake,
+			}, nil)
+			if err != nil {
+				t.Fatalf("gravel move failed: %v", err)
+			}
+
+			cAfter := next.CarByPilotID(p1)
+			if cAfter.Status != engine.CarStatusGravel || cAfter.Gear != 0 {
+				t.Fatalf("expected gravel status and PM (0), got status=%s gear=%d", cAfter.Status, cAfter.Gear)
+			}
+			if cAfter.GravelExitHex == nil || *cAfter.GravelExitHex != tc.wantExitHex {
+				t.Fatalf("expected gravelExitHex=%+v, got %+v", tc.wantExitHex, cAfter.GravelExitHex)
+			}
+			if cAfter.GravelDir == nil || *cAfter.GravelDir != tc.dir {
+				t.Fatalf("expected gravelDir=%d, got %v", tc.dir, cAfter.GravelDir)
+			}
+			if cAfter.Wear != tc.wantWear {
+				t.Fatalf("gravel wear mismatch: got %+v want %+v", cAfter.Wear, tc.wantWear)
+			}
+
+			foundGravelEvt := false
+			for _, ev := range evs {
+				if ev.Type == "gravel_trap" && ev.PilotID == p1 && ev.HighSpeed == tc.wantHighSpeed &&
+					ev.GravelExitHex != nil && *ev.GravelExitHex == tc.wantExitHex {
+					foundGravelEvt = true
+				}
+			}
+			if !foundGravelEvt {
+				t.Fatalf("expected gravel_trap event, got %+v", evs)
+			}
+
+			// Next turn in gravel: AvailableActions must offer gravel_return to exitHex itself AND free adjacent non-barrier cells!
+			retActs := engine.AvailableActions(lt, next, p1)
+			if len(retActs) == 0 {
+				t.Fatal("expected gravel_return actions on next turn")
+			}
+			foundSelf := false
+			foundAdj := false
+			for _, ra := range retActs {
+				if ra.Type != engine.ActionGravelReturn {
+					t.Fatalf("expected only gravel_return actions when return hexes are free, got %s", ra.Type)
+				}
+				if ra.Destination == nil || ra.Gear == nil || *ra.Gear != 1 {
+					t.Fatalf("gravel_return must be in 1st gear with destination: %+v", ra)
+				}
+				if *ra.Destination == tc.wantExitHex {
+					foundSelf = true
+				} else {
+					if lt.HasBarrier(tc.wantExitHex, *ra.Destination) {
+						t.Fatalf("gravel_return must NEVER cross a Muro: %+v -> %+v", tc.wantExitHex, *ra.Destination)
+					}
+					foundAdj = true
+				}
+			}
+			if !foundSelf || !foundAdj {
+				t.Fatalf("expected both exitHex self-return (%v) and adjacent return (%v)", foundSelf, foundAdj)
+			}
+
+			// Execute gravel_return to an adjacent cell!
+			var chosenAdj *engine.AvailableAction
+			for i := range retActs {
+				if *retActs[i].Destination != tc.wantExitHex {
+					chosenAdj = &retActs[i]
+					break
+				}
+			}
+			afterRet, retEvs, err := engine.ApplyAction(lt, next, p1, engine.ActionInput{
+				Type:        engine.ActionGravelReturn,
+				ActionID:    chosenAdj.ActionID,
+				Destination: chosenAdj.Destination,
+			}, nil)
+			if err != nil {
+				t.Fatalf("gravel_return failed: %v", err)
+			}
+			cRet := afterRet.CarByPilotID(p1)
+			if cRet.Status != engine.CarStatusRacing || cRet.Gear != 1 || cRet.Q != chosenAdj.Destination.Q || cRet.R != chosenAdj.Destination.R {
+				t.Fatalf("expected car back racing in 1st at %+v, got %+v", chosenAdj.Destination, cRet)
+			}
+			if cRet.GravelExitHex != nil || cRet.GravelDir != nil {
+				t.Fatalf("gravelExitHex/gravelDir must be cleared after gravel_return")
+			}
+			foundRetEvt := false
+			for _, ev := range retEvs {
+				if ev.Type == "gravel_returned" && ev.PilotID == p1 {
+					foundRetEvt = true
+				}
+			}
+			if !foundRetEvt {
+				t.Fatalf("expected gravel_returned event, got %+v", retEvs)
+			}
+		})
+	}
+
+	// A-16: When gravelExitHex AND all adjacent valid non-barrier track cells are occupied, offer stay_stopped!
+	// Pick hex (-9,-2) on Interlagos which has few valid track neighbors! Let's check its neighbors dynamically via lt.CellAt.
+	t.Run("A-16 gravel completely blocked offers stay_stopped and keeps car in PM", func(t *testing.T) {
+		st := setupRacingState(t, lt, 6, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+
+		// Find a track cell with <= 4 valid non-barrier neighbors so our 5 other cars can occupy exitHex + ALL neighbors!
+		var corner track.HexCoord
+		var neighbors []track.HexCoord
+		for _, cell := range lt.Def.Cells {
+			if cell.Surface != "track" {
+				continue
+			}
+			h := track.HexCoord{Q: cell.Q, R: cell.R}
+			var nbs []track.HexCoord
+			for d := 0; d < 6; d++ {
+				nh := track.Step(h, d)
+				if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(h, nh) {
+					nbs = append(nbs, nh)
+				}
+			}
+			if len(nbs) > 0 && len(nbs) <= 4 {
+				corner = h
+				neighbors = nbs
+				break
+			}
+		}
+		if len(neighbors) == 0 {
+			t.Fatal("could not find corner hex with <= 4 neighbors on Interlagos")
+		}
+
+		// Put c1 in gravel at corner, and block corner + every valid neighbor with the other 5 cars!
+		gd := 4
+		c1.Q, c1.R = corner.Q, corner.R
+		c1.Status = engine.CarStatusGravel
+		c1.Gear = 0
+		c1.GravelExitHex = &corner
+		c1.GravelDir = &gd
+
+		blockCoords := append([]track.HexCoord{corner}, neighbors...)
+		for i, coord := range blockCoords {
+			other := st.CarByPilotID(st.TurnOrder[i+1])
+			other.Q, other.R = coord.Q, coord.R
+			other.Status = engine.CarStatusRacing
+		}
+
+		acts := engine.AvailableActions(lt, st, p1)
+		if len(acts) != 1 || acts[0].Type != engine.ActionStayStopped {
+			t.Fatalf("A-16: expected only stay_stopped when all gravel return cells are occupied, got %+v", acts)
+		}
+
+		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type: engine.ActionStayStopped,
+		}, nil)
+		if err != nil {
+			t.Fatalf("stay_stopped in blocked gravel failed: %v", err)
+		}
+		cAfter := next.CarByPilotID(p1)
+		if cAfter.Status != engine.CarStatusGravel || cAfter.Gear != 0 {
+			t.Fatalf("after stay_stopped car must remain in gravel/PM, got status=%s gear=%d", cAfter.Status, cAfter.Gear)
+		}
+		foundStayEvt := false
+		for _, ev := range evs {
+			if ev.Type == "stayed_stopped" && ev.PilotID == p1 {
+				foundStayEvt = true
+			}
+		}
+		if !foundStayEvt {
+			t.Fatalf("expected stayed_stopped event, got %+v", evs)
+		}
+	})
+}
+
+func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+	oilHex := track.HexCoord{Q: -8, R: 3} // Oil cell on Reta Oposta in Interlagos
+	if cell, ok := lt.CellAt(oilHex); !ok || !cell.Oil {
+		t.Fatalf("expected oil cell at %+v on Interlagos", oilHex)
+	}
+
+	// Golden #4: Crossing over oil mid-move does NOT trigger Derrapagem.
+	t.Run("golden #4: passing over oil without stopping does not spin", func(t *testing.T) {
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = -8, 1, 1, 4 // dir 1 (+0,+1): steps (-8,2), (-8,3)[oil], (-8,4), (-8,5)
+
+		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(4),
+			Direction: intPtr(1),
+		}, nil)
+		if err != nil {
+			t.Fatalf("move across oil failed: %v", err)
+		}
+		cAfter := next.CarByPilotID(p1)
+		if cAfter.Status != engine.CarStatusRacing || cAfter.Gear != 4 || cAfter.Q != -8 || cAfter.R != 5 {
+			t.Fatalf("crossing oil mid-move must not spin: got %+v", cAfter)
+		}
+		for _, ev := range evs {
+			if ev.Type == "oil_spin" {
+				t.Fatalf("unexpected oil_spin event when passing through oil")
+			}
+		}
+	})
+
+	// Golden #3 + A-11: Stopping on oil -> PM, 0 wear, oil_spin -> next turn oil_straighten (any 6 dirs) -> next turn 1st gear exit!
+	t.Run("golden #3 + A-11: stop on oil -> PM no wear -> oil_straighten (6 dirs) -> resume in 1st", func(t *testing.T) {
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = -8, 0, 1, 3 // 3 steps dir 1 -> stops on (-8,3)[oil]
+
+		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(3),
+			Direction: intPtr(1),
+		}, nil)
+		if err != nil {
+			t.Fatalf("move onto oil failed: %v", err)
+		}
+		cSpun := next.CarByPilotID(p1)
+		if cSpun.Status != engine.CarStatusOilSpin || cSpun.Gear != 0 || cSpun.Q != -8 || cSpun.R != 3 {
+			t.Fatalf("expected oil_spin in PM at (-8,3), got %+v", cSpun)
+		}
+		if cSpun.Wear != (engine.WearTracks{}) {
+			t.Fatalf("A-11: Derrapagem must apply ZERO mechanical wear, got %+v", cSpun.Wear)
+		}
+		foundOilEvt := false
+		for _, ev := range evs {
+			if ev.Type == "oil_spin" && ev.PilotID == p1 {
+				foundOilEvt = true
+			}
+		}
+		if !foundOilEvt {
+			t.Fatalf("expected oil_spin event, got %+v", evs)
+		}
+
+		// Turn T+1: AvailableActions MUST offer oil_straighten for all 6 directions (0..5)!
+		strActs := engine.AvailableActions(lt, next, p1)
+		if len(strActs) != 6 {
+			t.Fatalf("expected 6 oil_straighten actions (all 6 directions), got %d: %+v", len(strActs), strActs)
+		}
+		dirsSeen := map[int]bool{}
+		for _, a := range strActs {
+			if a.Type != engine.ActionOilStraighten || a.Direction == nil {
+				t.Fatalf("expected oil_straighten with direction, got %+v", a)
+			}
+			dirsSeen[*a.Direction] = true
+		}
+		if len(dirsSeen) != 6 {
+			t.Fatalf("expected all 6 unique directions 0..5, got %v", dirsSeen)
+		}
+
+		// Straighten facing direction 4 (180 deg from arrival dir 1!) — must be allowed!
+		afterStr, strEvs, err := engine.ApplyAction(lt, next, p1, engine.ActionInput{
+			Type:      engine.ActionOilStraighten,
+			Direction: intPtr(4),
+		}, nil)
+		if err != nil {
+			t.Fatalf("oil_straighten failed: %v", err)
+		}
+		cStr := afterStr.CarByPilotID(p1)
+		if cStr.Status != engine.CarStatusRacing || cStr.Gear != 0 || cStr.Direction != 4 || cStr.Q != -8 || cStr.R != 3 {
+			t.Fatalf("after oil_straighten car must stay on (-8,3) in PM facing dir 4, got %+v", cStr)
+		}
+		foundStrEvt := false
+		for _, ev := range strEvs {
+			if ev.Type == "oil_straightened" && ev.PilotID == p1 && ev.Direction != nil && *ev.Direction == 4 {
+				foundStrEvt = true
+			}
+		}
+		if !foundStrEvt {
+			t.Fatalf("expected oil_straightened event, got %+v", strEvs)
+		}
+
+		// Turn T+2: Resumes in 1st gear advancing 1 Casa in dir 4 -> (-8,2)!
+		afterExit, _, err := engine.ApplyAction(lt, afterStr, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(1),
+			Direction: intPtr(4),
+		}, nil)
+		if err != nil {
+			t.Fatalf("resuming in 1st after oil_straighten failed: %v", err)
+		}
+		cExit := afterExit.CarByPilotID(p1)
+		if cExit.Gear != 1 || cExit.Q != -8 || cExit.R != 2 || cExit.Status != engine.CarStatusRacing {
+			t.Fatalf("expected car resumed in 1st at (-8,2), got %+v", cExit)
+		}
+	})
+
+	// A-16: After oil_straighten, if chosen direction becomes occupied -> allow exiting in another free direction (even outside ±60°);
+	// if ALL adjacent valid cells are occupied -> stay_stopped in PM!
+	t.Run("A-16: oil exit blocked in chosen direction allows other free direction or stay_stopped when completely surrounded", func(t *testing.T) {
+		// Find an oil cell on Interlagos with <= 5 valid non-barrier neighbors so our other cars can surround it completely.
+		var targetOil track.HexCoord
+		var validNbs []struct {
+			dir int
+			hex track.HexCoord
+		}
+		for _, cell := range lt.Def.Cells {
+			if !cell.Oil {
+				continue
+			}
+			h := track.HexCoord{Q: cell.Q, R: cell.R}
+			var nbs []struct {
+				dir int
+				hex track.HexCoord
+			}
+			for d := 0; d < 6; d++ {
+				nh := track.Step(h, d)
+				if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(h, nh) {
+					nbs = append(nbs, struct {
+						dir int
+						hex track.HexCoord
+					}{dir: d, hex: nh})
+				}
+			}
+			if len(nbs) >= 2 && len(nbs) <= 5 {
+				targetOil = h
+				validNbs = nbs
+				break
+			}
+		}
+		if len(validNbs) < 2 {
+			t.Fatalf("could not find oil cell with 2..5 valid neighbors on Interlagos")
+		}
+
+		st := setupRacingState(t, lt, len(validNbs)+1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		chosenDir := validNbs[0].dir
+		c1.Q, c1.R = targetOil.Q, targetOil.R
+		c1.Direction = chosenDir
+		c1.Gear = 0
+		c1.Status = engine.CarStatusRacing
+
+		// Occupy chosenDir and all neighbors EXCEPT the last one!
+		for i := 0; i < len(validNbs)-1; i++ {
+			other := st.CarByPilotID(st.TurnOrder[i+1])
+			other.Q, other.R = validNbs[i].hex.Q, validNbs[i].hex.R
+			other.Status = engine.CarStatusRacing
+		}
+		freeNb := validNbs[len(validNbs)-1]
+
+		actsPartial := engine.AvailableActions(lt, st, p1)
+		if len(actsPartial) != 1 || actsPartial[0].Type != engine.ActionMove || *actsPartial[0].Gear != 1 || *actsPartial[0].Direction != freeNb.dir {
+			t.Fatalf("A-16 partial oil block: expected only free exit dir %d in 1st, got %+v", freeNb.dir, actsPartial)
+		}
+
+		// Now occupy the last neighbor too -> ALL exits blocked -> stay_stopped!
+		lastOther := st.CarByPilotID(st.TurnOrder[len(validNbs)])
+		lastOther.Q, lastOther.R = freeNb.hex.Q, freeNb.hex.R
+		lastOther.Status = engine.CarStatusRacing
+
+		actsAllBlocked := engine.AvailableActions(lt, st, p1)
+		if len(actsAllBlocked) != 1 || actsAllBlocked[0].Type != engine.ActionStayStopped {
+			t.Fatalf("A-16 full oil block: expected only stay_stopped, got %+v", actsAllBlocked)
+		}
+		nextStay, stayEvs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type: engine.ActionStayStopped,
+		}, nil)
+		if err != nil {
+			t.Fatalf("stay_stopped on blocked oil failed: %v", err)
+		}
+		cStay := nextStay.CarByPilotID(p1)
+		if cStay.Gear != 0 || cStay.Q != targetOil.Q || cStay.R != targetOil.R {
+			t.Fatalf("expected car to stay on oil in PM, got %+v", cStay)
+		}
+		foundStayEvt := false
+		for _, ev := range stayEvs {
+			if ev.Type == "stayed_stopped" && ev.PilotID == p1 && ev.Reason == "oil_blocked" {
+				foundStayEvt = true
+			}
+		}
+		if !foundStayEvt {
+			t.Fatalf("expected stayed_stopped (oil_blocked) event, got %+v", stayEvs)
+		}
+	})
+}
+
+func TestNovaLargadaA06ReserveCarReincidenciaAndWindowCutoffs(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+
+	// Golden #20 & #21: 1st Nova Largada -> ReserveCar consumed -> 2nd Nova Largada by same causador -> Abandono (empty grid slot) -> 3rd collision is normal!
+	t.Run("golden #20 and #21: 1st restart, 2nd restart abandonment without reserve car, 3rd collision normal", func(t *testing.T) {
+		settings := defaultTestSettings()
+		settings.WeatherDeck = engine.WeatherDeckConfig{Sun: 6, Rain: 6}
+		rng := engine.NewSeededRNG(202)
+		st, _, err := engine.NewRace(lt, defaultPilots(3), settings, rng)
+		if err != nil {
+			t.Fatalf("NewRace: %v", err)
+		}
+		p1, p2, p3 := st.TurnOrder[0], st.TurnOrder[1], st.TurnOrder[2]
+		// Choose distinct tires to verify they are preserved across Nova Largada!
+		st, _, _ = engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionChooseTire, TireType: engine.TireSlick}, rng)
+		st, _, _ = engine.ApplyAction(lt, st, p2, engine.ActionInput{Type: engine.ActionChooseTire, TireType: engine.TireRain}, rng)
+		st, _, _ = engine.ApplyAction(lt, st, p3, engine.ActionInput{Type: engine.ActionChooseTire, TireType: engine.TireSlick}, rng)
+
+		initialWeather := st.Weather.CurrentWeather
+		initialWP := st.Weather.ActiveWeatherPoint
+
+		// Launch all 3 cars
+		launchRNG := newScriptedRNG(4, 4, 4, 4, 4, 4)
+		for _, pid := range []string{p1, p2, p3} {
+			st, _, err = engine.ApplyAction(lt, st, pid, engine.ActionInput{Type: engine.ActionRollLaunch}, launchRNG)
+			if err != nil {
+				t.Fatalf("initial roll_launch %s: %v", pid, err)
+			}
+		}
+
+		// Pre-load some wear on p1 and p2 (e.g. from braking earlier on lap 1) to verify Nova Largada zeroes ALL wear tracks!
+		c1 := st.CarByPilotID(p1)
+		c2 := st.CarByPilotID(p2)
+		c3 := st.CarByPilotID(p3)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 3, 2
+		c1.Wear = engine.WearTracks{Suspension: 1, Tires: 2, Spoiler: 1, Brakes: 1}
+		c2.Q, c2.R, c2.Direction, c2.Gear = 3, -11, 3, 2
+		c2.Wear = engine.WearTracks{Suspension: 2, Tires: 1, Spoiler: 0, Brakes: 2}
+		c3.Q, c3.R, c3.Direction, c3.Gear = 5, -9, 3, 2
+
+		// Preview must indicate TriggersRestart=true and CausesAbandonment=false (p1 has ReserveCar=true)
+		acts1 := engine.AvailableActions(lt, st, p1)
+		foundRestartPreview := false
+		for _, a := range acts1 {
+			if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 2 && !a.UseBrake && a.Direction != nil && *a.Direction == 3 {
+				if a.Outcome == engine.OutcomeCollision && a.TriggersRestart && !a.CausesAbandonment {
+					foundRestartPreview = true
+				}
+			}
+		}
+		if !foundRestartPreview {
+			t.Fatal("expected collision preview to set triggersRestart=true, causesAbandonment=false")
+		}
+
+		// Execute 1st colliding move -> triggers Nova Largada #1!
+		st, evs1, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, rng)
+		if err != nil {
+			t.Fatalf("1st restart collision failed: %v", err)
+		}
+
+		if st.Phase != engine.PhaseStarting || st.Subphase != engine.SubphaseStartRolls {
+			t.Fatalf("expected starting/start_rolls after Nova Largada, got %s/%s", st.Phase, st.Subphase)
+		}
+		if st.RestartCount != 1 || !st.RestartWindowOpen {
+			t.Fatalf("expected restartCount=1 restartWindowOpen=true, got count=%d open=%v", st.RestartCount, st.RestartWindowOpen)
+		}
+		if st.Weather.CurrentWeather != initialWeather || st.Weather.ActiveWeatherPoint != initialWP {
+			t.Fatalf("Nova Largada must preserve weather (%s, WP#%d), got (%s, WP#%d)",
+				initialWeather, initialWP, st.Weather.CurrentWeather, st.Weather.ActiveWeatherPoint)
+		}
+
+		// Verify all 3 cars returned to original grid slots, PM, zeroed wear, preserved tires, p1 lost ReserveCar!
+		wantTires := map[string]engine.TireType{p1: engine.TireSlick, p2: engine.TireRain, p3: engine.TireSlick}
+		for _, pid := range []string{p1, p2, p3} {
+			c := st.CarByPilotID(pid)
+			slot := lt.Derived.GridByPosition[c.GridPosition]
+			if c.Q != slot.Q || c.R != slot.R || c.Direction != slot.Direction || c.Gear != 0 || c.Status != engine.CarStatusGrid {
+				t.Fatalf("car %s not reset to grid slot %d: %+v", pid, c.GridPosition, c)
+			}
+			if c.Wear != (engine.WearTracks{}) {
+				t.Fatalf("car %s wear not zeroed on Nova Largada: %+v", pid, c.Wear)
+			}
+			if c.TireType != wantTires[pid] {
+				t.Fatalf("car %s tire not preserved: got %s want %s", pid, c.TireType, wantTires[pid])
+			}
+			if pid == p1 && c.ReserveCar {
+				t.Fatal("causador p1 must consume ReserveCar on 1st Nova Largada")
+			}
+			if pid != p1 && !c.ReserveCar {
+				t.Fatalf("non-causador %s must keep ReserveCar", pid)
+			}
+		}
+
+		foundRestartEvt1 := false
+		for _, ev := range evs1 {
+			if ev.Type == "restart_triggered" && ev.PilotID == p1 && ev.RestartCount == 1 && !ev.CausadorAbandoned {
+				foundRestartEvt1 = true
+			}
+		}
+		if !foundRestartEvt1 {
+			t.Fatalf("expected restart_triggered event #1, got %+v", evs1)
+		}
+
+		// Repeat 2d6 launch rolls for all 3 cars
+		launchRNG2 := newScriptedRNG(4, 4, 4, 4, 4, 4)
+		for _, pid := range st.TurnOrder {
+			st, _, err = engine.ApplyAction(lt, st, pid, engine.ActionInput{Type: engine.ActionRollLaunch}, launchRNG2)
+			if err != nil {
+				t.Fatalf("2nd launch roll %s: %v", pid, err)
+			}
+		}
+
+		// Now p1 (ReserveCar == false!) causes a 2nd collision in the restart window -> Abandono imediato + Nova Largada #2 for p2 & p3!
+		st.CarByPilotID(p1).Q, st.CarByPilotID(p1).R, st.CarByPilotID(p1).Direction, st.CarByPilotID(p1).Gear = 5, -11, 3, 2
+		st.CarByPilotID(p2).Q, st.CarByPilotID(p2).R, st.CarByPilotID(p2).Direction, st.CarByPilotID(p2).Gear = 3, -11, 3, 2
+
+		// Preview MUST warn CausesAbandonment=true for p1 (no reserve car)!
+		acts2 := engine.AvailableActions(lt, st, p1)
+		foundNoReserveWarn := false
+		for _, a := range acts2 {
+			if a.Type == engine.ActionMove && a.Gear != nil && *a.Gear == 2 && !a.UseBrake && a.Direction != nil && *a.Direction == 3 {
+				if a.TriggersRestart && a.CausesAbandonment {
+					foundNoReserveWarn = true
+				}
+			}
+		}
+		if !foundNoReserveWarn {
+			t.Fatal("expected preview to set triggersRestart=true and causesAbandonment=true when causador has no ReserveCar")
+		}
+
+		st, evs2, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, rng)
+		if err != nil {
+			t.Fatalf("2nd restart collision failed: %v", err)
+		}
+
+		if st.RestartCount != 2 || st.RestartWindowOpen {
+			t.Fatalf("expected restartCount=2 restartWindowOpen=false, got count=%d open=%v", st.RestartCount, st.RestartWindowOpen)
+		}
+		if st.CarByPilotID(p1).Status != engine.CarStatusAbandoned || st.CarByPilotID(p1).AbandonOrder != 1 {
+			t.Fatalf("reincidente p1 must abandon immediately: %+v", st.CarByPilotID(p1))
+		}
+		if len(st.TurnOrder) != 2 || st.TurnOrder[0] != p2 || st.TurnOrder[1] != p3 {
+			t.Fatalf("remaining TurnOrder must be [p2, p3] leaving p1 grid slot empty, got %v", st.TurnOrder)
+		}
+		// Verify p2 & p3 returned to their ORIGINAL grid slots #2 and #3!
+		for _, pid := range []string{p2, p3} {
+			c := st.CarByPilotID(pid)
+			slot := lt.Derived.GridByPosition[c.GridPosition]
+			if c.Q != slot.Q || c.R != slot.R || c.Gear != 0 || c.Status != engine.CarStatusGrid {
+				t.Fatalf("remaining car %s not reset to original grid slot %d: %+v", pid, c.GridPosition, c)
+			}
+		}
+		foundAbandonNoReserve := false
+		foundRestartEvt2 := false
+		for _, ev := range evs2 {
+			if ev.Type == "car_abandoned" && ev.PilotID == p1 && ev.Reason == "no_reserve_car" {
+				foundAbandonNoReserve = true
+			}
+			if ev.Type == "restart_triggered" && ev.PilotID == p1 && ev.RestartCount == 2 && ev.CausadorAbandoned {
+				foundRestartEvt2 = true
+			}
+		}
+		if !foundAbandonNoReserve || !foundRestartEvt2 {
+			t.Fatalf("expected car_abandoned(no_reserve_car) + restart_triggered(#2), got %+v", evs2)
+		}
+
+		// Launch remaining 2 cars for the 3rd time
+		launchRNG3 := newScriptedRNG(4, 4, 4, 4)
+		for _, pid := range st.TurnOrder {
+			st, _, err = engine.ApplyAction(lt, st, pid, engine.ActionInput{Type: engine.ActionRollLaunch}, launchRNG3)
+			if err != nil {
+				t.Fatalf("3rd launch roll %s: %v", pid, err)
+			}
+		}
+
+		// Golden #21: 3rd collision after 2 restarts MUST be a normal collision (no 3rd restart)!
+		st.CarByPilotID(p2).Q, st.CarByPilotID(p2).R, st.CarByPilotID(p2).Direction, st.CarByPilotID(p2).Gear = 5, -11, 3, 2
+		st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R, st.CarByPilotID(p3).Direction, st.CarByPilotID(p3).Gear = 3, -11, 3, 2
+		st, evs3, err := engine.ApplyAction(lt, st, p2, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, rng)
+		if err != nil {
+			t.Fatalf("3rd collision failed: %v", err)
+		}
+		if st.Phase != engine.PhaseRacing || st.RestartCount != 2 {
+			t.Fatalf("Golden #21: 3rd collision must stay in racing with restartCount=2, got phase=%s count=%d", st.Phase, st.RestartCount)
+		}
+		if st.CarByPilotID(p2).Wear.Suspension != 1 || st.CarByPilotID(p3).Wear.Suspension != 1 {
+			t.Fatalf("Golden #21: normal collision penalties must apply, got p2=%+v p3=%+v", st.CarByPilotID(p2).Wear, st.CarByPilotID(p3).Wear)
+		}
+		for _, ev := range evs3 {
+			if ev.Type == "restart_triggered" {
+				t.Fatalf("Golden #21: unexpected 3rd restart_triggered event")
+			}
+		}
+	})
+
+	// Cutoff test: Once ANY started car reaches/passes restartCutoffWeatherPoint (point #5 on Interlagos), RestartWindowOpen closes!
+	t.Run("reaching restartCutoffWeatherPoint (point 5) permanently closes Nova Largada window", func(t *testing.T) {
+		st := setupRacingState(t, lt, 3, defaultTestSettings())
+		p1, p2, p3 := st.TurnOrder[0], st.TurnOrder[1], st.TurnOrder[2]
+		if !st.RestartWindowOpen {
+			t.Fatal("expected RestartWindowOpen=true right after launch")
+		}
+
+		// Move p1 onto a hex of Weather Point #5: (-8,-1) via moving from (-8,-3) in dir 1 (2 steps -> (-8,-2)[WP5], (-8,-1)[WP5])!
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = -8, -3, 1, 2
+		c1.Started = true
+		c2 := st.CarByPilotID(p2)
+		c3 := st.CarByPilotID(p3)
+		c2.Q, c2.R, c2.Direction, c2.Gear = 5, -11, 3, 2
+		c3.Q, c3.R, c3.Direction, c3.Gear = 3, -11, 3, 2
+
+		st, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(1),
+		}, nil)
+		if err != nil {
+			t.Fatalf("p1 move to WP5 failed: %v", err)
+		}
+		if st.RestartWindowOpen {
+			t.Fatal("RestartWindowOpen must become false once a started car reaches restartCutoffWeatherPoint (point #5)")
+		}
+
+		// Now p2 collides with p3 in 2nd gear -> MUST be normal collision (NOT Nova Largada)!
+		st, _, err = engine.ApplyAction(lt, st, p2, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, nil)
+		if err != nil {
+			t.Fatalf("post-cutoff collision failed: %v", err)
+		}
+		if st.Phase != engine.PhaseRacing || st.RestartCount != 0 {
+			t.Fatalf("collision after cutoff point #5 must NOT trigger Nova Largada: phase=%s count=%d", st.Phase, st.RestartCount)
+		}
+		if st.CarByPilotID(p2).Wear.Suspension != 1 {
+			t.Fatalf("expected normal collision wear after cutoff, got %+v", st.CarByPilotID(p2).Wear)
+		}
+	})
+
+	// Cutoff test: Any car engaging 5th gear closes Nova Largada window!
+	t.Run("engaging 5th gear closes Nova Largada window even before point 5", func(t *testing.T) {
+		st := setupRacingState(t, lt, 3, defaultTestSettings())
+		p1, p2, p3 := st.TurnOrder[0], st.TurnOrder[1], st.TurnOrder[2]
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 3, 4 // shifts up to 5th!
+		st.CarByPilotID(p2).Q, st.CarByPilotID(p2).R, st.CarByPilotID(p2).Direction, st.CarByPilotID(p2).Gear = 5, -9, 3, 2
+		st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R, st.CarByPilotID(p3).Direction, st.CarByPilotID(p3).Gear = 3, -9, 3, 2
+
+		st, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(5),
+			Direction: intPtr(3),
+		}, nil)
+		if err != nil {
+			t.Fatalf("p1 shift to 5th failed: %v", err)
+		}
+		if st.RestartWindowOpen {
+			t.Fatal("RestartWindowOpen must become false once any car engages 5th gear")
+		}
+		// Now p2 collides with p3 in 2nd gear -> normal collision!
+		st, _, err = engine.ApplyAction(lt, st, p2, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, nil)
+		if err != nil {
+			t.Fatalf("p2 collision failed: %v", err)
+		}
+		if st.Phase != engine.PhaseRacing || st.RestartCount != 0 {
+			t.Fatalf("collision after 5th gear must NOT restart: phase=%s count=%d", st.Phase, st.RestartCount)
+		}
+	})
+
+	// Race ends automatically when all cars abandon (A-18).
+	t.Run("race finishes when last active car abandons from tire wear", func(t *testing.T) {
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 3, 2
+		c1.Wear.Tires = 6 // deliberate brake adds +1 Tires -> 7 -> Abandono -> race_finished!
+
+		st, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+			UseBrake:  true,
+		}, nil)
+		if err != nil {
+			t.Fatalf("brake abandon move failed: %v", err)
+		}
+		if st.Phase != engine.PhaseFinished {
+			t.Fatalf("expected PhaseFinished when sole car abandons, got %s", st.Phase)
+		}
+		if st.CarByPilotID(p1).Status != engine.CarStatusAbandoned || st.CarByPilotID(p1).Wear.Tires != 7 {
+			t.Fatalf("expected sole car abandoned with Tires=7, got %+v", st.CarByPilotID(p1))
+		}
+		foundFinish := false
+		for _, ev := range evs {
+			if ev.Type == "race_finished" {
+				foundFinish = true
+			}
+		}
+		if !foundFinish {
+			t.Fatalf("expected race_finished event when all cars abandon, got %+v", evs)
+		}
+	})
+}
