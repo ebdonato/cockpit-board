@@ -1,0 +1,30 @@
+{
+  "slots": {
+    "board": "official",
+    "controller": "official"
+  },
+  "packs": [
+    {
+      "id": "retro-tv",
+      "slug": "retro-tv",
+      "name": "Mesa Retrô TV",
+      "version": "1.0.0",
+      "protocolVersion": 1,
+      "hasBoard": true,
+      "hasController": false,
+      "source": "directory"
+    }
+  ],
+  "invalidPacks": [
+    {
+      "slug": "broken-pack",
+      "fileName": "uis/broken-pack/ui.json",
+      "errors": [
+        {
+          "code": "INVALID_SCHEMA",
+          "message": "Manifesto não atende ao contrato ui.schema.json."
+        }
+      ]
+    }
+  ]
+}

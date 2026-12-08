@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "tv-high-contrast",
+  "name": "Tabuleiro Alto Contraste",
+  "version": "0.9.0",
+  "protocolVersion": 1,
+  "slots": {
+    "board": {
+      "entry": "index.html"
+    }
+  }
+}

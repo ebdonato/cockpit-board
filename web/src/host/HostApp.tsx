@@ -13,6 +13,7 @@ import type {
   HostExtras,
   HostTracksResponse,
   HostTransferResponse,
+  HostUisResponse,
   MaxTurnAngleDeg,
   RoomPhase,
   RoomSettings,
@@ -77,6 +78,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [hostExtras, setHostExtras] = useState<HostExtras>({ canUndo: false, undoDepth: 0 });
   const [hostTracks, setHostTracks] = useState<HostTracksResponse | null>(null);
+  const [hostUis, setHostUis] = useState<HostUisResponse | null>(null);
   const [draftSettings, setDraftSettings] = useState<RoomSettings | null>(null);
   const [transitions, setTransitions] = useState<EventTransition[]>([]);
   const [connState, setConnState] = useState<ConnectionState>('connecting');
@@ -91,13 +93,15 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
 
   const loadHostData = useCallback(async () => {
     try {
-      const [status, tracks, evResp] = await Promise.all([
+      const [status, tracks, uis, evResp] = await Promise.all([
         client.fetchHostStatus().catch(() => null),
         client.fetchHostTracks().catch(() => null),
+        client.fetchHostUis().catch(() => null),
         client.fetchEvents(0).catch(() => null),
       ]);
       if (status) setHostExtras(status);
       if (tracks) setHostTracks(tracks);
+      if (uis && uis.slots && Array.isArray(uis.packs)) setHostUis(uis);
       if (evResp) setTransitions(evResp.transitions);
     } catch {
       // Handled gracefully per-call.
@@ -150,6 +154,9 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
           setRoom((curr) =>
             curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr,
           );
+        } else if (frame.type === 'ui_changed') {
+          setHostUis((curr) => (curr ? { ...curr, slots: frame.slots } : curr));
+          setInfo((curr) => (curr ? { ...curr, uiSlots: frame.slots } : curr));
         }
       },
     });
@@ -879,6 +886,112 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
             </form>
           </section>
         )}
+
+        {/* 5. Pacotes Locais de Interface (uis/) — troca dinâmica sem encerrar a Sala */}
+        <section className="rounded-2xl border border-slate-700/80 bg-[#0d2233] p-5 shadow-xl">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black tracking-wider text-sky-300 uppercase">
+                Pacotes de Interface (uis/)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Alterne Tabuleiro (/) e Painel de Controle (/play) a qualquer momento sem encerrar a
+                Sala. A rota <code className="font-mono-tabular text-sky-300">/host</code> é sempre
+                oficial.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void runHostAction(async () => {
+                  const uis = await client.fetchHostUis();
+                  setHostUis(uis);
+                }, 'Pasta uis/ atualizada.')
+              }
+              className="rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              Atualizar pasta uis/
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <label className="flex flex-col gap-1 text-xs text-slate-200">
+              <span className="font-semibold text-sky-200">Interface do Tabuleiro (/)</span>
+              <select
+                aria-label="Interface do Tabuleiro (/)"
+                disabled={busy}
+                value={hostUis?.slots?.board ?? info?.uiSlots?.board ?? 'official'}
+                onChange={(e) => {
+                  const board = e.target.value;
+                  void runHostAction(async () => {
+                    const res = await client.selectHostUis({ board });
+                    setHostUis((curr) => (curr ? { ...curr, slots: res.slots } : curr));
+                    setInfo((curr) => (curr ? { ...curr, uiSlots: res.slots } : curr));
+                  }, 'Interface do Tabuleiro atualizada. Navegadores conectados foram notificados.');
+                }}
+                className="rounded border border-slate-600 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-50"
+              >
+                <option value="official">Oficial embutida (Mesa Grow Clássico)</option>
+                {(hostUis?.packs ?? [])
+                  .filter((p) => p.hasBoard)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (v{p.version} · {p.id})
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-slate-200">
+              <span className="font-semibold text-sky-200">
+                Interface do Painel de Controle (/play)
+              </span>
+              <select
+                aria-label="Interface do Painel de Controle (/play)"
+                disabled={busy}
+                value={hostUis?.slots?.controller ?? info?.uiSlots?.controller ?? 'official'}
+                onChange={(e) => {
+                  const controller = e.target.value;
+                  void runHostAction(async () => {
+                    const res = await client.selectHostUis({ controller });
+                    setHostUis((curr) => (curr ? { ...curr, slots: res.slots } : curr));
+                    setInfo((curr) => (curr ? { ...curr, uiSlots: res.slots } : curr));
+                  }, 'Interface do Painel de Controle atualizada. Celulares conectados foram notificados.');
+                }}
+                className="rounded border border-slate-600 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-50"
+              >
+                <option value="official">Oficial embutida (Painel Grow Clássico)</option>
+                {(hostUis?.packs ?? [])
+                  .filter((p) => p.hasController)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (v{p.version} · {p.id})
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          {hostUis && (hostUis.invalidPacks ?? []).length > 0 && (
+            <div
+              role="status"
+              className="mt-4 rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-2.5 text-xs text-amber-100"
+            >
+              <p className="font-bold text-amber-300">
+                Pacotes de interface inválidos ignorados em uis/ ({hostUis.invalidPacks.length}):
+              </p>
+              <ul className="mt-1 space-y-1">
+                {hostUis.invalidPacks.map((diag) => (
+                  <li key={diag.slug}>
+                    <span className="font-mono-tabular font-bold">{diag.fileName}</span>:{' '}
+                    {diag.errors.map((ve) => `[${ve.code}] ${ve.message}`).join(' · ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
 
         <footer className="flex flex-wrap items-center justify-center gap-5 pt-2 text-xs text-slate-400">
           <a href="/" className="hover:text-sky-300">

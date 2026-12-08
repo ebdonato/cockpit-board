@@ -33,6 +33,7 @@ export interface ControllerAppProps {
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
   initialTransferToken?: string | null;
+  onUiReload?: () => void;
 }
 
 function readTransferTokenFromLocation(): string | null {
@@ -50,11 +51,24 @@ export function ControllerApp({
   wsUrl,
   webSocketFactory,
   initialTransferToken,
+  onUiReload,
 }: ControllerAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
+  const triggerUiReload = useMemo(
+    () => () => {
+      if (onUiReload) {
+        onUiReload();
+      } else {
+        window.location.reload();
+      }
+    },
+    [onUiReload],
+  );
   const transferTokenRef = useRef<string | null>(
     initialTransferToken !== undefined ? initialTransferToken : readTransferTokenFromLocation(),
   );
+
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const [session, setSession] = useState<SavedPilotSession | null>(() => loadSavedSession());
   const [claimingTransfer, setClaimingTransfer] = useState<boolean>(
@@ -270,6 +284,10 @@ export function ControllerApp({
           setAvailableActions([]);
           initializedFormRef.current = false;
           setErrorMsg(frame.error.message);
+        } else if (frame.type === 'ui_changed') {
+          if (frame.slots.controller !== 'official') {
+            triggerUiReload();
+          }
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
         }
@@ -281,7 +299,7 @@ export function ControllerApp({
       sock.disconnect();
       socketRef.current = null;
     };
-  }, [session?.token, webSocketFactory, wsUrl]);
+  }, [session?.token, triggerUiReload, webSocketFactory, wsUrl]);
 
   // Auto-select first free color when not yet joined
   const takenColors = useMemo(() => {
@@ -588,6 +606,42 @@ export function ControllerApp({
                 ? 'Reconectando...'
                 : 'Conectando...'}
           </span>
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Ajuda e documentação"
+              aria-expanded={helpOpen}
+              onClick={() => setHelpOpen((v) => !v)}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-sky-400/50 bg-[#0f2940] text-[11px] font-black text-sky-200 hover:bg-sky-900"
+            >
+              ?
+            </button>
+            {helpOpen && (
+              <nav
+                aria-label="Menu de ajuda"
+                className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-sky-400/50 bg-[#0a1f3d] p-2 text-xs shadow-2xl"
+              >
+                <a
+                  href="/about"
+                  className="block rounded-lg px-2.5 py-1.5 font-semibold text-slate-100 hover:bg-sky-900/70"
+                >
+                  Regras F-1 & Glossário
+                </a>
+                <a
+                  href="/guide"
+                  className="block rounded-lg px-2.5 py-1.5 font-semibold text-slate-100 hover:bg-sky-900/70"
+                >
+                  Guia da Sala
+                </a>
+                <a
+                  href="/create"
+                  className="block rounded-lg px-2.5 py-1.5 font-semibold text-slate-100 hover:bg-sky-900/70"
+                >
+                  Criar Pistas e Interfaces
+                </a>
+              </nav>
+            )}
+          </div>
         </div>
       </header>
 

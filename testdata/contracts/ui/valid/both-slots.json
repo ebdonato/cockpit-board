@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "retro-grow-pack",
+  "name": "Mesa & Painel Retrô",
+  "version": "1.2.0",
+  "protocolVersion": 1,
+  "author": "Comunidade Cockpit",
+  "description": "Tema comunitário completo substituindo Tabuleiro e Painel de Controle.",
+  "slots": {
+    "board": {
+      "entry": "board/index.html"
+    },
+    "controller": {
+      "entry": "controller/play.html"
+    }
+  }
+}

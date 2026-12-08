@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "mobile-compact",
+  "name": "Painel Compacto",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {
+    "controller": {
+      "entry": "play.html"
+    }
+  }
+}
