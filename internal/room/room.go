@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/ebdonato/cockpit-board/internal/engine"
 	"github.com/ebdonato/cockpit-board/internal/track"
 )
 
@@ -34,6 +35,7 @@ type subscriber struct {
 type Room struct {
 	mu           sync.Mutex
 	clk          Clock
+	rng          engine.RNG
 	loadedTrack  *track.LoadedTrack
 	seq          int
 	phase        Phase
@@ -41,16 +43,26 @@ type Room struct {
 	pilots       []*pilotRecord
 	tokenIndex   map[string]*pilotRecord
 	socketOwner  map[string]string // socketID -> pilotID
+	race         *engine.RaceState
+	intents      map[string]*IntentEvent // pilotID -> active ephemeral intent
 	nextPilotNum uint64
 	nextSockNum  uint64
 	nextSubID    uint64
 	subs         map[uint64]subscriber
 }
 
-// New creates a new Room in lobby phase with official F-1 defaults.
+// New creates a new Room in lobby phase with official F-1 defaults and cryptographic RNG.
 func New(loadedTrack *track.LoadedTrack, clk Clock) *Room {
+	return NewWithRNG(loadedTrack, clk, engine.DefaultRNG())
+}
+
+// NewWithRNG creates a new Room with an injected deterministic RNG for testing.
+func NewWithRNG(loadedTrack *track.LoadedTrack, clk Clock, rng engine.RNG) *Room {
 	if clk == nil {
 		clk = RealClock{}
+	}
+	if rng == nil {
+		rng = engine.DefaultRNG()
 	}
 	settings := DefaultSettings()
 	if loadedTrack != nil && loadedTrack.Def.DefaultLaps >= 1 && loadedTrack.Def.DefaultLaps <= 15 {
@@ -58,12 +70,14 @@ func New(loadedTrack *track.LoadedTrack, clk Clock) *Room {
 	}
 	return &Room{
 		clk:         clk,
+		rng:         rng,
 		loadedTrack: loadedTrack,
 		phase:       PhaseLobby,
 		settings:    settings,
 		pilots:      make([]*pilotRecord, 0, MaxPilots),
 		tokenIndex:  make(map[string]*pilotRecord),
 		socketOwner: make(map[string]string),
+		intents:     make(map[string]*IntentEvent),
 		subs:        make(map[uint64]subscriber),
 	}
 }
@@ -107,6 +121,228 @@ func (r *Room) SelectTrack(loaded *track.LoadedTrack) (Snapshot, error) {
 		},
 	})
 	return snap, nil
+}
+
+// RaceState returns a deep copy of the active race state, or nil in Lobby.
+func (r *Room) RaceState() *engine.RaceState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.race.Clone()
+}
+
+// StartRace transitions the Sala from Lobby into the official F-1 Largada sequence.
+func (r *Room) StartRace() (Snapshot, error) {
+	r.mu.Lock()
+	if r.phase != PhaseLobby {
+		r.mu.Unlock()
+		return Snapshot{}, errRoomNotInLobby("A corrida só pode ser iniciada enquanto a Sala estiver no Lobby.")
+	}
+	if len(r.pilots) < 1 || len(r.pilots) > MaxPilots {
+		r.mu.Unlock()
+		return Snapshot{}, newDomainError(http.StatusConflict, "INVALID_PILOT_COUNT", "É necessário ter entre 1 e 6 Pilotos na Sala para iniciar a corrida.")
+	}
+	if r.loadedTrack == nil {
+		r.mu.Unlock()
+		return Snapshot{}, newDomainError(http.StatusConflict, "TRACK_NOT_FOUND", "Nenhuma Pista carregada na Sala.")
+	}
+
+	inputs := make([]engine.PilotInput, len(r.pilots))
+	for i, p := range r.pilots {
+		inputs[i] = engine.PilotInput{ID: p.id, Name: p.name, Color: p.color}
+	}
+
+	raceState, engEvents, err := engine.NewRace(r.loadedTrack, inputs, r.settings.toEngineSettings(), r.rng)
+	if err != nil {
+		r.mu.Unlock()
+		return Snapshot{}, wrapEngineError(err)
+	}
+
+	r.race = raceState
+	r.phase = Phase(raceState.Phase)
+	r.intents = make(map[string]*IntentEvent)
+	r.seq++
+	snap := r.snapshotLocked()
+	events := fromEngineEvents(engEvents)
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+	return snap, nil
+}
+
+// ExecutePilotAction validates expectedSeq (409 STALE_STATE on mismatch), applies the pilot command,
+// clears active intents, advances seq, and broadcasts state_update.
+func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.ActionInput) (ActionResult, error) {
+	r.mu.Lock()
+	p, ok := r.tokenIndex[token]
+	if !ok {
+		r.mu.Unlock()
+		return ActionResult{}, newDomainError(http.StatusUnauthorized, "UNAUTHORIZED", "Sessão de Piloto inválida ou expirada.")
+	}
+	if expectedSeq != r.seq {
+		currentSeq := r.seq
+		r.mu.Unlock()
+		return ActionResult{}, &DomainError{
+			HTTPStatus: http.StatusConflict,
+			Code:       "STALE_STATE",
+			Message:    "O estado da Sala foi atualizado por outra ação. Sincronize e tente novamente.",
+			Details:    map[string]any{"currentSeq": currentSeq, "expectedSeq": expectedSeq},
+		}
+	}
+	if r.race == nil {
+		r.mu.Unlock()
+		return ActionResult{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa na Sala.")
+	}
+
+	nextState, engEvents, err := engine.ApplyAction(r.loadedTrack, r.race, p.id, action, r.rng)
+	if err != nil {
+		r.mu.Unlock()
+		return ActionResult{}, wrapEngineError(err)
+	}
+
+	pilotID := p.id
+	_, hadIntent := r.intents[pilotID]
+	delete(r.intents, pilotID)
+
+	r.race = nextState
+	r.phase = Phase(nextState.Phase)
+	r.seq++
+	snap := r.snapshotLocked()
+	events := fromEngineEvents(engEvents)
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	if hadIntent {
+		dispatch(subs, Notification{
+			Intent: &IntentEvent{
+				Type:     "intent",
+				PilotID:  pilotID,
+				ActionID: nil,
+				Preview:  nil,
+			},
+		})
+	}
+	dispatch(subs, Notification{
+		StateUpdate: &StateUpdateNotification{
+			Seq:    snap.Seq,
+			Room:   snap,
+			Events: events,
+		},
+	})
+
+	return ActionResult{
+		Seq:    snap.Seq,
+		Room:   snap,
+		Events: events,
+	}, nil
+}
+
+// SetPilotIntent publishes or clears an ephemeral live intent preview for the authenticated pilot
+// WITHOUT incrementing seq.
+func (r *Room) SetPilotIntent(token string, actionID *string) (IntentEvent, error) {
+	r.mu.Lock()
+	p, ok := r.tokenIndex[token]
+	if !ok {
+		r.mu.Unlock()
+		return IntentEvent{}, newDomainError(http.StatusUnauthorized, "UNAUTHORIZED", "Sessão de Piloto inválida ou expirada.")
+	}
+	pilotID := p.id
+
+	// Clearing intent is always allowed.
+	if actionID == nil || *actionID == "" {
+		delete(r.intents, pilotID)
+		evt := IntentEvent{
+			Type:     "intent",
+			PilotID:  pilotID,
+			ActionID: nil,
+			Preview:  nil,
+		}
+		subs := r.copySubsLocked()
+		r.mu.Unlock()
+		dispatch(subs, Notification{Intent: &evt})
+		return evt, nil
+	}
+
+	if r.race == nil {
+		r.mu.Unlock()
+		return IntentEvent{}, newDomainError(http.StatusConflict, "NO_ACTIVE_RACE", "Não há corrida ativa na Sala.")
+	}
+
+	actions := engine.AvailableActions(r.loadedTrack, r.race, pilotID)
+	var matched *engine.AvailableAction
+	for i := range actions {
+		if actions[i].ActionID == *actionID {
+			matched = &actions[i]
+			break
+		}
+	}
+	if matched == nil {
+		r.mu.Unlock()
+		return IntentEvent{}, newDomainError(http.StatusBadRequest, "INVALID_INTENT", "Ação de intenção inválida ou fora do turno atual.")
+	}
+
+	idCopy := matched.ActionID
+	preview := &IntentPreview{
+		Type:              matched.Type,
+		TireType:          matched.TireType,
+		Gear:              matched.Gear,
+		UseBrake:          matched.UseBrake,
+		Direction:         matched.Direction,
+		RelativeAngleDeg:  matched.RelativeAngleDeg,
+		Steps:             matched.Steps,
+		From:              matched.From,
+		Path:              append([]track.HexCoord(nil), matched.Path...),
+		Destination:       matched.Destination,
+		Outcome:           matched.Outcome,
+		CausesAbandonment: matched.CausesAbandonment,
+		GravelExitTo:      matched.GravelExitTo,
+	}
+	evt := IntentEvent{
+		Type:     "intent",
+		PilotID:  pilotID,
+		ActionID: &idCopy,
+		Preview:  preview,
+	}
+	evtCopy := evt
+	r.intents[pilotID] = &evtCopy
+	subs := r.copySubsLocked()
+	r.mu.Unlock()
+
+	dispatch(subs, Notification{Intent: &evt})
+	return evt, nil
+}
+
+// AvailableActionsForPilot returns precomputed legal actions for the authenticated pilot token.
+func (r *Room) AvailableActionsForPilot(token string) []engine.AvailableAction {
+	if token == "" {
+		return []engine.AvailableAction{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.tokenIndex[token]
+	if !ok || r.race == nil {
+		return []engine.AvailableAction{}
+	}
+	return engine.AvailableActions(r.loadedTrack, r.race, p.id)
+}
+
+// AvailableActionsForPilotID returns precomputed legal actions by pilotID (used during WS fan-out).
+func (r *Room) AvailableActionsForPilotID(pilotID string) []engine.AvailableAction {
+	if pilotID == "" {
+		return []engine.AvailableAction{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.race == nil {
+		return []engine.AvailableAction{}
+	}
+	return engine.AvailableActions(r.loadedTrack, r.race, pilotID)
 }
 
 // Snapshot returns a deep copy of the current RoomSnapshot.
@@ -615,6 +851,10 @@ func (r *Room) snapshotLocked() Snapshot {
 		trackName = r.loadedTrack.Def.Name
 		trackHash = r.loadedTrack.Hash
 	}
+	var raceView any
+	if r.race != nil {
+		raceView = engine.BuildView(r.loadedTrack, r.race)
+	}
 	return Snapshot{
 		ProtocolVersion: ProtocolVersion,
 		Seq:             r.seq,
@@ -624,7 +864,7 @@ func (r *Room) snapshotLocked() Snapshot {
 		TrackHash:       trackHash,
 		Settings:        r.settings,
 		Pilots:          pilots,
-		Race:            nil,
+		Race:            raceView,
 	}
 }
 

@@ -11,7 +11,20 @@ import {
   type SavedPilotSession,
 } from '../shared/client';
 import { CAR_COLORS, getCarColorSpec } from '../shared/colors';
-import type { CarColor, PilotView, RoomSnapshot, WsServerFrame } from '../shared/protocol';
+import type {
+  AvailableAction,
+  CarColor,
+  PilotActionPayload,
+  PilotView,
+  RoomSnapshot,
+  WsServerFrame,
+} from '../shared/protocol';
+import { formatGear, formatWeatherName } from '../shared/raceMeta';
+import { DirectionFan } from './DirectionFan';
+import { GearArcSvg } from './GearArcSvg';
+import { LaunchScreens } from './LaunchScreens';
+import { SlideToConfirm } from './SlideToConfirm';
+import { WearTracksBar } from './WearTracksBar';
 
 export interface ControllerAppProps {
   client?: CockpitClient;
@@ -29,9 +42,13 @@ export function ControllerApp({
   const [session, setSession] = useState<SavedPilotSession | null>(() => loadSavedSession());
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [self, setSelf] = useState<PilotView | null>(null);
+  const [availableActions, setAvailableActions] = useState<AvailableAction[]>([]);
   const [connState, setConnState] = useState<ConnectionState>('connecting');
   const [nameInput, setNameInput] = useState('');
   const [selectedColor, setSelectedColor] = useState<CarColor | null>(null);
+  const [selectedGear, setSelectedGear] = useState<number | null>(null);
+  const [useBrake, setUseBrake] = useState(false);
+  const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -83,6 +100,9 @@ export function ControllerApp({
       onFrame: (frame: WsServerFrame) => {
         if (frame.type === 'snapshot' || frame.type === 'state_update') {
           setRoom(frame.room);
+          if (frame.availableActions !== undefined) {
+            setAvailableActions(frame.availableActions);
+          }
           if (frame.self) {
             setSelf(frame.self);
             if (!initializedFormRef.current) {
@@ -96,6 +116,7 @@ export function ControllerApp({
               clearSavedSession();
               setSession(null);
               setSelf(null);
+              setAvailableActions([]);
               initializedFormRef.current = false;
             }
           }
@@ -112,6 +133,7 @@ export function ControllerApp({
           clearSavedSession();
           setSession(null);
           setSelf(null);
+          setAvailableActions([]);
           initializedFormRef.current = false;
           setErrorMsg(frame.error.message);
         } else if (frame.type === 'shutdown') {
@@ -144,6 +166,106 @@ export function ControllerApp({
       setSelectedColor(firstFree ? firstFree.id : null);
     }
   }, [self, selectedColor, takenColors]);
+
+  const race = room?.race ?? null;
+  const myCar = useMemo(() => {
+    if (!race || !self) return null;
+    return race.cars.find((c) => c.pilotId === self.pilotId) ?? null;
+  }, [race, self]);
+
+  const isMyTurn = Boolean(race && self && race.activePilotId === self.pilotId);
+
+  const moveActions = useMemo(
+    () => availableActions.filter((a) => a.type === 'move'),
+    [availableActions],
+  );
+
+  const legalGears = useMemo(() => {
+    const set = new Set<number>();
+    for (const a of moveActions) {
+      if (a.gear !== undefined) set.add(a.gear);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [moveActions]);
+
+  // Reset turn selection whenever seq changes or turn leaves us.
+  useEffect(() => {
+    if (!isMyTurn || moveActions.length === 0) {
+      setSelectedGear(null);
+      setSelectedActionId(null);
+      setUseBrake(false);
+      return;
+    }
+    setSelectedActionId(null);
+    setUseBrake(false);
+    setSelectedGear((prev) => {
+      if (prev !== null && legalGears.includes(prev)) return prev;
+      if (myCar && legalGears.includes(myCar.gear)) return myCar.gear;
+      return legalGears[0] ?? null;
+    });
+  }, [room?.seq, isMyTurn, legalGears.join(','), myCar?.gear]);
+
+  const actionsForSelectedGear = useMemo(() => {
+    if (selectedGear === null) return [];
+    return moveActions.filter(
+      (a) => a.gear === selectedGear && Boolean(a.useBrake) === useBrake,
+    );
+  }, [moveActions, selectedGear, useBrake]);
+
+  const canBrakeForSelectedGear = useMemo(() => {
+    if (selectedGear === null) return false;
+    return moveActions.some((a) => a.gear === selectedGear && a.useBrake === true);
+  }, [moveActions, selectedGear]);
+
+  const selectedAction = useMemo(
+    () => availableActions.find((a) => a.actionId === selectedActionId) ?? null,
+    [availableActions, selectedActionId],
+  );
+
+  function publishIntent(actionId: string | null) {
+    if (!session) return;
+    void client.setPilotIntent(session.token, actionId).catch(() => {
+      // Ephemeral preview errors are non-blocking.
+    });
+  }
+
+  function handleSelectGear(gear: number) {
+    setSelectedGear(gear);
+    setUseBrake(false);
+    setSelectedActionId(null);
+    publishIntent(null);
+  }
+
+  function handleToggleBrake() {
+    if (!canBrakeForSelectedGear) return;
+    setUseBrake((v) => !v);
+    setSelectedActionId(null);
+    publishIntent(null);
+  }
+
+  function handleSelectDirection(action: AvailableAction) {
+    setSelectedActionId(action.actionId);
+    setErrorMsg(null);
+    publishIntent(action.actionId);
+  }
+
+  async function submitAction(payload: PilotActionPayload) {
+    if (!session || !room) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await client.submitPilotAction(session.token, room.seq, payload);
+      setRoom(res.room);
+      setSelectedActionId(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Não foi possível enviar sua jogada.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
@@ -218,6 +340,7 @@ export function ControllerApp({
       clearSavedSession();
       setSession(null);
       setSelf(null);
+      setAvailableActions([]);
       setNameInput('');
       initializedFormRef.current = false;
       setBusy(false);
@@ -226,11 +349,17 @@ export function ControllerApp({
 
   const isLateVisitor = room !== null && room.phase !== 'lobby' && !self;
   const selfColor = self ? getCarColorSpec(self.color) : null;
+  const showWearTracks =
+    myCar !== null &&
+    room !== null &&
+    room.phase !== 'lobby' &&
+    room.phase !== 'seat_claim';
+  const activePilotCar = race?.cars.find((c) => c.pilotId === race.activePilotId) ?? null;
 
   return (
     <div className="vc-bg flex min-h-screen flex-col text-slate-50">
       {/* Cabeçalho Compacto (Variante C — Painel Grow Clássico) */}
-      <header className="flex items-center justify-between gap-2 border-b-2 border-[#dc2626] bg-[#0a1f3d] px-3 py-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b-2 border-[#dc2626] bg-[#0a1f3d] px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {selfColor ? (
             <span
@@ -242,37 +371,92 @@ export function ControllerApp({
               F-1
             </span>
           )}
-          <span className="truncate text-sm font-bold text-white">
-            {self ? self.name : 'Painel de Controle'}
-          </span>
+          <div className="min-w-0">
+            <div className="truncate text-[13px] leading-tight font-bold text-white">
+              {self ? self.name : 'Painel de Controle'}
+            </div>
+            {myCar && room && (
+              <div className="font-mono-tabular text-[11px] leading-tight font-bold text-blue-300">
+                P{myCar.position} · V{myCar.lap}/{room.settings.totalLaps}
+              </div>
+            )}
+          </div>
         </div>
 
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            connState === 'connected'
-              ? 'bg-emerald-500/20 text-emerald-300'
-              : 'bg-amber-500/20 text-amber-200'
-          }`}
-        >
-          {connState === 'connected'
-            ? 'Conectado'
-            : connState === 'reconnecting'
-              ? 'Reconectando...'
-              : 'Conectando...'}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {race && myCar && race.weather.currentWeather && (
+            <span
+              title={
+                myCar.tireMismatch
+                  ? 'Pneu inadequado ao clima atual (VL-1)'
+                  : `Clima: ${formatWeatherName(race.weather.currentWeather)}`
+              }
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                myCar.tireMismatch
+                  ? 'border-red-400 bg-red-950/80 text-red-200'
+                  : 'border-sky-400/50 bg-[#0f2940] text-sky-100'
+              }`}
+            >
+              {race.weather.currentWeather === 'rain' ? '🌧️' : '☀️'}
+            </span>
+          )}
+          {myCar && (
+            <span
+              title={myCar.reserveCar ? 'Carro Reserva disponível' : 'Sem Carro Reserva'}
+              className={`font-mono-tabular rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                myCar.reserveCar
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-slate-700/80 text-slate-400'
+              }`}
+            >
+              🛡️{myCar.reserveCar ? '1' : '0'}
+            </span>
+          )}
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              connState === 'connected'
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-amber-500/20 text-amber-200'
+            }`}
+          >
+            {connState === 'connected'
+              ? 'Conectado'
+              : connState === 'reconnecting'
+                ? 'Reconectando...'
+                : 'Conectando...'}
+          </span>
+        </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
-        {shutdownMsg && (
-          <div
-            role="alert"
-            className="rounded-xl border border-amber-400 bg-amber-950/90 p-3 text-sm text-amber-100"
-          >
+      {/* 4 Trilhas de Pinos SEMPRE visíveis no topo durante a corrida (Variante C) */}
+      {showWearTracks && myCar && (
+        <div className="mx-auto w-full max-w-md shrink-0">
+          <WearTracksBar wear={myCar.wear} tireType={myCar.tireType} carColor={myCar.color} />
+        </div>
+      )}
+
+      {shutdownMsg && (
+        <div
+          role="alert"
+          className="mx-auto mt-2 w-full max-w-md px-3"
+        >
+          <div className="rounded-xl border border-amber-400 bg-amber-950/90 p-3 text-sm text-amber-100">
             {shutdownMsg}
           </div>
-        )}
+        </div>
+      )}
 
-        {isLateVisitor ? (
+      {errorMsg && room && room.phase !== 'lobby' && (
+        <div role="alert" className="mx-auto mt-1 w-full max-w-md px-3">
+          <p className="rounded-lg border border-red-400/50 bg-red-950/80 px-3 py-1.5 text-xs font-semibold text-red-200">
+            {errorMsg}
+          </p>
+        </div>
+      )}
+
+      {/* Corpo principal conforme fase da Sala */}
+      {isLateVisitor ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
           <section className="flex flex-col items-center gap-4 rounded-2xl border border-white/15 bg-[#091529]/85 p-6 text-center shadow-xl">
             <h1 className="text-xl font-black text-white">Corrida em andamento</h1>
             <p className="text-sm text-blue-100">
@@ -286,7 +470,138 @@ export function ControllerApp({
               Abrir Tabuleiro
             </a>
           </section>
-        ) : (
+        </main>
+      ) : room && race && myCar && room.phase === 'starting' ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col overflow-y-auto">
+          <LaunchScreens
+            race={race}
+            myCar={myCar}
+            isMyTurn={isMyTurn}
+            busy={busy}
+            onChooseTire={(tireType) => void submitAction({ type: 'choose_tire', tireType })}
+            onRollLaunch={() => void submitAction({ type: 'roll_launch' })}
+          />
+        </main>
+      ) : room && race && myCar && room.phase === 'racing' ? (
+        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-between overflow-y-auto">
+          {isMyTurn ? (
+            <>
+              <main className="flex flex-1 flex-col gap-2 px-2.5 py-1.5">
+                <div className="flex items-center justify-between rounded-lg bg-emerald-600/25 px-2.5 py-1 text-[11px] font-black text-emerald-200">
+                  <span>● SUA VEZ DE PILOTAR</span>
+                  <span className="font-mono-tabular">
+                    Atual: {formatGear(myCar.gear)} · VL {formatGear(myCar.vl)}
+                  </span>
+                </div>
+
+                <GearArcSvg
+                  currentGear={myCar.gear}
+                  selectedGear={selectedGear}
+                  legalGears={legalGears}
+                  vl={myCar.vl}
+                  limiterGear={myCar.limiterGear}
+                  carColor={myCar.color}
+                  canBrake={canBrakeForSelectedGear}
+                  useBrake={useBrake}
+                  onSelectGear={handleSelectGear}
+                  onToggleBrake={handleToggleBrake}
+                />
+
+                <DirectionFan
+                  actionsForGear={actionsForSelectedGear}
+                  selectedActionId={selectedActionId}
+                  onSelectAction={handleSelectDirection}
+                />
+              </main>
+
+              <SlideToConfirm
+                selectedAction={selectedAction}
+                busy={busy}
+                onConfirm={(act) => {
+                  if (act.type === 'move' && act.gear !== undefined && act.direction !== undefined) {
+                    void submitAction({
+                      type: 'move',
+                      actionId: act.actionId,
+                      gear: act.gear,
+                      direction: act.direction,
+                      useBrake: Boolean(act.useBrake),
+                    });
+                  }
+                }}
+              />
+            </>
+          ) : (
+            <main className="flex flex-1 flex-col items-center justify-center p-4">
+              <div className="w-full rounded-2xl border border-white/15 bg-[#091529]/85 p-5 text-center shadow-xl">
+                <div className="text-3xl" aria-hidden="true">
+                  ⏳
+                </div>
+                <h1 className="mt-2 text-lg font-black text-white">
+                  {myCar.status === 'finished'
+                    ? `Você cruzou a Linha de Chegada em P${myCar.position}!`
+                    : myCar.status === 'abandoned'
+                      ? 'Seu carro sofreu Abandono'
+                      : `Vez de ${activePilotCar?.name ?? 'outro Piloto'}`}
+                </h1>
+                {activePilotCar && myCar.status !== 'finished' && myCar.status !== 'abandoned' && (
+                  <p className="mt-1 text-xs font-semibold text-blue-200">
+                    P{activePilotCar.position} · Marcha {formatGear(activePilotCar.gear)} · Volta{' '}
+                    {activePilotCar.lap}/{room.settings.totalLaps}
+                  </p>
+                )}
+                <p className="mt-3 text-xs text-blue-200/80">
+                  Suas 4 trilhas de pinos acima continuam atualizadas em tempo real.
+                </p>
+              </div>
+            </main>
+          )}
+        </div>
+      ) : room && race && myCar && room.phase === 'finished' ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 p-4">
+          <section className="rounded-2xl border border-amber-400/50 bg-[#091529]/90 p-5 text-center shadow-xl">
+            <div className="text-3xl" aria-hidden="true">
+              🏁
+            </div>
+            <h1 className="mt-1 text-xl font-black text-white">Corrida Encerrada</h1>
+            <p className="mt-1 text-sm font-bold text-amber-300">
+              Você terminou em P{myCar.position}!
+            </p>
+            <ol className="mt-4 space-y-1.5 text-left">
+              {race.standings.map((st) => {
+                const spec = getCarColorSpec(st.color);
+                return (
+                  <li
+                    key={st.pilotId}
+                    className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs ${
+                      st.pilotId === myCar.pilotId
+                        ? 'border border-amber-400 bg-amber-950/35'
+                        : 'bg-[#0d2244]/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular font-black text-amber-300">
+                        P{st.position}
+                      </span>
+                      <span
+                        className="h-3 w-3 rounded-full border border-white/80"
+                        style={{ backgroundColor: spec.hex }}
+                      />
+                      <span className="font-bold text-white">{st.name}</span>
+                    </div>
+                    <span className="font-mono-tabular text-blue-200">
+                      {st.status === 'abandoned'
+                        ? 'Abandono'
+                        : `${st.lap}/${room.settings.totalLaps} voltas`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        </main>
+      ) : (
+        /* Lobby View */
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
           <section className="flex flex-col gap-4 rounded-2xl border border-white/15 bg-[#091529]/85 p-4 shadow-xl">
             <div>
               <h1 className="text-lg font-black text-white">
@@ -380,62 +695,62 @@ export function ControllerApp({
               </button>
             )}
           </section>
-        )}
 
-        {/* Lista da Sala no celular */}
-        {room && (
-          <section className="rounded-2xl border border-white/10 bg-[#091529]/70 p-4">
-            <h2 className="mb-2 text-xs font-bold tracking-wider text-blue-300 uppercase">
-              Pilotos na Sala ({room.pilots.length}/6)
-            </h2>
-            {room.pilots.length === 0 ? (
-              <p className="text-xs text-blue-200/70">Nenhum Piloto conectado ainda.</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {room.pilots.map((p) => {
-                  const spec = getCarColorSpec(p.color);
-                  return (
-                    <li
-                      key={p.id}
-                      className="flex items-center justify-between rounded-lg bg-[#0d2244]/80 px-2.5 py-1.5 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-3 w-3 rounded-full border border-white/80"
-                          style={{ backgroundColor: spec.hex }}
-                        />
-                        <span className="font-bold text-white">
-                          {p.name}
-                          {self?.pilotId === p.id ? ' (você)' : ''}
-                        </span>
-                      </div>
-                      <span
-                        className={
-                          p.connected ? 'text-emerald-300' : 'text-amber-300'
-                        }
+          {/* Lista da Sala no celular */}
+          {room && (
+            <section className="rounded-2xl border border-white/10 bg-[#091529]/70 p-4">
+              <h2 className="mb-2 text-xs font-bold tracking-wider text-blue-300 uppercase">
+                Pilotos na Sala ({room.pilots.length}/6)
+              </h2>
+              {room.pilots.length === 0 ? (
+                <p className="text-xs text-blue-200/70">Nenhum Piloto conectado ainda.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {room.pilots.map((p) => {
+                    const spec = getCarColorSpec(p.color);
+                    return (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between rounded-lg bg-[#0d2244]/80 px-2.5 py-1.5 text-xs"
                       >
-                        {p.connected ? 'Conectado' : 'Desconectado'}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        )}
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/80"
+                            style={{ backgroundColor: spec.hex }}
+                          />
+                          <span className="font-bold text-white">
+                            {p.name}
+                            {self?.pilotId === p.id ? ' (você)' : ''}
+                          </span>
+                        </div>
+                        <span
+                          className={
+                            p.connected ? 'text-emerald-300' : 'text-amber-300'
+                          }
+                        >
+                          {p.connected ? 'Conectado' : 'Desconectado'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
 
-        <footer className="mt-auto flex items-center justify-center gap-4 pt-2 text-xs text-blue-200/70">
-          <a href="/" className="hover:text-white">
-            Tabuleiro
-          </a>
-          <a href="/about" className="hover:text-white">
-            Regras
-          </a>
-          <a href="/guide" className="hover:text-white">
-            Ajuda
-          </a>
-        </footer>
-      </main>
+          <footer className="mt-auto flex items-center justify-center gap-4 pt-2 text-xs text-blue-200/70">
+            <a href="/" className="hover:text-white">
+              Tabuleiro
+            </a>
+            <a href="/about" className="hover:text-white">
+              Regras
+            </a>
+            <a href="/guide" className="hover:text-white">
+              Ajuda
+            </a>
+          </footer>
+        </main>
+      )}
     </div>
   );
 }

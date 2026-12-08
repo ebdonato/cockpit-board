@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/ebdonato/cockpit-board/internal/engine"
+	"github.com/ebdonato/cockpit-board/internal/track"
 )
 
 const (
@@ -66,7 +69,7 @@ type Clock interface {
 // RealClock delegates to the standard library time package.
 type RealClock struct{}
 
-func (RealClock) Now() time.Time                         { return time.Now() }
+func (RealClock) Now() time.Time                            { return time.Now() }
 func (RealClock) AfterFunc(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) }
 
 // WeatherDeckConfig defines the 12-card weather deck ratio.
@@ -92,6 +95,19 @@ func DefaultSettings() Settings {
 		MaxTurnAngleDeg: 60,
 		TurnOrder:       TurnOrderFixed,
 		FinishRule:      FinishRuleAllFinish,
+	}
+}
+
+func (s Settings) toEngineSettings() engine.Settings {
+	return engine.Settings{
+		TotalLaps: s.TotalLaps,
+		WeatherDeck: engine.WeatherDeckConfig{
+			Sun:  s.WeatherDeck.Sun,
+			Rain: s.WeatherDeck.Rain,
+		},
+		MaxTurnAngleDeg: s.MaxTurnAngleDeg,
+		TurnOrder:       engine.TurnOrderMode(s.TurnOrder),
+		FinishRule:      engine.FinishRule(s.FinishRule),
 	}
 }
 
@@ -134,6 +150,13 @@ type JoinResult struct {
 	Pilot   PilotSummary `json:"pilot"`
 }
 
+// ActionResult is returned when a Piloto executes a race command.
+type ActionResult struct {
+	Seq    int      `json:"seq"`
+	Room   Snapshot `json:"room"`
+	Events []Event  `json:"events"`
+}
+
 // HostExtras carries host-only metadata on authenticated host WS frames.
 type HostExtras struct {
 	CanUndo   bool `json:"canUndo"`
@@ -154,15 +177,131 @@ type Snapshot struct {
 }
 
 // Event is a typed domain event emitted alongside a state_update.
+// Pointer fields ensure required zero/false values serialize explicitly while non-applicable fields stay omitted.
 type Event struct {
-	Type      string    `json:"type"`
-	PilotID   string    `json:"pilotId,omitempty"`
-	Name      string    `json:"name,omitempty"`
-	Color     string    `json:"color,omitempty"`
-	Settings  *Settings `json:"settings,omitempty"`
-	TrackID   string    `json:"trackId,omitempty"`
-	TrackName string    `json:"trackName,omitempty"`
-	TrackHash string    `json:"trackHash,omitempty"`
+	Type               string             `json:"type"`
+	PilotID            string             `json:"pilotId,omitempty"`
+	Name               string             `json:"name,omitempty"`
+	Color              string             `json:"color,omitempty"`
+	Settings           *Settings          `json:"settings,omitempty"`
+	TrackID            string             `json:"trackId,omitempty"`
+	TrackName          string             `json:"trackName,omitempty"`
+	TrackHash          string             `json:"trackHash,omitempty"`
+	GridOrder          []string           `json:"gridOrder,omitempty"`
+	SunCount           *int               `json:"sunCount,omitempty"`
+	RainCount          *int               `json:"rainCount,omitempty"`
+	TireType           engine.TireType    `json:"tireType,omitempty"`
+	Weather            engine.WeatherType `json:"weather,omitempty"`
+	ActiveWeatherPoint *int               `json:"activeWeatherPoint,omitempty"`
+	TriggerLap         *int               `json:"triggerLap,omitempty"`
+	Initial            *bool              `json:"initial,omitempty"`
+	Dice               []int              `json:"dice,omitempty"`
+	Sum                *int               `json:"sum,omitempty"`
+	Launched           *bool              `json:"launched,omitempty"`
+	Gear               *int               `json:"gear,omitempty"`
+	UseBrake           *bool              `json:"useBrake,omitempty"`
+	Direction          *int               `json:"direction,omitempty"`
+	Steps              *int               `json:"steps,omitempty"`
+	From               *track.HexCoord    `json:"from,omitempty"`
+	To                 *track.HexCoord    `json:"to,omitempty"`
+	Path               []track.HexCoord   `json:"path,omitempty"`
+	Outcome            engine.Outcome     `json:"outcome,omitempty"`
+	CrossedFinish      *bool              `json:"crossedFinish,omitempty"`
+	WearDelta          *engine.WearDelta  `json:"wearDelta,omitempty"`
+	Lap                *int               `json:"lap,omitempty"`
+	TotalLaps          *int               `json:"totalLaps,omitempty"`
+	TiresWearDelta     *int               `json:"tiresWearDelta,omitempty"`
+	FinishedRace       *bool              `json:"finishedRace,omitempty"`
+	Standings          []engine.Standing  `json:"standings,omitempty"`
+	Reason             string             `json:"reason,omitempty"`
+}
+
+func fromEngineEvents(src []engine.Event) []Event {
+	out := make([]Event, 0, len(src))
+	for _, ev := range src {
+		e := Event{
+			Type:      ev.Type,
+			PilotID:   ev.PilotID,
+			GridOrder: ev.GridOrder,
+			TireType:  ev.TireType,
+			Weather:   ev.Weather,
+			Dice:      ev.Dice,
+			Gear:      ev.Gear,
+			Direction: ev.Direction,
+			Steps:     ev.Steps,
+			From:      ev.From,
+			To:        ev.To,
+			Path:      ev.Path,
+			Outcome:   ev.Outcome,
+			WearDelta: ev.WearDelta,
+			Standings: ev.Standings,
+			Reason:    ev.Reason,
+		}
+		switch ev.Type {
+		case "race_started":
+			sun, rain := ev.SunCount, ev.RainCount
+			e.SunCount = &sun
+			e.RainCount = &rain
+		case "weather_routine":
+			sun, rain := ev.SunCount, ev.RainCount
+			wp, tl := ev.ActiveWeatherPoint, ev.TriggerLap
+			init := ev.Initial
+			e.SunCount = &sun
+			e.RainCount = &rain
+			e.ActiveWeatherPoint = &wp
+			e.TriggerLap = &tl
+			e.Initial = &init
+		case "launch_rolled":
+			sum := ev.Sum
+			launched := ev.Launched
+			cf := ev.CrossedFinish
+			e.Sum = &sum
+			e.Launched = &launched
+			e.CrossedFinish = &cf
+		case "car_moved":
+			if ev.UseBrake {
+				b := true
+				e.UseBrake = &b
+			}
+			if e.Path == nil {
+				e.Path = []track.HexCoord{}
+			}
+		case "lap_completed":
+			lap, total, wear := ev.Lap, ev.TotalLaps, ev.TiresWearDelta
+			fin := ev.FinishedRace
+			e.Lap = &lap
+			e.TotalLaps = &total
+			e.TiresWearDelta = &wear
+			e.FinishedRace = &fin
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// IntentPreview carries authoritative precomputed trajectory & outcome data for the Board.
+type IntentPreview struct {
+	Type              engine.ActionType `json:"type"`
+	TireType          engine.TireType   `json:"tireType,omitempty"`
+	Gear              *int              `json:"gear,omitempty"`
+	UseBrake          bool              `json:"useBrake,omitempty"`
+	Direction         *int              `json:"direction,omitempty"`
+	RelativeAngleDeg  *int              `json:"relativeAngleDeg,omitempty"`
+	Steps             *int              `json:"steps,omitempty"`
+	From              *track.HexCoord   `json:"from,omitempty"`
+	Path              []track.HexCoord  `json:"path,omitempty"`
+	Destination       *track.HexCoord   `json:"destination,omitempty"`
+	Outcome           engine.Outcome    `json:"outcome,omitempty"`
+	CausesAbandonment bool              `json:"causesAbandonment,omitempty"`
+	GravelExitTo      *track.HexCoord   `json:"gravelExitTo,omitempty"`
+}
+
+// IntentEvent is broadcast outside seq when a pilot selects or clears a draft intent.
+type IntentEvent struct {
+	Type     string         `json:"type"`
+	PilotID  string         `json:"pilotId"`
+	ActionID *string        `json:"actionId"`
+	Preview  *IntentPreview `json:"preview,omitempty"`
 }
 
 // PresenceEvent is broadcast outside seq when a pilot's connected status changes.
@@ -179,10 +318,11 @@ type StateUpdateNotification struct {
 	Events []Event
 }
 
-// Notification is delivered to Room subscribers (either StateUpdate or Presence).
+// Notification is delivered to Room subscribers (StateUpdate, Presence, or Intent).
 type Notification struct {
 	StateUpdate *StateUpdateNotification
 	Presence    *PresenceEvent
+	Intent      *IntentEvent
 }
 
 // DomainError carries HTTP status, machine code (UPPER_SNAKE), and PT-BR user message.
@@ -203,4 +343,19 @@ func newDomainError(status int, code, msg string) *DomainError {
 
 func errRoomNotInLobby(msg string) *DomainError {
 	return newDomainError(http.StatusConflict, "ROOM_NOT_IN_LOBBY", msg)
+}
+
+func wrapEngineError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if ee, ok := err.(*engine.EngineError); ok {
+		return &DomainError{
+			HTTPStatus: ee.HTTPStatus,
+			Code:       ee.Code,
+			Message:    ee.Message,
+			Details:    ee.Details,
+		}
+	}
+	return newDomainError(http.StatusInternalServerError, "ENGINE_ERROR", err.Error())
 }

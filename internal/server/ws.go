@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/ebdonato/cockpit-board/internal/engine"
 	"github.com/ebdonato/cockpit-board/internal/room"
 )
 
@@ -19,21 +20,21 @@ type wsClientFrame struct {
 }
 
 type wsSnapshotFrame struct {
-	Type             string           `json:"type"`
-	Room             room.Snapshot    `json:"room"`
-	Self             *room.PilotView  `json:"self,omitempty"`
-	AvailableActions []any            `json:"availableActions,omitempty"`
-	Host             *room.HostExtras `json:"host,omitempty"`
+	Type             string                   `json:"type"`
+	Room             room.Snapshot            `json:"room"`
+	Self             *room.PilotView          `json:"self,omitempty"`
+	AvailableActions []engine.AvailableAction `json:"availableActions,omitempty"`
+	Host             *room.HostExtras         `json:"host,omitempty"`
 }
 
 type wsStateUpdateFrame struct {
-	Type             string           `json:"type"`
-	Seq              int              `json:"seq"`
-	Room             room.Snapshot    `json:"room"`
-	Events           []room.Event     `json:"events"`
-	Self             *room.PilotView  `json:"self,omitempty"`
-	AvailableActions []any            `json:"availableActions,omitempty"`
-	Host             *room.HostExtras `json:"host,omitempty"`
+	Type             string                   `json:"type"`
+	Seq              int                      `json:"seq"`
+	Room             room.Snapshot            `json:"room"`
+	Events           []room.Event             `json:"events"`
+	Self             *room.PilotView          `json:"self,omitempty"`
+	AvailableActions []engine.AvailableAction `json:"availableActions,omitempty"`
+	Host             *room.HostExtras         `json:"host,omitempty"`
 }
 
 type wsAuthOKFrame struct {
@@ -233,12 +234,12 @@ func (s *Server) sendSnapshotToClient(client *wsClient) {
 		Type: "snapshot",
 		Room: snap,
 	}
-	s.attachRoleFields(client, &frame.Self, &frame.Host)
+	s.attachRoleFields(client, &frame.Self, &frame.AvailableActions, &frame.Host)
 	raw, _ := json.Marshal(frame)
 	client.enqueue(raw)
 }
 
-func (s *Server) attachRoleFields(client *wsClient, selfOut **room.PilotView, hostOut **room.HostExtras) {
+func (s *Server) attachRoleFields(client *wsClient, selfOut **room.PilotView, actionsOut *[]engine.AvailableAction, hostOut **room.HostExtras) {
 	client.mu.Lock()
 	role := client.role
 	token := client.pilotToken
@@ -248,6 +249,11 @@ func (s *Server) attachRoleFields(client *wsClient, selfOut **room.PilotView, ho
 	case "pilot":
 		if view, ok := s.room.AuthenticatePilot(token); ok {
 			*selfOut = &view
+			acts := s.room.AvailableActionsForPilotID(view.PilotID)
+			if acts == nil {
+				acts = []engine.AvailableAction{}
+			}
+			*actionsOut = acts
 		} else {
 			// Token was invalidated (e.g. removed by host or unlinked).
 			client.mu.Lock()
@@ -291,6 +297,14 @@ func (s *Server) handleRoomNotification(n room.Notification) {
 		return
 	}
 
+	if n.Intent != nil {
+		raw, _ := json.Marshal(n.Intent)
+		for _, c := range clients {
+			c.enqueue(raw)
+		}
+		return
+	}
+
 	if n.StateUpdate != nil {
 		events := n.StateUpdate.Events
 		if events == nil {
@@ -303,7 +317,7 @@ func (s *Server) handleRoomNotification(n room.Notification) {
 				Room:   n.StateUpdate.Room,
 				Events: events,
 			}
-			s.attachRoleFields(c, &frame.Self, &frame.Host)
+			s.attachRoleFields(c, &frame.Self, &frame.AvailableActions, &frame.Host)
 			raw, _ := json.Marshal(frame)
 			c.enqueue(raw)
 		}
