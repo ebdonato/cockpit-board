@@ -217,10 +217,12 @@ type Event struct {
 	SunCount           *int               `json:"sunCount,omitempty"`
 	RainCount          *int               `json:"rainCount,omitempty"`
 	TireType           engine.TireType    `json:"tireType,omitempty"`
-	Weather            engine.WeatherType `json:"weather,omitempty"`
-	ActiveWeatherPoint *int               `json:"activeWeatherPoint,omitempty"`
-	TriggerLap         *int               `json:"triggerLap,omitempty"`
-	Initial            *bool              `json:"initial,omitempty"`
+	Weather               engine.WeatherType `json:"weather,omitempty"`
+	ActiveWeatherPoint    *int               `json:"activeWeatherPoint,omitempty"`
+	TriggerLap            *int               `json:"triggerLap,omitempty"`
+	Initial               *bool              `json:"initial,omitempty"`
+	TriggeredByPilotID    string             `json:"triggeredByPilotId,omitempty"`
+	TriggeredWeatherPoint *int               `json:"triggeredWeatherPoint,omitempty"`
 	Dice               []int              `json:"dice,omitempty"`
 	Sum                *int               `json:"sum,omitempty"`
 	Launched           *bool              `json:"launched,omitempty"`
@@ -249,9 +251,15 @@ type Event struct {
 	Standings           []engine.Standing `json:"standings,omitempty"`
 	Reason              string            `json:"reason,omitempty"`
 	Phase               Phase             `json:"phase,omitempty"`
-	RevertedSeq         *int              `json:"revertedSeq,omitempty"`
-	UndoDepth           *int              `json:"undoDepth,omitempty"`
-	RevertedEventsCount *int              `json:"revertedEventsCount,omitempty"`
+	RevertedSeq           *int               `json:"revertedSeq,omitempty"`
+	UndoDepth             *int               `json:"undoDepth,omitempty"`
+	RevertedEventsCount   *int               `json:"revertedEventsCount,omitempty"`
+	PitAction             string             `json:"pitAction,omitempty"`
+	RepairTrack           engine.RepairTrack `json:"repairTrack,omitempty"`
+	RepairKind            engine.RepairKind  `json:"repairKind,omitempty"`
+	WearBefore            *int               `json:"wearBefore,omitempty"`
+	WearAfter             *int               `json:"wearAfter,omitempty"`
+	Released              *bool              `json:"released,omitempty"`
 }
 
 func fromEngineEvents(src []engine.Event) []Event {
@@ -277,6 +285,12 @@ func fromEngineEvents(src []engine.Event) []Event {
 			GravelDir:       ev.GravelDir,
 			Standings:       ev.Standings,
 			Reason:          ev.Reason,
+			PitAction:       ev.PitAction,
+			RepairTrack:     ev.RepairTrack,
+			RepairKind:      ev.RepairKind,
+			WearBefore:      ev.WearBefore,
+			WearAfter:       ev.WearAfter,
+			Released:        ev.Released,
 		}
 		switch ev.Type {
 		case "race_started":
@@ -292,6 +306,13 @@ func fromEngineEvents(src []engine.Event) []Event {
 			e.ActiveWeatherPoint = &wp
 			e.TriggerLap = &tl
 			e.Initial = &init
+			if ev.TriggeredByPilotID != "" {
+				e.TriggeredByPilotID = ev.TriggeredByPilotID
+			}
+			if ev.TriggeredWeatherPoint > 0 {
+				twp := ev.TriggeredWeatherPoint
+				e.TriggeredWeatherPoint = &twp
+			}
 		case "launch_rolled":
 			sum := ev.Sum
 			launched := ev.Launched
@@ -340,9 +361,11 @@ func fromEngineEvents(src []engine.Event) []Event {
 
 // IntentPreview carries authoritative precomputed trajectory & outcome data for the Board.
 type IntentPreview struct {
-	Type              engine.ActionType `json:"type"`
-	TireType          engine.TireType   `json:"tireType,omitempty"`
-	Gear              *int              `json:"gear,omitempty"`
+	Type              engine.ActionType  `json:"type"`
+	TireType          engine.TireType    `json:"tireType,omitempty"`
+	RepairTrack       engine.RepairTrack `json:"repairTrack,omitempty"`
+	RepairKind        engine.RepairKind  `json:"repairKind,omitempty"`
+	Gear              *int               `json:"gear,omitempty"`
 	UseBrake          bool              `json:"useBrake,omitempty"`
 	Direction         *int              `json:"direction,omitempty"`
 	RelativeAngleDeg  *int              `json:"relativeAngleDeg,omitempty"`

@@ -1,0 +1,11 @@
+{
+  "type": "weather_routine",
+  "weather": "rain",
+  "activeWeatherPoint": 6,
+  "triggerLap": 2,
+  "sunCount": 4,
+  "rainCount": 6,
+  "initial": false,
+  "triggeredByPilotId": "pilot-1",
+  "triggeredWeatherPoint": 6
+}

@@ -347,6 +347,8 @@ func (r *Room) SetPilotIntent(token string, actionID *string) (IntentEvent, erro
 	preview := &IntentPreview{
 		Type:              matched.Type,
 		TireType:          matched.TireType,
+		RepairTrack:       matched.RepairTrack,
+		RepairKind:        matched.RepairKind,
 		Gear:              matched.Gear,
 		UseBrake:          matched.UseBrake,
 		Direction:         matched.Direction,

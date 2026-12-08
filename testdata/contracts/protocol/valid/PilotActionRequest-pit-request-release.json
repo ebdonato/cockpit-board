@@ -1,0 +1,8 @@
+{
+  "expectedSeq": 20,
+  "action": {
+    "type": "pit_request_release",
+    "actionId": "pit-release-d4",
+    "direction": 4
+  }
+}

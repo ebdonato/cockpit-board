@@ -1,0 +1,10 @@
+{
+  "type": "pit_action",
+  "pilotId": "pilot-1",
+  "pitAction": "pit_repair",
+  "repairTrack": "suspension",
+  "repairKind": "slow",
+  "wearBefore": 7,
+  "wearAfter": 4,
+  "to": { "q": 3, "r": -8 }
+}

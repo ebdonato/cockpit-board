@@ -162,6 +162,8 @@ func AvailableActions(lt *track.LoadedTrack, state *RaceState, pilotID string) [
 			return computeGravelReturnActions(lt, state, car)
 		case CarStatusOilSpin:
 			return computeOilStraightenActions(car)
+		case CarStatusPitStopped:
+			return computePitStoppedActions(lt, state, car)
 		}
 		if acts, handled := computeOilBlockedExitActions(lt, state, car); handled {
 			return acts
@@ -209,14 +211,16 @@ func ApplyAction(lt *track.LoadedTrack, state *RaceState, pilotID string, action
 		}
 		switch car.Status {
 		case CarStatusGravel:
-			return applyGravelTurnAction(lt, next, car, action)
+			return applyGravelTurnAction(lt, next, car, action, rng)
 		case CarStatusOilSpin:
 			return applyOilStraightenAction(lt, next, car, action)
+		case CarStatusPitStopped:
+			return applyPitStoppedAction(lt, next, car, action, rng)
 		}
 		if action.Type == ActionStayStopped {
 			return applyOilStayStoppedAction(lt, next, car)
 		}
-		return applyMoveAction(lt, next, pilotID, action)
+		return applyMoveAction(lt, next, pilotID, action, rng)
 	default:
 		return nil, nil, errConflict("INVALID_PHASE", "Não é possível executar ações nesta fase da Sala.")
 	}
@@ -273,6 +277,69 @@ func executeWeatherRoutine(state *RaceState, rng RNG, initial bool, triggerLap i
 		RainCount:          state.Weather.RainCount,
 		Initial:            initial,
 	}
+}
+
+func isAtOrPastWeatherPoint(lt *track.LoadedTrack, h track.HexCoord, wp int) bool {
+	if lt == nil || wp < 1 || wp > 6 {
+		return false
+	}
+	if cellWP, ok := lt.Derived.WeatherPointByCell[h]; ok && cellWP == wp {
+		return true
+	}
+	if thresh, ok := lt.WeatherThreshold(wp); ok {
+		if prog, ok := lt.ProgressOf(h); ok && prog >= thresh {
+			return true
+		}
+	}
+	return false
+}
+
+// maybeTriggerWeatherRoutine evaluates A-05 after a car moves:
+// If the car is the leader (A-15) and reached or crossed the active Ponto Meteorológico
+// on a lap >= triggerLap (including through Boxes in parallel), reshuffles the 10 public cards,
+// updates current weather & VL, draws the next point (1..6), and schedules triggerLap to the
+// next lap if the newly drawn point is already reached/passed by the leader on this lap.
+func maybeTriggerWeatherRoutine(lt *track.LoadedTrack, state *RaceState, car *CarState, crossedWP bool, rng RNG) *Event {
+	if lt == nil || state == nil || car == nil {
+		return nil
+	}
+	if state.Phase == PhaseFinished || car.Status == CarStatusAbandoned || car.Status == CarStatusFinished || !car.Started {
+		return nil
+	}
+	activeWP := state.Weather.ActiveWeatherPoint
+	if activeWP < 1 || activeWP > 6 {
+		return nil
+	}
+
+	standings := RankStandings(lt, state)
+	if len(standings) == 0 || standings[0].PilotID != car.PilotID {
+		return nil
+	}
+
+	currHex := track.HexCoord{Q: car.Q, R: car.R}
+	currentLap := car.Lap + 1
+	triggered := crossedWP
+	if !triggered && currentLap >= state.Weather.TriggerLap && isAtOrPastWeatherPoint(lt, currHex, activeWP) {
+		triggered = true
+	}
+	if !triggered {
+		return nil
+	}
+
+	prevWP := activeWP
+	evt := executeWeatherRoutine(state, rng, false, currentLap)
+	nextWP := state.Weather.ActiveWeatherPoint
+
+	// A-05: If the newly drawn Ponto Meteorológico was already reached or passed by the leader
+	// on the current lap, defer its trigger to the next lap (currentLap + 1).
+	if isAtOrPastWeatherPoint(lt, currHex, nextWP) {
+		state.Weather.TriggerLap = currentLap + 1
+		evt.TriggerLap = currentLap + 1
+	}
+
+	evt.TriggeredByPilotID = car.PilotID
+	evt.TriggeredWeatherPoint = prevWP
+	return &evt
 }
 
 func applyRollLaunch(lt *track.LoadedTrack, state *RaceState, pilotID string, action ActionInput, rng RNG) (*RaceState, []Event, error) {
@@ -833,7 +900,7 @@ func computeGravelReturnActions(lt *track.LoadedTrack, state *RaceState, car *Ca
 	return actions
 }
 
-func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarState, action ActionInput) (*RaceState, []Event, error) {
+func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarState, action ActionInput, rng RNG) (*RaceState, []Event, error) {
 	legal := computeGravelReturnActions(lt, state, car)
 	exitHex := track.HexCoord{Q: car.Q, R: car.R}
 	if car.GravelExitHex != nil {
@@ -965,6 +1032,12 @@ func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarStat
 			PilotID: car.PilotID,
 			To:      &toCopy,
 		})
+	} else if car.Status != CarStatusAbandoned {
+		if destCell, ok := lt.CellAt(dest); ok && destCell.Surface == "pit" {
+			car.Status = CarStatusPit
+		} else {
+			car.Status = CarStatusRacing
+		}
 	}
 
 	if checkRaceFinished(lt, state, matched.FinishesRace) {
@@ -974,6 +1047,10 @@ func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarStat
 			Reason:    state.FinishReason,
 		})
 		return state, events, nil
+	}
+
+	if wEvt := maybeTriggerWeatherRoutine(lt, state, car, matched.TriggersWeatherPoint, rng); wEvt != nil {
+		events = append(events, *wEvt)
 	}
 
 	advanceRacingTurn(lt, state)
@@ -1276,7 +1353,7 @@ func simulateMove(lt *track.LoadedTrack, state *RaceState, car *CarState, gear i
 	}
 }
 
-func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, action ActionInput) (*RaceState, []Event, error) {
+func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, action ActionInput, rng RNG) (*RaceState, []Event, error) {
 	if action.Type != ActionMove {
 		return nil, nil, errBadRequest("INVALID_ACTION", "Ação inválida para o turno atual de corrida.")
 	}
@@ -1443,6 +1520,23 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 		car.Status = CarStatusFinished
 		state.FinishOrder = append(state.FinishOrder, car.PilotID)
 		car.FinishOrder = len(state.FinishOrder)
+	} else if car.Status != CarStatusAbandoned && car.Status != CarStatusGravel && car.Status != CarStatusOilSpin {
+		if destCell, ok := lt.CellAt(sim.destination); ok && destCell.Surface == "pit" {
+			if car.Gear == 0 {
+				car.Status = CarStatusPitStopped
+				pitTo := sim.destination
+				events = append(events, Event{
+					Type:      "pit_action",
+					PilotID:   pilotID,
+					PitAction: "entered_pit_stop",
+					To:        &pitTo,
+				})
+			} else {
+				car.Status = CarStatusPit
+			}
+		} else {
+			car.Status = CarStatusRacing
+		}
 	}
 
 	// Check race finish rule.
@@ -1453,6 +1547,11 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 			Reason:    state.FinishReason,
 		})
 		return state, events, nil
+	}
+
+	// A-05: In-race Rotina Meteorológica when the leader reaches/crosses active Ponto Meteorológico.
+	if wEvt := maybeTriggerWeatherRoutine(lt, state, car, sim.action.TriggersWeatherPoint, rng); wEvt != nil {
+		events = append(events, *wEvt)
 	}
 
 	// Advance turn / complete round (A-04).

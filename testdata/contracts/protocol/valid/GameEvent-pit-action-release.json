@@ -1,0 +1,11 @@
+{
+  "type": "pit_action",
+  "pilotId": "pilot-1",
+  "pitAction": "pit_request_release",
+  "dice": [2, 6],
+  "released": true,
+  "direction": 4,
+  "from": { "q": 0, "r": -8 },
+  "to": { "q": 0, "r": -9 },
+  "outcome": "track"
+}

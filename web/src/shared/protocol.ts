@@ -28,6 +28,13 @@ export type CarStatus =
   | 'abandoned';
 
 export type MoveOutcome = 'track' | 'boxes' | 'oil' | 'gravel' | 'collision' | 'finish';
+export type RepairTrack = 'suspension' | 'tires' | 'spoiler' | 'brakes';
+export type RepairKind = 'fast' | 'slow';
+export type PitActionKind =
+  | 'entered_pit_stop'
+  | 'pit_repair'
+  | 'pit_change_tire'
+  | 'pit_request_release';
 
 export type ActionType =
   | 'choose_tire'
@@ -168,6 +175,10 @@ export interface AvailableAction {
   actionId: string;
   type: ActionType;
   tireType?: TireType;
+  repairTrack?: RepairTrack;
+  repairKind?: RepairKind;
+  repairTargetValue?: number;
+  pitExitBlocked?: boolean;
   gear?: number;
   useBrake?: boolean;
   direction?: number;
@@ -192,6 +203,8 @@ export interface AvailableAction {
 export interface IntentPreview {
   type: ActionType | string;
   tireType?: TireType;
+  repairTrack?: RepairTrack;
+  repairKind?: RepairKind;
   gear?: number;
   useBrake?: boolean;
   direction?: number;
@@ -210,6 +223,7 @@ export interface PilotActionPayload {
   type: ActionType;
   actionId?: string;
   tireType?: 'slick' | 'rain';
+  repairTrack?: RepairTrack;
   gear?: number;
   direction?: number;
   useBrake?: boolean;
@@ -484,6 +498,25 @@ export type GameEvent =
       sunCount: number;
       rainCount: number;
       initial?: boolean;
+      triggeredByPilotId?: string;
+      triggeredWeatherPoint?: number;
+    }
+  | {
+      type: 'pit_action';
+      pilotId: string;
+      pitAction: PitActionKind;
+      repairTrack?: RepairTrack;
+      repairKind?: RepairKind;
+      wearBefore?: number;
+      wearAfter?: number;
+      tireType?: 'slick' | 'rain';
+      dice?: [number, number] | number[];
+      released?: boolean;
+      direction?: number;
+      from?: HexCoord;
+      to?: HexCoord;
+      outcome?: MoveOutcome;
+      reason?: string;
     }
   | {
       type: 'launch_rolled';
