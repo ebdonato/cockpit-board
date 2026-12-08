@@ -627,6 +627,12 @@ func (s *Server) handlePilotAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+var officialIconContentTypes = map[string]string{
+	"/favicon.svg":          "image/svg+xml",
+	"/favicon.ico":          "image/x-icon",
+	"/apple-touch-icon.png": "image/png",
+}
+
 var mpaEntrypoints = map[string]string{
 	"/":        "index.html",
 	"/play":    "play.html",
@@ -649,6 +655,18 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 	if hasRawTraversal(r) {
 		writeError(w, http.StatusForbidden, "PATH_TRAVERSAL_BLOCKED", "Acesso fora do diretório permitido bloqueado.", nil)
 		return
+	}
+
+	// Official shared favicons (always available from embedded single-source icons)
+	if ct, ok := officialIconContentTypes[r.URL.Path]; ok {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if data, err := fs.ReadFile(assets.WebIconsFS(), name); err == nil {
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
 	}
 
 	// Replaceable board slot (/) with safe fallback to official built-in HTML
@@ -738,7 +756,7 @@ func (s *Server) serveOfficialHTML(w http.ResponseWriter, target string, noStore
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Cockpit Digital</title></head><body><h1>Cockpit Digital</h1><p>Interface web ainda não compilada. Execute <code>bun run build</code> em <code>web/</code> antes de compilar o executável Go.</p></body></html>")
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\" /><link rel=\"icon\" type=\"image/x-icon\" href=\"/favicon.ico\" sizes=\"any\" /><title>Cockpit Digital</title></head><body><h1>Cockpit Digital</h1><p>Interface web ainda não compilada. Execute <code>bun run build</code> em <code>web/</code> antes de compilar o executável Go.</p></body></html>")
 }
 
 func decodeStrictJSON(body io.Reader, dst any) error {

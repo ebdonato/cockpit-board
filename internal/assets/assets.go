@@ -30,3 +30,12 @@ func WebDistFS() fs.FS {
 	}
 	return sub
 }
+
+// WebIconsFS returns a filesystem rooted at web/public/ containing the shared icon files.
+func WebIconsFS() fs.FS {
+	sub, err := fs.Sub(cockpit.WebIconsFS, "web/public")
+	if err != nil {
+		panic("embedded web/public icons missing: " + err.Error())
+	}
+	return sub
+}

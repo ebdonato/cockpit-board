@@ -1,0 +1,268 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão sem prefixo v (ex.: 1.0.0) para dry-run manual'
+        required: true
+        default: '0.1.0-rc.1'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verificação completa & Playwright E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Go vet & race tests
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Web typecheck, tests & MPA build
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test
+          bun run build
+
+      - name: Build Linux binary for E2E
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w -X main.version=release-check" -o ./cockpit ./cmd/cockpit
+
+      - name: Run Playwright E2E against real compiled binary
+        working-directory: e2e
+        env:
+          COCKPIT_BINARY: ${{ github.workspace }}/cockpit
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+          bunx playwright test
+
+  build-artifacts:
+    name: Empacotar os 5 alvos oficiais & SHA256SUMS
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          else
+            VERSION="${{ github.event.inputs.version }}"
+            VERSION="${VERSION#v}"
+            TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build official MPA bundle
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Embed release version into Windows .syso icon/version resource
+        run: go run ./tools/genicon --syso-only --version "${{ steps.meta.outputs.version }}"
+
+      - name: Cross-compile and package all 5 official targets (CGO_ENABLED=0)
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+
+          build_zip() {
+            local target="$1" goos="$2" goarch="$3" bin_name="$4"
+            local stage="stage-${target}"
+            rm -rf "${stage}"
+            mkdir -p "${stage}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+              -o "${stage}/${bin_name}" ./cmd/cockpit
+            if [[ "${goos}" != "windows" ]]; then
+              chmod 0755 "${stage}/${bin_name}"
+            fi
+            cp packaging/LEIA-ME.txt "${stage}/LEIA-ME.txt"
+            (cd "${stage}" && zip -q "../dist-release/cockpit-digital-v${VERSION}-${target}.zip" "${bin_name}" "LEIA-ME.txt")
+            rm -rf "${stage}"
+          }
+
+          build_targz() {
+            local target="$1" goos="$2" goarch="$3" bin_name="$4"
+            local stage="stage-${target}"
+            rm -rf "${stage}"
+            mkdir -p "${stage}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+              -o "${stage}/${bin_name}" ./cmd/cockpit
+            chmod 0755 "${stage}/${bin_name}"
+            cp packaging/LEIA-ME.txt "${stage}/LEIA-ME.txt"
+            tar -C "${stage}" -czf "dist-release/cockpit-digital-v${VERSION}-${target}.tar.gz" "${bin_name}" "LEIA-ME.txt"
+            rm -rf "${stage}"
+          }
+
+          build_zip   "windows-x64" "windows" "amd64" "cockpit.exe"
+          build_zip   "macos-arm64" "darwin"  "arm64" "cockpit"
+          build_zip   "macos-x64"   "darwin"  "amd64" "cockpit"
+          build_targz "linux-x64"   "linux"   "amd64" "cockpit"
+          build_targz "linux-arm64" "linux"   "arm64" "cockpit"
+
+          (cd dist-release && sha256sum cockpit-digital-* | sort -k2 > SHA256SUMS.txt)
+          cat dist-release/SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist-release/
+          retention-days: 7
+
+  smoke-release:
+    name: Smoke Test de Release (${{ matrix.target }})
+    needs: build-artifacts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-latest
+            archive_ext: zip
+            binary: cockpit.exe
+          - target: macos-arm64
+            os: macos-latest
+            archive_ext: zip
+            binary: cockpit
+          - target: linux-x64
+            os: ubuntu-latest
+            archive_ext: tar.gz
+            binary: cockpit
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository (for smoke test harness)
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist-release
+
+      - name: Extract and smoke test real release artifact (${{ matrix.target }})
+        shell: bash
+        env:
+          VERSION: ${{ needs.build-artifacts.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.archive_ext }}
+          BIN: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="dist-release/cockpit-digital-v${VERSION}-${TARGET}.${EXT}"
+          mkdir -p extracted
+          if [[ "${EXT}" == "zip" ]]; then
+            unzip -q "${ARCHIVE}" -d extracted
+          else
+            tar -xzf "${ARCHIVE}" -C extracted
+          fi
+
+          test -f "extracted/LEIA-ME.txt"
+          test -f "extracted/${BIN}"
+          if [[ "${TARGET}" != "windows-x64" ]]; then
+            test -x "extracted/${BIN}"
+          fi
+
+          go run ./tools/smoketest --binary "extracted/${BIN}" --expected-version "${VERSION}"
+
+  publish:
+    name: Publicar GitHub Release
+    needs: [build-artifacts, smoke-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist-release
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-artifacts.outputs.tag }}
+          VERSION: ${{ needs.build-artifacts.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<EOF
+          ## Cockpit Digital ${TAG} (Modo Fórmula 1)
+
+          Executável único autocontido (sem dependências externas) com **Tabuleiro**, **Painel de Controle** móvel, **Diretor de Prova** automático, **Pista** padrão Interlagos e contratos abertos JSON Schema.
+
+          ### Pacotes oficiais
+          - **Windows (x64):** \`cockpit-digital-v${VERSION}-windows-x64.zip\`
+          - **macOS (Apple Silicon / ARM64):** \`cockpit-digital-v${VERSION}-macos-arm64.zip\`
+          - **macOS (Intel / x64):** \`cockpit-digital-v${VERSION}-macos-x64.zip\`
+          - **Linux (x64):** \`cockpit-digital-v${VERSION}-linux-x64.tar.gz\`
+          - **Linux (ARM64):** \`cockpit-digital-v${VERSION}-linux-arm64.tar.gz\`
+          - **Checksums:** \`SHA256SUMS.txt\`
+
+          Cada pacote inclui o executável e o \`LEIA-ME.txt\` com instruções rápidas para Windows SmartScreen, macOS Gatekeeper e permissão de execução no Linux.
+          EOF
+          )
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist-release/* --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${TAG}" --notes "${NOTES}" --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${TAG}" dist-release/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Cockpit Digital ${TAG}" \
+              --notes "${NOTES}"
+          fi
