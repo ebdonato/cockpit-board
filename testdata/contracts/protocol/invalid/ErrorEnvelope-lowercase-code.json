@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "color_already_taken",
+    "message": "Código deve estar em UPPER_SNAKE."
+  }
+}

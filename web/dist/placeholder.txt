@@ -1,0 +1,1 @@
+Placeholder versionado para permitir que `go test` e `go build` compilem em checkout limpo antes de `bun run build` gerar o bundle MPA em `web/dist/`.

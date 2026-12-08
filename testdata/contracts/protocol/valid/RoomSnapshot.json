@@ -1,0 +1,28 @@
+{
+  "protocolVersion": 1,
+  "seq": 2,
+  "phase": "lobby",
+  "trackId": "interlagos-f1",
+  "trackName": "Interlagos (Grow F-1)",
+  "trackHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "settings": {
+    "totalLaps": 7,
+    "weatherDeck": {
+      "sun": 6,
+      "rain": 6
+    },
+    "maxTurnAngleDeg": 60,
+    "turnOrder": "fixed",
+    "finishRule": "all_finish"
+  },
+  "pilots": [
+    {
+      "id": "pilot-1",
+      "name": "Ayrton",
+      "color": "yellow",
+      "connected": true,
+      "seatClaimed": true
+    }
+  ],
+  "race": null
+}
