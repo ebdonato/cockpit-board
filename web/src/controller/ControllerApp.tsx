@@ -30,16 +30,34 @@ export interface ControllerAppProps {
   client?: CockpitClient;
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
+  initialTransferToken?: string | null;
+}
+
+function readTransferTokenFromLocation(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tok = params.get('transfer');
+    return tok && tok.trim().length > 0 ? tok.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export function ControllerApp({
   client: providedClient,
   wsUrl,
   webSocketFactory,
+  initialTransferToken,
 }: ControllerAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
+  const transferTokenRef = useRef<string | null>(
+    initialTransferToken !== undefined ? initialTransferToken : readTransferTokenFromLocation(),
+  );
 
   const [session, setSession] = useState<SavedPilotSession | null>(() => loadSavedSession());
+  const [claimingTransfer, setClaimingTransfer] = useState<boolean>(
+    () => Boolean(transferTokenRef.current),
+  );
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [self, setSelf] = useState<PilotView | null>(null);
   const [availableActions, setAvailableActions] = useState<AvailableAction[]>([]);
@@ -52,10 +70,64 @@ export function ControllerApp({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [undoBanner, setUndoBanner] = useState<string | null>(null);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
 
   const socketRef = useRef<CockpitSocket | null>(null);
   const initializedFormRef = useRef(false);
+
+  // One-time device transfer takeover (/play?transfer=<token>)
+  useEffect(() => {
+    const token = transferTokenRef.current;
+    if (!token) return;
+    transferTokenRef.current = null;
+
+    let active = true;
+    setClaimingTransfer(true);
+    setErrorMsg(null);
+    client
+      .claimTransfer(token)
+      .then((res) => {
+        if (!active) return;
+        const nextSession: SavedPilotSession = { pilotId: res.pilotId, token: res.token };
+        saveSession(nextSession);
+        setSession(nextSession);
+        setSelf({
+          pilotId: res.pilot.id,
+          name: res.pilot.name,
+          color: res.pilot.color,
+          connected: res.pilot.connected,
+        });
+        setNameInput(res.pilot.name);
+        setSelectedColor(res.pilot.color);
+        initializedFormRef.current = true;
+        setStatusMsg('Carro assumido com sucesso neste aparelho!');
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('transfer')) {
+            url.searchParams.delete('transfer');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          }
+        } catch {
+          // Ignore non-browser / restricted history environments.
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : 'Não foi possível concluir a transferência de aparelho.',
+        );
+      })
+      .finally(() => {
+        if (active) setClaimingTransfer(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [client]);
 
   // Initial room fetch
   useEffect(() => {
@@ -103,6 +175,28 @@ export function ControllerApp({
           if (frame.availableActions !== undefined) {
             setAvailableActions(frame.availableActions);
           }
+          if (frame.type === 'state_update') {
+            const undoEv = frame.events.find((e) => e.type === 'undo_applied');
+            if (undoEv && undoEv.type === 'undo_applied') {
+              setUndoBanner(
+                undoEv.reason
+                  ? `↩️ Anfitrião acionou Desfazer: ${undoEv.reason}`
+                  : '↩️ Anfitrião acionou Desfazer — última jogada revertida.',
+              );
+            } else if (
+              frame.events.some(
+                (e) =>
+                  e.type === 'car_moved' ||
+                  e.type === 'tire_chosen' ||
+                  e.type === 'launch_rolled' ||
+                  e.type === 'new_race_ready' ||
+                  e.type === 'race_canceled' ||
+                  e.type === 'room_reset',
+              )
+            ) {
+              setUndoBanner(null);
+            }
+          }
           if (frame.self) {
             setSelf(frame.self);
             if (!initializedFormRef.current) {
@@ -129,7 +223,13 @@ export function ControllerApp({
               ? { ...curr, connected: frame.connected }
               : curr,
           );
-        } else if (frame.type === 'error' && frame.error.code === 'UNAUTHORIZED') {
+        } else if (
+          frame.type === 'error' &&
+          (frame.error.code === 'UNAUTHORIZED' ||
+            frame.error.code === 'SESSION_TRANSFERRED' ||
+            frame.error.code === 'ROOM_RESET' ||
+            frame.error.code === 'PILOT_REMOVED')
+        ) {
           clearSavedSession();
           setSession(null);
           setSelf(null);
@@ -446,6 +546,22 @@ export function ControllerApp({
         </div>
       )}
 
+      {undoBanner && (
+        <div role="status" className="mx-auto mt-1.5 w-full max-w-md px-3">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/70 bg-amber-950/90 px-3 py-1.5 text-xs font-bold text-amber-100">
+            <span>{undoBanner}</span>
+            <button
+              type="button"
+              onClick={() => setUndoBanner(null)}
+              aria-label="Fechar aviso de Desfazer"
+              className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-900"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       {errorMsg && room && room.phase !== 'lobby' && (
         <div role="alert" className="mx-auto mt-1 w-full max-w-md px-3">
           <p className="rounded-lg border border-red-400/50 bg-red-950/80 px-3 py-1.5 text-xs font-semibold text-red-200">
@@ -455,7 +571,16 @@ export function ControllerApp({
       )}
 
       {/* Corpo principal conforme fase da Sala */}
-      {isLateVisitor ? (
+      {claimingTransfer ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-4">
+          <section className="w-full rounded-2xl border border-sky-400/40 bg-[#091529]/90 p-6 text-center shadow-xl">
+            <h1 className="text-lg font-black text-white">Assumindo carro...</h1>
+            <p className="mt-2 text-xs text-blue-200">
+              Validando código de transferência de uso único com a Sala.
+            </p>
+          </section>
+        </main>
+      ) : isLateVisitor ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
           <section className="flex flex-col items-center gap-4 rounded-2xl border border-white/15 bg-[#091529]/85 p-6 text-center shadow-xl">
             <h1 className="text-xl font-black text-white">Corrida em andamento</h1>
@@ -469,6 +594,21 @@ export function ControllerApp({
             >
               Abrir Tabuleiro
             </a>
+          </section>
+        </main>
+      ) : room && race && myCar && room.phase === 'paused' ? (
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-4">
+          <section className="w-full rounded-2xl border-2 border-amber-400/70 bg-[#091529]/90 p-6 text-center shadow-xl">
+            <div className="text-3xl" aria-hidden="true">
+              ⏸️
+            </div>
+            <h1 className="mt-2 text-xl font-black text-amber-200">Corrida Pausada</h1>
+            <p className="mt-2 text-xs text-blue-100">
+              Os comandos estão temporariamente bloqueados. Aguarde o Anfitrião retomar a corrida.
+            </p>
+            <p className="mt-3 text-[11px] text-blue-200/75">
+              Suas 4 trilhas de desgaste acima permanecem visíveis para consulta.
+            </p>
           </section>
         </main>
       ) : room && race && myCar && room.phase === 'starting' ? (

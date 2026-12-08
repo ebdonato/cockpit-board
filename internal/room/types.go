@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	ProtocolVersion = 1
-	MaxPilots       = 6
-	GracePeriod     = 4 * time.Second
+	ProtocolVersion     = 1
+	MaxPilots           = 6
+	GracePeriod         = 4 * time.Second
+	EventBufferCapacity = 100
 )
 
 // Phase represents the lifecycle state of the Sala.
@@ -143,11 +144,20 @@ type PilotView struct {
 	Connected bool   `json:"connected"`
 }
 
-// JoinResult is returned when a Piloto joins the Sala.
+// JoinResult is returned when a Piloto joins the Sala or claims a transfer.
 type JoinResult struct {
 	PilotID string       `json:"pilotId"`
 	Token   string       `json:"token"`
 	Pilot   PilotSummary `json:"pilot"`
+}
+
+// TransferResult is returned when the Anfitrião generates a one-time transfer QR/link for a car.
+type TransferResult struct {
+	PilotID       string `json:"pilotId"`
+	PilotName     string `json:"pilotName"`
+	PilotColor    string `json:"pilotColor"`
+	TransferToken string `json:"transferToken"`
+	URL           string `json:"url"`
 }
 
 // ActionResult is returned when a Piloto executes a race command.
@@ -157,10 +167,25 @@ type ActionResult struct {
 	Events []Event  `json:"events"`
 }
 
+// EventTransition records a single seq-advancing transition in the circular event buffer.
+type EventTransition struct {
+	Seq    int     `json:"seq"`
+	Events []Event `json:"events"`
+}
+
+// EventsResponse is returned by GET /api/v1/events?sinceSeq=<n> and WS resync frames.
+type EventsResponse struct {
+	CurrentSeq  int               `json:"currentSeq"`
+	OldestSeq   int               `json:"oldestSeq"`
+	Truncated   bool              `json:"truncated"`
+	Transitions []EventTransition `json:"transitions"`
+}
+
 // HostExtras carries host-only metadata on authenticated host WS frames.
 type HostExtras struct {
-	CanUndo   bool `json:"canUndo"`
-	UndoDepth int  `json:"undoDepth"`
+	CanUndo             bool `json:"canUndo"`
+	UndoDepth           int  `json:"undoDepth"`
+	UndoBlockedByLaunch bool `json:"undoBlockedByLaunch,omitempty"`
 }
 
 // Snapshot is the full RoomSnapshot matching protocol.schema.json#/$defs/RoomSnapshot.
@@ -202,18 +227,22 @@ type Event struct {
 	UseBrake           *bool              `json:"useBrake,omitempty"`
 	Direction          *int               `json:"direction,omitempty"`
 	Steps              *int               `json:"steps,omitempty"`
-	From               *track.HexCoord    `json:"from,omitempty"`
-	To                 *track.HexCoord    `json:"to,omitempty"`
-	Path               []track.HexCoord   `json:"path,omitempty"`
-	Outcome            engine.Outcome     `json:"outcome,omitempty"`
+	From                *track.HexCoord    `json:"from,omitempty"`
+	To                  *track.HexCoord    `json:"to,omitempty"`
+	Path                *[]track.HexCoord  `json:"path,omitempty"`
+	Outcome             engine.Outcome     `json:"outcome,omitempty"`
 	CrossedFinish      *bool              `json:"crossedFinish,omitempty"`
 	WearDelta          *engine.WearDelta  `json:"wearDelta,omitempty"`
 	Lap                *int               `json:"lap,omitempty"`
 	TotalLaps          *int               `json:"totalLaps,omitempty"`
 	TiresWearDelta     *int               `json:"tiresWearDelta,omitempty"`
 	FinishedRace       *bool              `json:"finishedRace,omitempty"`
-	Standings          []engine.Standing  `json:"standings,omitempty"`
-	Reason             string             `json:"reason,omitempty"`
+	Standings           []engine.Standing `json:"standings,omitempty"`
+	Reason              string            `json:"reason,omitempty"`
+	Phase               Phase             `json:"phase,omitempty"`
+	RevertedSeq         *int              `json:"revertedSeq,omitempty"`
+	UndoDepth           *int              `json:"undoDepth,omitempty"`
+	RevertedEventsCount *int              `json:"revertedEventsCount,omitempty"`
 }
 
 func fromEngineEvents(src []engine.Event) []Event {
@@ -231,7 +260,6 @@ func fromEngineEvents(src []engine.Event) []Event {
 			Steps:     ev.Steps,
 			From:      ev.From,
 			To:        ev.To,
-			Path:      ev.Path,
 			Outcome:   ev.Outcome,
 			WearDelta: ev.WearDelta,
 			Standings: ev.Standings,
@@ -263,9 +291,11 @@ func fromEngineEvents(src []engine.Event) []Event {
 				b := true
 				e.UseBrake = &b
 			}
-			if e.Path == nil {
-				e.Path = []track.HexCoord{}
+			p := ev.Path
+			if p == nil {
+				p = []track.HexCoord{}
 			}
+			e.Path = &p
 		case "lap_completed":
 			lap, total, wear := ev.Lap, ev.TotalLaps, ev.TiresWearDelta
 			fin := ev.FinishedRace
@@ -318,11 +348,19 @@ type StateUpdateNotification struct {
 	Events []Event
 }
 
-// Notification is delivered to Room subscribers (StateUpdate, Presence, or Intent).
+// SessionInvalidatedNotification informs WS listeners that one or more pilot tokens were revoked.
+type SessionInvalidatedNotification struct {
+	Tokens  []string
+	Code    string
+	Message string
+}
+
+// Notification is delivered to Room subscribers (StateUpdate, Presence, Intent, or SessionInvalidated).
 type Notification struct {
-	StateUpdate *StateUpdateNotification
-	Presence    *PresenceEvent
-	Intent      *IntentEvent
+	StateUpdate        *StateUpdateNotification
+	Presence           *PresenceEvent
+	Intent             *IntentEvent
+	SessionInvalidated *SessionInvalidatedNotification
 }
 
 // DomainError carries HTTP status, machine code (UPPER_SNAKE), and PT-BR user message.

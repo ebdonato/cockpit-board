@@ -227,6 +227,31 @@ export interface PilotActionResponse {
 export interface HostExtras {
   canUndo: boolean;
   undoDepth: number;
+  undoBlockedByLaunch?: boolean;
+}
+
+export interface EventTransition {
+  seq: number;
+  events: GameEvent[];
+}
+
+export interface EventsResponse {
+  currentSeq: number;
+  oldestSeq: number;
+  truncated: boolean;
+  transitions: EventTransition[];
+}
+
+export interface HostTransferResponse {
+  pilotId: string;
+  pilotName: string;
+  pilotColor: CarColor;
+  transferToken: string;
+  url: string;
+}
+
+export interface SessionTransferRequest {
+  transferToken: string;
 }
 
 export interface UiSlots {
@@ -443,12 +468,28 @@ export type GameEvent =
       tiresWearDelta: number;
       finishedRace: boolean;
     }
-  | { type: 'race_finished'; standings: Standing[]; reason: string };
+  | { type: 'race_finished'; standings: Standing[]; reason: string }
+  | { type: 'race_paused' }
+  | { type: 'race_resumed'; phase: 'starting' | 'racing' }
+  | {
+      type: 'undo_applied';
+      revertedSeq: number;
+      undoDepth: number;
+      revertedEventsCount: number;
+      reason?: string;
+    }
+  | { type: 'pilot_transfer_created'; pilotId: string }
+  | { type: 'pilot_transferred'; pilotId: string }
+  | { type: 'pilot_abandoned'; pilotId: string; reason: string }
+  | { type: 'race_canceled' }
+  | { type: 'new_race_ready' }
+  | { type: 'room_reset' };
 
 export type WsClientFrame =
   | { type: 'auth'; token: string }
   | { type: 'auth'; role: 'host' }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  | { type: 'resync'; sinceSeq: number };
 
 export interface IntentFrame {
   type: 'intent';
@@ -480,4 +521,12 @@ export type WsServerFrame =
   | { type: 'error'; error: ErrorDetail }
   | { type: 'pong' }
   | { type: 'ui_changed'; slots: UiSlots }
-  | { type: 'shutdown'; message: string };
+  | { type: 'shutdown'; message: string }
+  | {
+      type: 'resync';
+      currentSeq: number;
+      oldestSeq: number;
+      truncated: boolean;
+      transitions: EventTransition[];
+      room?: RoomSnapshot;
+    };

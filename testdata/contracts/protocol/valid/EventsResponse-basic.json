@@ -1,0 +1,15 @@
+{
+  "currentSeq": 5,
+  "oldestSeq": 1,
+  "truncated": false,
+  "transitions": [
+    {
+      "seq": 4,
+      "events": [{ "type": "race_paused" }]
+    },
+    {
+      "seq": 5,
+      "events": [{ "type": "race_resumed", "phase": "racing" }]
+    }
+  ]
+}

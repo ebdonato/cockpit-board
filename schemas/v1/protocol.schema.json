@@ -478,7 +478,56 @@
         "undoDepth": {
           "type": "integer",
           "minimum": 0
+        },
+        "undoBlockedByLaunch": {
+          "type": "boolean"
         }
+      }
+    },
+    "EventTransition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "events"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/GameEvent" }
+        }
+      }
+    },
+    "EventsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currentSeq", "oldestSeq", "truncated", "transitions"],
+      "properties": {
+        "currentSeq": { "type": "integer", "minimum": 0 },
+        "oldestSeq": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" },
+        "transitions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EventTransition" }
+        }
+      }
+    },
+    "HostTransferResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pilotId", "pilotName", "pilotColor", "transferToken", "url"],
+      "properties": {
+        "pilotId": { "type": "string", "minLength": 1 },
+        "pilotName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "pilotColor": { "$ref": "#/$defs/CarColor" },
+        "transferToken": { "type": "string", "minLength": 16 },
+        "url": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SessionTransferRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transferToken"],
+      "properties": {
+        "transferToken": { "type": "string", "minLength": 16 }
       }
     },
     "UiSlots": {
@@ -864,6 +913,90 @@
             },
             "reason": { "type": "string", "minLength": 1 }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "race_paused" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "phase"],
+          "properties": {
+            "type": { "const": "race_resumed" },
+            "phase": {
+              "type": "string",
+              "enum": ["starting", "racing"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "revertedSeq", "undoDepth", "revertedEventsCount"],
+          "properties": {
+            "type": { "const": "undo_applied" },
+            "revertedSeq": { "type": "integer", "minimum": 0 },
+            "undoDepth": { "type": "integer", "minimum": 0 },
+            "revertedEventsCount": { "type": "integer", "minimum": 0 },
+            "reason": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "pilot_transfer_created" },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId"],
+          "properties": {
+            "type": { "const": "pilot_transferred" },
+            "pilotId": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "pilotId", "reason"],
+          "properties": {
+            "type": { "const": "pilot_abandoned" },
+            "pilotId": { "type": "string", "minLength": 1 },
+            "reason": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "race_canceled" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "new_race_ready" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "room_reset" }
+          }
         }
       ]
     },
@@ -919,6 +1052,15 @@
           "required": ["type"],
           "properties": {
             "type": { "const": "ping" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "sinceSeq"],
+          "properties": {
+            "type": { "const": "resync" },
+            "sinceSeq": { "type": "integer", "minimum": 0 }
           }
         }
       ]
@@ -1019,6 +1161,22 @@
           "properties": {
             "type": { "const": "shutdown" },
             "message": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "currentSeq", "oldestSeq", "truncated", "transitions"],
+          "properties": {
+            "type": { "const": "resync" },
+            "currentSeq": { "type": "integer", "minimum": 0 },
+            "oldestSeq": { "type": "integer", "minimum": 0 },
+            "truncated": { "type": "boolean" },
+            "transitions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/EventTransition" }
+            },
+            "room": { "$ref": "#/$defs/RoomSnapshot" }
           }
         }
       ]
