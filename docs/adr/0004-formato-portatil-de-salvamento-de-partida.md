@@ -1,0 +1,18 @@
+# Formato portátil de Arquivo de Partida em JSON com snapshot canônico, Pista embutida e checksum informativo
+
+Adotamos **JSON puro UTF-8** (`*.save.json`, `schemaVersion: 1`, validado por **JSON Schema** compartilhado entre Go e TypeScript) usando um modelo **híbrido leve**: um **snapshot canônico completo** do estado primitivo da corrida (única fonte de verdade na carga, sem campos derivados nem tokens de dispositivo) acompanhado de um **log enxuto e cronológico de eventos** somente leitura (para o histórico no **Tabuleiro** e estatísticas pós-corrida). Cada **Arquivo de Partida** embute integralmente a definição da **Pista** (`*.track.json` v1) usada na corrida — inclusive a **Pista** padrão — e inclui um bloco opcional `integrity` com checksum **SHA-256 informativo** calculado sobre o JSON determinístico (chaves ordenadas, estilo RFC 8785 / JCS) que alerta o **Anfitrião** sobre alterações externas sem bloquear arquivos que passem na validação estrita de schema e invariantes de domínio.
+
+## Considered Options
+
+- **Event sourcing completo (re-simular todos os turnos desde a largada):** Permitiria replay passo a passo completo, mas acopla arquivos antigos a detalhes internos de execução do **Diretor de Prova**, aumenta a complexidade de validação e torna o carregamento mais frágil diante de correções no motor.
+- **Snapshot puro (sem log de eventos):** Mais minimalista, porém esvazia o histórico recente no **Tabuleiro** e impede estatísticas pós-corrida coerentes ao retomar uma prova em outro computador ou após queda.
+- **Referenciar a Pista por `id` + hash (ou embutir apenas pistas customizadas):** Reduziria algumas dezenas de KB por arquivo, mas quebraria a portabilidade em arquivo único para pistas da comunidade e exporia saves antigos a quebras caso a **Pista** padrão evolua em versões futuras.
+- **Checksum SHA-256 obrigatório (bloqueante):** Impediria qualquer edição manual, depuração ou criação de fixtures de teste sem ferramenta externa para recalcular o hash, contrariando a proposta de formato aberto local sem DRM/anti-cheat.
+- **Persistir a pilha de Desfazer no Arquivo de Partida:** Aumentaria o tamanho do arquivo e permitiria desfazer turnos de sessões passadas após recarga; a pilha de **Desfazer** permanece restrita à sessão em memória e eventos revertidos são removidos do log.
+
+## Consequences
+
+- **Portabilidade real em arquivo único:** Um único `*.save.json` (limite de `2 MB` no upload) funciona em qualquer máquina sem depender de arquivos externos de **Pista**; o mesmo formato serve tanto para exportação manual pelo navegador quanto para o auto-save local (`autosave.save.json`) gravado atomicamente (arquivo temporário + `rename`).
+- **Ausência de campos derivados e segredos de sessão:** **Velocidade Limite (VL)**, posição do pino limitador, `progress` BFS das **Casas**, classificação parcial e tokens de sessão de celulares nunca vão ao arquivo — eliminando contradições internas e mantendo a **Retomada de Assentos** desacoplada dos dispositivos originais.
+- **Validação estrita na entrada:** A carga revalida **JSON Schema**, versão `schemaVersion`, integridade estrutural e topológica da **Pista** embutida e todas as invariantes de domínio do modo F-1 (sem carros sobrepostos, posições válidas, faixas mecânicas legais, ordem de turno consistente), produzindo relatório claro em PT-BR em caso de erro.
+- **Verificação determinística entre Go e TypeScript:** O cálculo de `integrity.digest` usa serialização JSON canônica com chaves ordenadas e sem espaços extras (excluindo o campo `integrity`), garantindo que reformatar ou indentar o arquivo não gere falsos alertas de divergência.

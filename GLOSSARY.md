@@ -62,6 +62,14 @@ _Avoid_: Room, servidor, partida (quando se refere ao ambiente de conexão)
 Operador humano no computador local que gerencia a **Sala** (configurações, escolha de **Pista**, salvamento, pausa, desfazer, transferência de aparelho e encerramento), sem confundir-se com o **Diretor de Prova**.
 _Avoid_: Host, admin, moderador, supervisor
 
+**Arquivo de Partida**:
+Registro portátil e autocontido de uma corrida — reunindo sua **Pista**, configurações, estado atual e histórico resumido — que permite pausar, transportar para outro computador ou arquivar o resultado final de uma prova.
+_Avoid_: Save, backup, snapshot, arquivo salvo
+
+**Retomada de Assentos**:
+Etapa intermediária da **Sala** ao carregar um **Arquivo de Partida** em andamento (ou recuperar uma prova interrompida), na qual cada **Piloto** reivindica seu carro ativo antes de o **Anfitrião** liberar a continuação da corrida.
+_Avoid_: Rebind, reconexão de save, tela de seleção de carro
+
 ### Corrida e Regras
 
 **Piloto**:
