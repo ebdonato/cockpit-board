@@ -360,6 +360,47 @@ export interface HostUiSelectResponse {
   slots: UiSlots;
 }
 
+export type NetworkCandidateKind = 'lan' | 'vpn' | 'virtual';
+
+export interface NetworkCandidate {
+  ip: string;
+  interfaceName: string;
+  kind: NetworkCandidateKind;
+  score: number;
+  recommended: boolean;
+}
+
+export interface HostNetworkResponse {
+  activeIp: string;
+  playUrl: string;
+  localPlayUrl: string;
+  lanUrls: string[];
+  port: number;
+  offline: boolean;
+  manualOverride: boolean;
+  ipLost: boolean;
+  ipLostWarning?: string;
+  vpnDetected: boolean;
+  vpnInterfaces: string[];
+  vpnWarning?: string;
+  candidates: NetworkCandidate[];
+  dataDir?: string;
+  effectiveDataDir?: string;
+  usingFallbackDir: boolean;
+  storageDegraded: boolean;
+  storageWarning?: string;
+}
+
+export interface HostNetworkSelectRequest {
+  ip?: string;
+  auto?: boolean;
+}
+
+export interface HostShutdownResponse {
+  shuttingDown: true;
+  message: string;
+}
+
 export interface TrackValidateResponse {
   valid: boolean;
   track?: TrackSummary;
@@ -705,6 +746,13 @@ export type WsServerFrame =
   | { type: 'error'; error: ErrorDetail }
   | { type: 'pong' }
   | { type: 'ui_changed'; slots: UiSlots }
+  | {
+      type: 'network_changed';
+      activeIp: string;
+      playUrl: string;
+      lanUrls: string[];
+      offline: boolean;
+    }
   | { type: 'shutdown'; message: string }
   | {
       type: 'resync';

@@ -732,6 +732,84 @@
         "slots": { "$ref": "#/$defs/UiSlots" }
       }
     },
+    "NetworkCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ip", "interfaceName", "kind", "score", "recommended"],
+      "properties": {
+        "ip": { "type": "string", "minLength": 7, "maxLength": 15 },
+        "interfaceName": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["lan", "vpn", "virtual"] },
+        "score": { "type": "integer" },
+        "recommended": { "type": "boolean" }
+      }
+    },
+    "HostNetworkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activeIp",
+        "playUrl",
+        "localPlayUrl",
+        "lanUrls",
+        "port",
+        "offline",
+        "manualOverride",
+        "ipLost",
+        "vpnDetected",
+        "vpnInterfaces",
+        "candidates",
+        "usingFallbackDir",
+        "storageDegraded"
+      ],
+      "properties": {
+        "activeIp": { "type": "string" },
+        "playUrl": { "type": "string", "minLength": 1 },
+        "localPlayUrl": { "type": "string", "minLength": 1 },
+        "lanUrls": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "offline": { "type": "boolean" },
+        "manualOverride": { "type": "boolean" },
+        "ipLost": { "type": "boolean" },
+        "ipLostWarning": { "type": "string" },
+        "vpnDetected": { "type": "boolean" },
+        "vpnInterfaces": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "vpnWarning": { "type": "string" },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NetworkCandidate" }
+        },
+        "dataDir": { "type": "string" },
+        "effectiveDataDir": { "type": "string" },
+        "usingFallbackDir": { "type": "boolean" },
+        "storageDegraded": { "type": "boolean" },
+        "storageWarning": { "type": "string" }
+      }
+    },
+    "HostNetworkSelectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "ip": { "type": "string" },
+        "auto": { "type": "boolean" }
+      }
+    },
+    "HostShutdownResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shuttingDown", "message"],
+      "properties": {
+        "shuttingDown": { "const": true },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
     "ServerInfo": {
       "type": "object",
       "additionalProperties": false,
@@ -1503,6 +1581,21 @@
           "properties": {
             "type": { "const": "ui_changed" },
             "slots": { "$ref": "#/$defs/UiSlots" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "activeIp", "playUrl", "lanUrls", "offline"],
+          "properties": {
+            "type": { "const": "network_changed" },
+            "activeIp": { "type": "string" },
+            "playUrl": { "type": "string", "minLength": 1 },
+            "lanUrls": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "offline": { "type": "boolean" }
           }
         },
         {

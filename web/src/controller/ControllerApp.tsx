@@ -634,16 +634,20 @@ export function ControllerApp({
           )}
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              connState === 'connected'
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'bg-amber-500/20 text-amber-200'
+              shutdownMsg
+                ? 'bg-red-500/25 text-red-200'
+                : connState === 'connected'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-amber-500/20 text-amber-200'
             }`}
           >
-            {connState === 'connected'
-              ? 'Conectado'
-              : connState === 'reconnecting'
-                ? 'Reconectando...'
-                : 'Conectando...'}
+            {shutdownMsg
+              ? 'Encerrado'
+              : connState === 'connected'
+                ? 'Conectado'
+                : connState === 'reconnecting'
+                  ? 'Reconectando...'
+                  : 'Conectando...'}
           </span>
           <div className="relative">
             <button

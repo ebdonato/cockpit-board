@@ -1,0 +1,23 @@
+{
+  "activeIp": "192.168.1.50",
+  "playUrl": "http://192.168.1.50:8080/play",
+  "localPlayUrl": "http://localhost:8080/play",
+  "lanUrls": ["http://192.168.1.50:8080"],
+  "port": 8080,
+  "offline": false,
+  "manualOverride": false,
+  "ipLost": false,
+  "vpnDetected": false,
+  "vpnInterfaces": [],
+  "candidates": [
+    {
+      "ip": "192.168.1.50",
+      "interfaceName": "Wi-Fi",
+      "kind": "unknown_kind",
+      "score": 100,
+      "recommended": true
+    }
+  ],
+  "usingFallbackDir": false,
+  "storageDegraded": false
+}

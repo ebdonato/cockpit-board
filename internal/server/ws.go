@@ -62,11 +62,18 @@ type wsPongFrame struct {
 	Type string `json:"type"`
 }
 
+type wsShutdownFrame struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
 type wsClient struct {
-	conn      *websocket.Conn
-	send      chan []byte
-	done      chan struct{}
-	closeOnce sync.Once
+	conn         *websocket.Conn
+	send         chan []byte
+	shutdownCh   chan []byte
+	shutdownDone chan struct{}
+	done         chan struct{}
+	closeOnce    sync.Once
 
 	mu           sync.Mutex
 	role         string // "spectator", "pilot", "host"
@@ -74,15 +81,25 @@ type wsClient struct {
 	pilotID      string
 	roomSocketID string
 	canBeHost    bool
+	goingAway    bool
 }
 
 func newWSClient(conn *websocket.Conn, canBeHost bool) *wsClient {
 	return &wsClient{
-		conn:      conn,
-		send:      make(chan []byte, 64),
-		done:      make(chan struct{}),
-		role:      "spectator",
-		canBeHost: canBeHost,
+		conn:         conn,
+		send:         make(chan []byte, 64),
+		shutdownCh:   make(chan []byte, 1),
+		shutdownDone: make(chan struct{}),
+		done:         make(chan struct{}),
+		role:         "spectator",
+		canBeHost:    canBeHost,
+	}
+}
+
+func (c *wsClient) triggerShutdown(payload []byte) {
+	select {
+	case c.shutdownCh <- payload:
+	default:
 	}
 }
 
@@ -126,12 +143,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		client.mu.Lock()
 		sockID := client.roomSocketID
 		client.roomSocketID = ""
+		alreadyGoingAway := client.goingAway
 		client.mu.Unlock()
 		if sockID != "" {
 			s.room.DisconnectPilotSocket(sockID)
 		}
 		client.close()
-		_ = conn.Close(websocket.StatusNormalClosure, "")
+		if !alreadyGoingAway {
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+		}
 	}()
 
 	// Send initial anonymous snapshot immediately.
@@ -142,9 +162,19 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	// Writer goroutine
 	go func() {
+		defer close(client.shutdownDone)
 		defer cancel()
 		for {
 			select {
+			case shutMsg := <-client.shutdownCh:
+				writeCtx, writeCancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+				_ = conn.Write(writeCtx, websocket.MessageText, shutMsg)
+				writeCancel()
+				client.mu.Lock()
+				client.goingAway = true
+				client.mu.Unlock()
+				_ = conn.Close(websocket.StatusGoingAway, DefaultShutdownMessage)
+				return
 			case msg := <-client.send:
 				writeCtx, writeCancel := context.WithTimeout(ctx, 5*time.Second)
 				err := conn.Write(writeCtx, websocket.MessageText, msg)
@@ -312,6 +342,42 @@ func (s *Server) unregisterClient(c *wsClient) {
 	s.clientsMu.Lock()
 	delete(s.clients, c)
 	s.clientsMu.Unlock()
+}
+
+// BeginShutdown broadcasts { "type": "shutdown", "message": ... } to all connected WebSocket clients
+// and closes every connection cleanly with status 1001 Going Away, waiting briefly for frames to flush.
+func (s *Server) BeginShutdown(message string) {
+	if message == "" {
+		message = DefaultShutdownMessage
+	}
+	payload, err := json.Marshal(wsShutdownFrame{
+		Type:    "shutdown",
+		Message: message,
+	})
+	if err != nil {
+		return
+	}
+
+	s.clientsMu.RLock()
+	clients := make([]*wsClient, 0, len(s.clients))
+	for c := range s.clients {
+		clients = append(clients, c)
+	}
+	s.clientsMu.RUnlock()
+
+	for _, c := range clients {
+		c.triggerShutdown(payload)
+	}
+
+	deadline := time.NewTimer(1500 * time.Millisecond)
+	defer deadline.Stop()
+	for _, c := range clients {
+		select {
+		case <-c.shutdownDone:
+		case <-deadline.C:
+			return
+		}
+	}
 }
 
 func (s *Server) handleRoomNotification(n room.Notification) {

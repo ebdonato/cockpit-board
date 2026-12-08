@@ -12,6 +12,7 @@ import type {
   EventTransition,
   FinishRule,
   HostExtras,
+  HostNetworkResponse,
   HostTracksResponse,
   HostTransferResponse,
   HostUisResponse,
@@ -72,7 +73,8 @@ type PendingConfirm =
   | { kind: 'cancel' }
   | { kind: 'reset' }
   | { kind: 'abandon'; pilotId: string; pilotName: string }
-  | { kind: 'load_save'; filename: string; rawJson: string };
+  | { kind: 'load_save'; filename: string; rawJson: string }
+  | { kind: 'shutdown' };
 
 export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: HostAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
@@ -81,6 +83,9 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [hostExtras, setHostExtras] = useState<HostExtras>({ canUndo: false, undoDepth: 0 });
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus | null>(null);
+  const [networkInfo, setNetworkInfo] = useState<HostNetworkResponse | null>(null);
+  const [connectHelpOpen, setConnectHelpOpen] = useState(false);
+  const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [integrityWarning, setIntegrityWarning] = useState<string | null>(null);
   const [hostTracks, setHostTracks] = useState<HostTracksResponse | null>(null);
   const [hostUis, setHostUis] = useState<HostUisResponse | null>(null);
@@ -99,18 +104,20 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
 
   const loadHostData = useCallback(async () => {
     try {
-      const [status, tracks, uis, evResp, autosave] = await Promise.all([
+      const [status, tracks, uis, evResp, autosave, network] = await Promise.all([
         client.fetchHostStatus().catch(() => null),
         client.fetchHostTracks().catch(() => null),
         client.fetchHostUis().catch(() => null),
         client.fetchEvents(0).catch(() => null),
         client.fetchHostAutosave().catch(() => null),
+        client.fetchHostNetwork().catch(() => null),
       ]);
       if (status) {
         setHostExtras(status);
         if (status.autosave) setAutosaveStatus(status.autosave);
       }
       if (autosave) setAutosaveStatus(autosave);
+      if (network && Array.isArray(network.candidates)) setNetworkInfo(network);
       if (tracks) setHostTracks(tracks);
       if (uis && uis.slots && Array.isArray(uis.packs)) setHostUis(uis);
       if (evResp) setTransitions(evResp.transitions);
@@ -174,6 +181,26 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
         } else if (frame.type === 'ui_changed') {
           setHostUis((curr) => (curr ? { ...curr, slots: frame.slots } : curr));
           setInfo((curr) => (curr ? { ...curr, uiSlots: frame.slots } : curr));
+        } else if (frame.type === 'network_changed') {
+          setInfo((curr) =>
+            curr
+              ? {
+                  ...curr,
+                  activeIp: frame.activeIp,
+                  playUrl: frame.playUrl,
+                  lanUrls: frame.lanUrls,
+                  offline: frame.offline,
+                }
+              : curr,
+          );
+          void client
+            .fetchHostNetwork()
+            .then((net) => {
+              if (net && Array.isArray(net.candidates)) setNetworkInfo(net);
+            })
+            .catch(() => {});
+        } else if (frame.type === 'shutdown') {
+          setShutdownMsg(frame.message);
         }
       },
     });
@@ -309,7 +336,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
               </span>
             )}
             <span className="rounded-full bg-slate-800 px-2.5 py-1 font-semibold text-slate-300">
-              {connState === 'connected' ? 'Sincronizado' : 'Conectando...'}
+              {shutdownMsg ? 'Encerrado' : connState === 'connected' ? 'Sincronizado' : 'Conectando...'}
             </span>
             <a
               href="/"
@@ -317,11 +344,31 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
             >
               Abrir Tabuleiro
             </a>
+            <button
+              type="button"
+              disabled={busy || Boolean(shutdownMsg)}
+              onClick={() => setPendingConfirm({ kind: 'shutdown' })}
+              className="rounded-lg border border-red-500/60 bg-red-950/70 px-3 py-1.5 font-bold text-red-200 hover:bg-red-900/80 disabled:opacity-45"
+            >
+              ⏻ Encerrar aplicativo
+            </button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto flex max-w-6xl flex-col gap-5 p-5">
+        {shutdownMsg && (
+          <div
+            role="alert"
+            className="rounded-2xl border-2 border-amber-400 bg-amber-950/90 px-5 py-4 text-sm font-bold text-amber-100 shadow-2xl"
+          >
+            <p className="text-base font-black text-amber-200">⏻ {shutdownMsg}</p>
+            <p className="mt-1 text-xs font-normal text-amber-100/90">
+              O servidor local foi encerrado com segurança e todas as telas conectadas foram
+              notificadas. Você já pode fechar esta aba.
+            </p>
+          </div>
+        )}
         {errorMsg && (
           <div role="alert" className="rounded-xl border border-red-500/60 bg-red-950/70 px-4 py-3 text-sm text-red-100">
             <p className="font-bold text-red-200">{errorMsg}</p>
@@ -375,8 +422,27 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
                 `Declarar Abandono manual para ${pendingConfirm.pilotName}? O carro será removido da Pista.`}
               {pendingConfirm.kind === 'load_save' &&
                 `Já há uma corrida ativa. Deseja substituí-la carregando "${pendingConfirm.filename}"? Os celulares conectados irão automaticamente para Retomada de Assentos.`}
+              {pendingConfirm.kind === 'shutdown' &&
+                (isRaceActive || isSeatClaim
+                  ? 'Encerrar o Cockpit Digital agora? Há uma corrida em andamento: o auto-save atômico (autosave.save.json) será concluído automaticamente e todas as telas serão avisadas. Se preferir, exporte o Arquivo de Partida antes de encerrar.'
+                  : 'Encerrar o Cockpit Digital? Todas as telas conectadas receberão o aviso de encerramento.')}
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingConfirm.kind === 'shutdown' && (isRaceActive || isSeatClaim) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void runHostAction(async () => {
+                      const { blob, filename } = await client.exportHostSave();
+                      triggerJsonDownload(blob, filename);
+                    }, 'Arquivo de Partida exportado. Você já pode encerrar o aplicativo com segurança.')
+                  }
+                  className="rounded-lg border border-sky-400/70 bg-sky-900/80 px-3 py-1.5 text-xs font-black text-sky-100 hover:bg-sky-800"
+                >
+                  💾 Exportar Arquivo de Partida antes de encerrar
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -415,6 +481,11 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
                     }, `Abandono manual declarado para ${current.pilotName}.`);
                   } else if (current.kind === 'load_save') {
                     void performLoadSave(current.rawJson);
+                  } else if (current.kind === 'shutdown') {
+                    void runHostAction(async () => {
+                      const res = await client.shutdownHostApp();
+                      setShutdownMsg(res.message);
+                    });
                   }
                 }}
                 className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-black text-white hover:bg-red-500"
@@ -424,6 +495,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
                 {pendingConfirm.kind === 'reset' && 'Confirmar Reset'}
                 {pendingConfirm.kind === 'abandon' && 'Confirmar Abandono'}
                 {pendingConfirm.kind === 'load_save' && 'Confirmar Carregamento'}
+                {pendingConfirm.kind === 'shutdown' && 'Confirmar Encerramento do Aplicativo'}
               </button>
             </div>
           </div>
@@ -743,6 +815,195 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
               ⚠️ {autosaveStatus.storageWarning}
             </p>
           )}
+        </section>
+
+        {/* 1c. Rede Local (LAN), IPv4 anti-VPN, Modo Offline, Diretório de Dados e Ajuda de Conexão */}
+        <section className="rounded-2xl border border-slate-700/80 bg-[#0d2233] p-5 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-black tracking-wider text-sky-300 uppercase">
+                Rede Local (LAN) & QR Code
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Troque o IPv4 anunciado ou atualize os adaptadores de rede em tempo real sem
+                reiniciar a Sala.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy || Boolean(shutdownMsg)}
+                onClick={() =>
+                  void runHostAction(async () => {
+                    const updated = await client.refreshHostNetwork();
+                    setNetworkInfo(updated);
+                    setInfo((curr) =>
+                      curr
+                        ? {
+                            ...curr,
+                            activeIp: updated.activeIp,
+                            playUrl: updated.playUrl,
+                            lanUrls: updated.lanUrls,
+                            offline: updated.offline,
+                          }
+                        : curr,
+                    );
+                  }, 'Lista de IPs da rede local atualizada.')
+                }
+                className="rounded-lg border border-sky-400/60 bg-sky-950/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-900"
+              >
+                🔄 Atualizar IPs
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-end gap-4">
+            <label className="flex flex-col gap-1 text-xs text-slate-200">
+              <span className="font-semibold text-sky-200">Selecionar IP da LAN</span>
+              <select
+                aria-label="Selecionar IP da LAN"
+                disabled={busy || Boolean(shutdownMsg)}
+                value={networkInfo?.manualOverride ? networkInfo.activeIp : 'auto'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  void runHostAction(async () => {
+                    const updated = await client.selectHostNetwork(
+                      val === 'auto' ? { auto: true } : { ip: val },
+                    );
+                    setNetworkInfo(updated);
+                    setInfo((curr) =>
+                      curr
+                        ? {
+                            ...curr,
+                            activeIp: updated.activeIp,
+                            playUrl: updated.playUrl,
+                            lanUrls: updated.lanUrls,
+                            offline: updated.offline,
+                          }
+                        : curr,
+                    );
+                  }, 'IP do QR code atualizado no Tabuleiro em tempo real.');
+                }}
+                className="min-w-[270px] rounded border border-slate-600 bg-slate-900 px-2.5 py-1.5 text-sm text-white disabled:opacity-50"
+              >
+                <option value="auto">
+                  Automático (anti-VPN
+                  {networkInfo && !networkInfo.manualOverride && networkInfo.activeIp
+                    ? ` · ${networkInfo.activeIp}`
+                    : ''}
+                  )
+                </option>
+                {(networkInfo?.candidates ?? []).map((cand) => (
+                  <option key={`${cand.ip}-${cand.interfaceName}`} value={cand.ip}>
+                    {cand.ip} — {cand.interfaceName} (
+                    {cand.kind === 'lan' ? 'LAN' : cand.kind === 'vpn' ? 'VPN' : 'Virtual'})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="text-xs">
+              <div className="text-slate-400">URL atual do QR Code (Painel de Controle)</div>
+              <a
+                href={networkInfo?.playUrl ?? info?.playUrl ?? '/play'}
+                className="font-mono-tabular font-bold text-sky-300 underline hover:text-sky-200"
+              >
+                {networkInfo?.playUrl ?? info?.playUrl ?? 'http://localhost:8080/play'}
+              </a>
+            </div>
+          </div>
+
+          {networkInfo?.vpnDetected && networkInfo.vpnWarning && (
+            <div
+              role="status"
+              className="mt-3 rounded-xl border border-amber-400/60 bg-amber-950/50 px-3.5 py-2 text-xs text-amber-100"
+            >
+              ⚠️ {networkInfo.vpnWarning}
+            </div>
+          )}
+
+          {networkInfo?.ipLost && networkInfo.ipLostWarning && (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-red-400/60 bg-red-950/55 px-3.5 py-2 text-xs font-semibold text-red-100"
+            >
+              ⚠️ {networkInfo.ipLostWarning}
+            </div>
+          )}
+
+          {(networkInfo?.offline || info?.offline) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/50 bg-[#091826] px-4 py-3 text-xs">
+              <div>
+                <p className="font-black text-sky-200">
+                  📡 Modo offline ativo — sem rede local detectada
+                </p>
+                <p className="mt-0.5 text-slate-300">
+                  A Sala funciona normalmente no computador local e verifica automaticamente se o
+                  Wi-Fi voltar.
+                </p>
+              </div>
+              <a
+                href={networkInfo?.localPlayUrl ?? '/play'}
+                className="rounded-lg bg-sky-700 px-3 py-1.5 font-bold text-white hover:bg-sky-600"
+              >
+                Testar Painel de Controle localmente (/play)
+              </a>
+            </div>
+          )}
+
+          {networkInfo?.effectiveDataDir && (
+            <div className="mt-3 rounded-xl border border-slate-700/80 bg-[#091826] px-3.5 py-2.5 text-xs text-slate-300">
+              <span className="font-semibold text-sky-200">Diretório de dados efetivo:</span>{' '}
+              <code className="font-mono-tabular break-all text-slate-100">
+                {networkInfo.effectiveDataDir}
+              </code>
+              {networkInfo.usingFallbackDir && (
+                <span className="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                  Fallback do SO (pasta do executável somente leitura)
+                </span>
+              )}
+              {networkInfo.storageDegraded && networkInfo.storageWarning && (
+                <p className="mt-1 font-semibold text-amber-300">⚠️ {networkInfo.storageWarning}</p>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3">
+            <button
+              type="button"
+              aria-expanded={connectHelpOpen}
+              onClick={() => setConnectHelpOpen((v) => !v)}
+              className="text-xs font-bold text-sky-300 underline hover:text-sky-200"
+            >
+              {connectHelpOpen ? '▾' : '▸'} Celulares não conseguem conectar?
+            </button>
+            {connectHelpOpen && (
+              <div className="mt-2 rounded-xl border border-slate-700 bg-[#091826] p-3.5 text-xs text-slate-200">
+                <ul className="list-disc space-y-1.5 pl-4">
+                  <li>
+                    Confirme que o computador do <strong>Anfitrião</strong> e os celulares dos{' '}
+                    <strong>Pilotos</strong> estão no mesmo Wi-Fi (evite redes de visitantes com
+                    isolamento de clientes/AP no roteador).
+                  </li>
+                  <li>
+                    Se houver <strong>VPN</strong> ativa neste computador, desative-a temporariamente
+                    ou selecione o IP da placa Wi-Fi/Ethernet no seletor acima.
+                  </li>
+                  <li>
+                    Verifique o <strong>firewall</strong> do sistema operacional (Windows Defender,
+                    macOS ou UFW) permitindo conexões de entrada na rede privada para o{' '}
+                    <strong>Cockpit Digital</strong> — o aplicativo nunca altera regras de firewall
+                    automaticamente.
+                  </li>
+                  <li>
+                    Ao digitar manualmente no celular, use <code className="font-mono-tabular">http://</code>{' '}
+                    (não <code className="font-mono-tabular">https://</code>) e a porta exibida no
+                    QR code.
+                  </li>
+                </ul>
+              </div>
+            )}
+          </div>
         </section>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

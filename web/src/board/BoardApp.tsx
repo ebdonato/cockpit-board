@@ -13,6 +13,7 @@ import type {
   FinishRule,
   GameEvent,
   HostExtras,
+  HostNetworkResponse,
   HostTracksResponse,
   HostTransferResponse,
   IntentFrame,
@@ -335,6 +336,8 @@ export function BoardApp({
   const [hostTracks, setHostTracks] = useState<HostTracksResponse | null>(null);
   const [hostExtras, setHostExtras] = useState<HostExtras>({ canUndo: false, undoDepth: 0 });
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus | null>(null);
+  const [networkInfo, setNetworkInfo] = useState<HostNetworkResponse | null>(null);
+  const [connectHelpOpen, setConnectHelpOpen] = useState(false);
   const [integrityWarning, setIntegrityWarning] = useState<string | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
   const [hostFeedback, setHostFeedback] = useState<string | null>(null);
@@ -348,6 +351,7 @@ export function BoardApp({
     | { kind: 'reset' }
     | { kind: 'abandon'; pilotId: string; pilotName: string }
     | { kind: 'load_save'; filename: string; rawJson: string }
+    | { kind: 'shutdown' }
   >(null);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
@@ -412,7 +416,7 @@ export function BoardApp({
       .catch(() => {});
   }, [client, isHost]);
 
-  // Fetch host track catalog and undo status when host opens ribbon.
+  // Fetch host track catalog, undo status, and network info when host opens ribbon.
   useEffect(() => {
     if (isHost && hostOpen) {
       void loadHostTracks();
@@ -421,6 +425,12 @@ export function BoardApp({
         .then((st) => {
           setHostExtras(st);
           if (st.autosave) setAutosaveStatus(st.autosave);
+        })
+        .catch(() => {});
+      void client
+        .fetchHostNetwork()
+        .then((net) => {
+          if (net && Array.isArray(net.candidates)) setNetworkInfo(net);
         })
         .catch(() => {});
     }
@@ -462,6 +472,26 @@ export function BoardApp({
         } else if (frame.type === 'ui_changed') {
           if (frame.slots.board !== 'official') {
             triggerUiReload();
+          }
+        } else if (frame.type === 'network_changed') {
+          setInfo((curr) =>
+            curr
+              ? {
+                  ...curr,
+                  activeIp: frame.activeIp,
+                  playUrl: frame.playUrl,
+                  lanUrls: frame.lanUrls,
+                  offline: frame.offline,
+                }
+              : curr,
+          );
+          if (isHost) {
+            void client
+              .fetchHostNetwork()
+              .then((net) => {
+                if (net && Array.isArray(net.candidates)) setNetworkInfo(net);
+              })
+              .catch(() => {});
           }
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
@@ -1012,6 +1042,14 @@ export function BoardApp({
                   >
                     Abrir tela dedicada do Anfitrião
                   </a>
+                  <button
+                    type="button"
+                    disabled={hostBusy || Boolean(shutdownMsg)}
+                    onClick={() => setRibbonConfirm({ kind: 'shutdown' })}
+                    className="rounded-md border border-red-500/60 bg-red-950/70 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900/80"
+                  >
+                    ⏻ Encerrar aplicativo
+                  </button>
                 </div>
 
                 {ribbonConfirm && (
@@ -1024,8 +1062,22 @@ export function BoardApp({
                         `Declarar Abandono manual para ${ribbonConfirm.pilotName}?`}
                       {ribbonConfirm.kind === 'load_save' &&
                         `Substituir a corrida ativa carregando "${ribbonConfirm.filename}"? Todos os celulares irão para Retomada de Assentos.`}
+                      {ribbonConfirm.kind === 'shutdown' &&
+                        (isRaceActive || room?.phase === 'seat_claim'
+                          ? 'Encerrar o Cockpit Digital agora? O auto-save atômico será concluído automaticamente e todas as telas serão avisadas. Você também pode exportar o Arquivo de Partida antes.'
+                          : 'Encerrar o Cockpit Digital? Todas as telas conectadas serão avisadas.')}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ribbonConfirm.kind === 'shutdown' && (isRaceActive || room?.phase === 'seat_claim') && (
+                        <button
+                          type="button"
+                          disabled={hostBusy}
+                          onClick={() => void handleExportSave()}
+                          className="rounded border border-sky-400/70 bg-sky-900/80 px-2.5 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-800"
+                        >
+                          💾 Exportar Arquivo de Partida
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setRibbonConfirm(null)}
@@ -1063,11 +1115,20 @@ export function BoardApp({
                             }, `Abandono manual declarado para ${c.pilotName}.`);
                           } else if (c.kind === 'load_save') {
                             void performLoadSave(c.rawJson);
+                          } else if (c.kind === 'shutdown') {
+                            void runHostOp(async () => {
+                              const res = await client.shutdownHostApp();
+                              setShutdownMsg(res.message);
+                            });
                           }
                         }}
                         className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-red-500"
                       >
-                        {ribbonConfirm.kind === 'load_save' ? 'Confirmar Carregamento' : 'Confirmar'}
+                        {ribbonConfirm.kind === 'load_save'
+                          ? 'Confirmar Carregamento'
+                          : ribbonConfirm.kind === 'shutdown'
+                            ? 'Confirmar Encerramento'
+                            : 'Confirmar'}
                       </button>
                     </div>
                   </div>
@@ -1327,6 +1388,97 @@ export function BoardApp({
             </>
             )}
 
+            {/* Barra compacta de Rede Local (LAN), Diretório de Dados e Encerramento (exclusiva localhost) */}
+            {networkInfo && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/70 pt-2 text-[11px] text-slate-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-sky-200">LAN:</span>
+                  <select
+                    aria-label="Selecionar IP da LAN no Tabuleiro"
+                    disabled={hostBusy || Boolean(shutdownMsg)}
+                    value={networkInfo.manualOverride ? networkInfo.activeIp : 'auto'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      void runHostOp(async () => {
+                        const updated = await client.selectHostNetwork(
+                          val === 'auto' ? { auto: true } : { ip: val },
+                        );
+                        setNetworkInfo(updated);
+                        setInfo((curr) =>
+                          curr
+                            ? {
+                                ...curr,
+                                activeIp: updated.activeIp,
+                                playUrl: updated.playUrl,
+                                lanUrls: updated.lanUrls,
+                                offline: updated.offline,
+                              }
+                            : curr,
+                        );
+                      }, 'IP do QR code atualizado.');
+                    }}
+                    className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[11px] text-white"
+                  >
+                    <option value="auto">Automático ({networkInfo.activeIp || 'offline'})</option>
+                    {(networkInfo.candidates ?? []).map((cand) => (
+                      <option key={`${cand.ip}-${cand.interfaceName}`} value={cand.ip}>
+                        {cand.ip} ({cand.interfaceName})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={hostBusy || Boolean(shutdownMsg)}
+                    onClick={() =>
+                      void runHostOp(async () => {
+                        const updated = await client.refreshHostNetwork();
+                        setNetworkInfo(updated);
+                        setInfo((curr) =>
+                          curr
+                            ? {
+                                ...curr,
+                                activeIp: updated.activeIp,
+                                playUrl: updated.playUrl,
+                                lanUrls: updated.lanUrls,
+                                offline: updated.offline,
+                              }
+                            : curr,
+                        );
+                      }, 'IPs atualizados.')
+                    }
+                    className="rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[11px] font-bold text-sky-100 hover:bg-sky-900"
+                  >
+                    Atualizar IPs
+                  </button>
+                  {networkInfo.vpnDetected && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200">
+                      ⚠️ VPN ativa
+                    </span>
+                  )}
+                  {networkInfo.effectiveDataDir && (
+                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                      Dados: {networkInfo.effectiveDataDir}
+                    </span>
+                  )}
+                </div>
+                {(!room || room.phase === 'lobby') && (
+                  <button
+                    type="button"
+                    disabled={hostBusy || Boolean(shutdownMsg)}
+                    onClick={() =>
+                      void runHostOp(async () => {
+                        const res = await client.shutdownHostApp();
+                        setShutdownMsg(res.message);
+                      })
+                    }
+                    className="rounded border border-red-500/60 bg-red-950/70 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-900/80"
+                  >
+                    ⏻ Encerrar aplicativo
+                  </button>
+                )}
+              </div>
+            )}
+
             {hostError && (
               <div
                 role="alert"
@@ -1476,9 +1628,37 @@ export function BoardApp({
                 </a>
               )}
               {info?.offline && (
-                <p className="text-[11px] text-amber-300">
-                  Modo offline detectado. Use o link local para testar o Painel de Controle.
-                </p>
+                <div className="space-y-1.5 text-[11px] text-amber-300">
+                  <p>
+                    Modo offline detectado. A Sala funciona localmente e verifica automaticamente se
+                    o Wi-Fi voltar.
+                  </p>
+                  <a
+                    href={playUrl || '/play'}
+                    className="inline-block rounded bg-sky-700 px-2.5 py-1 font-bold text-white hover:bg-sky-600"
+                  >
+                    Testar Painel de Controle localmente
+                  </a>
+                </div>
+              )}
+              {isHost && (
+                <div className="w-full pt-1 text-left">
+                  <button
+                    type="button"
+                    aria-expanded={connectHelpOpen}
+                    onClick={() => setConnectHelpOpen((v) => !v)}
+                    className="text-[11px] font-semibold text-sky-300 underline hover:text-sky-200"
+                  >
+                    {connectHelpOpen ? '▾' : '▸'} Celulares não conseguem conectar?
+                  </button>
+                  {connectHelpOpen && (
+                    <ul className="mt-1.5 list-disc space-y-1 rounded-lg border border-slate-700 bg-slate-950/90 p-2.5 pl-5 text-[10px] text-slate-200">
+                      <li>Confirme que todos estão no mesmo Wi-Fi (sem rede de visitantes).</li>
+                      <li>Desative VPN temporariamente ou troque o IP em /host.</li>
+                      <li>Permita o Cockpit Digital no firewall do sistema operacional.</li>
+                    </ul>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1542,11 +1722,13 @@ export function BoardApp({
                   </h1>
                   <div className="flex items-center gap-2">
                     <span className="font-mono-tabular rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                      {connState === 'connected'
-                        ? 'Sincronizado'
-                        : connState === 'reconnecting'
-                          ? 'Reconectando...'
-                          : 'Conectando...'}
+                      {shutdownMsg
+                        ? 'Encerrado'
+                        : connState === 'connected'
+                          ? 'Sincronizado'
+                          : connState === 'reconnecting'
+                            ? 'Reconectando...'
+                            : 'Conectando...'}
                     </span>
                     <button
                       type="button"

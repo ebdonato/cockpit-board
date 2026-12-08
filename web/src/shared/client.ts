@@ -3,8 +3,11 @@ import type {
   ErrorEnvelope,
   EventsResponse,
   HostExtras,
+  HostNetworkResponse,
+  HostNetworkSelectRequest,
   HostSaveLoadResponse,
   HostSettingsPatch,
+  HostShutdownResponse,
   HostTracksResponse,
   HostTrackUploadResponse,
   HostTransferResponse,
@@ -243,6 +246,29 @@ export class CockpitClient {
     return this.request<HostUiSelectResponse>('/api/v1/host/uis/select', {
       method: 'POST',
       body: JSON.stringify(req),
+    });
+  }
+
+  fetchHostNetwork(): Promise<HostNetworkResponse> {
+    return this.request<HostNetworkResponse>('/api/v1/host/network');
+  }
+
+  refreshHostNetwork(): Promise<HostNetworkResponse> {
+    return this.request<HostNetworkResponse>('/api/v1/host/network/refresh', {
+      method: 'POST',
+    });
+  }
+
+  selectHostNetwork(req: HostNetworkSelectRequest): Promise<HostNetworkResponse> {
+    return this.request<HostNetworkResponse>('/api/v1/host/network/select', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+  }
+
+  shutdownHostApp(): Promise<HostShutdownResponse> {
+    return this.request<HostShutdownResponse>('/api/v1/host/shutdown', {
+      method: 'POST',
     });
   }
 

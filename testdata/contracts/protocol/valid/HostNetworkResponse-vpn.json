@@ -1,0 +1,33 @@
+{
+  "activeIp": "192.168.1.50",
+  "playUrl": "http://192.168.1.50:8080/play",
+  "localPlayUrl": "http://localhost:8080/play",
+  "lanUrls": ["http://192.168.1.50:8080", "http://10.0.0.15:8080"],
+  "port": 8080,
+  "offline": false,
+  "manualOverride": false,
+  "ipLost": false,
+  "vpnDetected": true,
+  "vpnInterfaces": ["wg0"],
+  "vpnWarning": "VPN ativa detectada (wg0).",
+  "candidates": [
+    {
+      "ip": "192.168.1.50",
+      "interfaceName": "Wi-Fi",
+      "kind": "lan",
+      "score": 125,
+      "recommended": true
+    },
+    {
+      "ip": "10.8.0.2",
+      "interfaceName": "wg0",
+      "kind": "vpn",
+      "score": -120,
+      "recommended": false
+    }
+  ],
+  "dataDir": "/opt/cockpit",
+  "effectiveDataDir": "/home/user/.config/cockpit-digital",
+  "usingFallbackDir": true,
+  "storageDegraded": false
+}
