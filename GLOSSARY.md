@@ -4,8 +4,10 @@ Adaptação digital local do jogo de tabuleiro *Cockpit* (Grow, modo Fórmula 1)
 
 ## Language
 
+### Componentes e Interfaces
+
 **Pista**:
-O circuito de casas hexagonais (com brita, manchas de óleo, área dos boxes, grid de largada, linha de chegada e pontos meteorológicos), definido em um arquivo independente e carregável antes da corrida.
+O circuito de **Casas** hexagonais (com **Brita**, **Manchas de Óleo**, **Boxes**, grid de largada, linha de chegada e **Pontos Meteorológicos**), definido em um arquivo independente e carregável antes da corrida.
 _Avoid_: Mapa, circuito (como termo técnico), fase
 
 **Tabuleiro**:
@@ -13,9 +15,65 @@ A tela compartilhada (TV, monitor ou projetor) que exibe a **Pista**, a posiçã
 _Avoid_: Tela principal, tela da TV, visão geral
 
 **Painel de Controle**:
-A interface individual no navegador do celular de cada piloto, exibindo o estado mecânico do carro (câmbio, desgaste e velocidade limite) e os comandos do turno.
+A interface individual no navegador do celular de cada **Piloto**, exibindo o estado mecânico do carro (câmbio, desgaste e **Velocidade Limite**) e os comandos do turno.
 _Avoid_: Controle, joystick, cockpit
 
 **Diretor de Prova**:
 O motor de regras automático do sistema que conduz os turnos, valida movimentos, aplica eventos do modo F-1 e substitui o papel humano de "Supervisor" do manual físico.
 _Avoid_: Supervisor, juiz, backend
+
+### Pista e Traçado
+
+**Casa**:
+Um hexágono individual da **Pista**, podendo ser de asfalto ou da área dos **Boxes**.
+_Avoid_: Célula, tile, quadrado, espaço
+
+**Brita**:
+Área fora dos limites da **Pista** (incluindo o lado além dos muros); ultrapassá-la causa atolamento e retorno obrigatório em 1ª marcha.
+_Avoid_: Fora de pista, grama, área de escape
+
+**Mancha de Óleo**:
+**Casa** de asfalto marcada com óleo onde terminar o movimento causa **Derrapagem**.
+_Avoid_: Óleo, poça, obstáculo
+
+**Boxes**:
+Área contígua de **Casas** separada da reta principal por muro onde o **Piloto** reduz até Ponto Morto para realizar um **Pit-Stop**.
+_Avoid_: Pit lane, garagem, oficina
+
+**Ponto Meteorológico**:
+Grupo de **Casas** numerado (1 a 6) ao longo da **Pista** que dispara uma nova **Rotina Meteorológica** quando atingido ou ultrapassado pelo líder.
+_Avoid_: Checkpoint de clima, zona climática, marcador do tempo
+
+### Corrida e Regras
+
+**Piloto**:
+Participante humano que controla um único carro durante a prova por meio do seu **Painel de Controle**.
+_Avoid_: Jogador, usuário, competidor
+
+**Velocidade Limite (VL)**:
+A maior marcha que um carro pode engatar, reduzida cumulativamente por desgastes mecânicos ou pneus inadequados ao clima vigente.
+_Avoid_: Limite de marcha, marcha máxima, cap de velocidade
+
+**Rotina Meteorológica**:
+Checagem climática executada antes da largada e a cada disparo de **Ponto Meteorológico**, definindo o clima vigente (`Sol` ou `Chuva`), atualizando a **Velocidade Limite** e sorteando o próximo ponto.
+_Avoid_: Evento de clima, virada de tempo
+
+**Derrapagem**:
+Acidente causado ao terminar o movimento sobre uma **Mancha de Óleo**, levando o câmbio a Ponto Morto e exigindo um turno para endireitar o carro antes de retomar em 1ª marcha.
+_Avoid_: Rodada, patinada, spin
+
+**Nova Largada**:
+Reinício da corrida no grid original após colisão inicial dentro da janela de largada (todos até 4ª marcha e antes do ponto limite da **Pista**), consumindo o **Carro Reserva** do causador.
+_Avoid_: Relargada, bandeira vermelha, restart
+
+**Carro Reserva**:
+Direito único de cada **Piloto** de permanecer na prova após causar uma **Nova Largada**; causar uma segunda resulta em **Abandono**.
+_Avoid_: Vida extra, carro substituto
+
+**Pit-Stop**:
+Parada completa (Ponto Morto) nos **Boxes** para reparar trilhas de desgaste, trocar o tipo de pneu e solicitar o sinal do mecânico para sair.
+_Avoid_: Parada, manutenção, box
+
+**Abandono**:
+Retirada definitiva de um carro da **Pista** por esgotar Suspensão (10), Pneus (7) ou causar segunda **Nova Largada** sem **Carro Reserva**.
+_Avoid_: DNF, eliminação, quebra
