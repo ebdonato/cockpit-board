@@ -46,6 +46,7 @@ export interface BoardAppProps {
   client?: CockpitClient;
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
+  onUiReload?: () => void;
 }
 
 function formatTurnOrder(mode: TurnOrderMode): string {
@@ -230,8 +231,20 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): BannerState 
   return null;
 }
 
-export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: BoardAppProps) {
+export function BoardApp({
+  client: providedClient,
+  wsUrl,
+  webSocketFactory,
+  onUiReload,
+}: BoardAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
+  const triggerUiReload = useCallback(() => {
+    if (onUiReload) {
+      onUiReload();
+    } else {
+      window.location.reload();
+    }
+  }, [onUiReload]);
 
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
@@ -346,6 +359,10 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
           setRoom((curr) =>
             curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr,
           );
+        } else if (frame.type === 'ui_changed') {
+          if (frame.slots.board !== 'official') {
+            triggerUiReload();
+          }
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
         }
@@ -353,7 +370,7 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [isHost, webSocketFactory, wsUrl]);
+  }, [isHost, triggerUiReload, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {
@@ -1108,6 +1125,21 @@ export function BoardApp({ client: providedClient, wsUrl, webSocketFactory }: Bo
             {hostFeedback && (
               <p className="text-xs font-semibold text-emerald-300">{hostFeedback}</p>
             )}
+
+            <nav
+              aria-label="Referência rápida do Anfitrião"
+              className="flex flex-wrap items-center gap-4 border-t border-slate-700/60 pt-2 text-[11px] text-slate-400"
+            >
+              <a href="/about" className="hover:text-sky-300">
+                Regras F-1 & Glossário
+              </a>
+              <a href="/guide" className="hover:text-sky-300">
+                Guia da Sala
+              </a>
+              <a href="/create" className="hover:text-sky-300">
+                Criar Pistas e Interfaces
+              </a>
+            </nav>
           </div>
         </section>
       )}

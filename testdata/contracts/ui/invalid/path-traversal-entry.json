@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "traversal-pack",
+  "name": "Escape de Pasta",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {
+    "board": {
+      "entry": "../secret.html"
+    }
+  }
+}

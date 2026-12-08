@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "empty-pack",
+  "name": "Sem Slots",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {}
+}

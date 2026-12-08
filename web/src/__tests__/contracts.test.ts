@@ -15,10 +15,16 @@ function createValidator() {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   const trackSchema = loadJson(resolve(schemasDir, 'track.schema.json')) as Record<string, unknown>;
   const protocolSchema = loadJson(resolve(schemasDir, 'protocol.schema.json')) as Record<string, unknown>;
+  const uiSchema = loadJson(resolve(schemasDir, 'ui.schema.json')) as Record<string, unknown>;
+  const saveSchema = loadJson(resolve(schemasDir, 'save.schema.json')) as Record<string, unknown>;
   ajv.addSchema(trackSchema);
   ajv.addSchema(protocolSchema);
+  ajv.addSchema(uiSchema);
+  ajv.addSchema(saveSchema);
   return {
     validateTrack: ajv.compile(trackSchema),
+    validateUi: ajv.compile(uiSchema),
+    validateSave: ajv.compile(saveSchema),
     validateProtocolDef: (defName: string) => {
       const fn = ajv.getSchema(`https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/${defName}`);
       if (!fn) {
@@ -36,7 +42,7 @@ function defNameFromFixture(filename: string): string {
 }
 
 describe('Cross-language JSON Schema Draft 2020-12 contracts (TypeScript)', () => {
-  const { validateTrack, validateProtocolDef } = createValidator();
+  const { validateTrack, validateUi, validateProtocolDef } = createValidator();
 
   it('validates the embedded default tracks/interlagos.track.json', () => {
     const interlagos = loadJson(resolve(repoRoot, 'tracks', 'interlagos.track.json'));
@@ -72,5 +78,18 @@ describe('Cross-language JSON Schema Draft 2020-12 contracts (TypeScript)', () =
     const validate = validateProtocolDef(def);
     const data = loadJson(resolve(fixturesDir, 'protocol', 'invalid', file));
     expect(validate(data)).toBe(false);
+  });
+
+  const validUiFiles = readdirSync(resolve(fixturesDir, 'ui', 'valid'));
+  it.each(validUiFiles)('accepts valid ui manifest fixture: %s', (file) => {
+    const data = loadJson(resolve(fixturesDir, 'ui', 'valid', file));
+    const ok = validateUi(data);
+    expect(ok, JSON.stringify(validateUi.errors)).toBe(true);
+  });
+
+  const invalidUiFiles = readdirSync(resolve(fixturesDir, 'ui', 'invalid'));
+  it.each(invalidUiFiles)('rejects invalid ui manifest fixture: %s', (file) => {
+    const data = loadJson(resolve(fixturesDir, 'ui', 'invalid', file));
+    expect(validateUi(data)).toBe(false);
   });
 });

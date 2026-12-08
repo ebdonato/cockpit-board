@@ -6,6 +6,9 @@ import type {
   HostTracksResponse,
   HostTrackUploadResponse,
   HostTransferResponse,
+  HostUiSelectRequest,
+  HostUiSelectResponse,
+  HostUisResponse,
   PilotActionPayload,
   PilotActionResponse,
   PilotProfileRequest,
@@ -16,6 +19,7 @@ import type {
   SessionJoinRequest,
   SessionJoinResponse,
   TrackResponse,
+  TrackValidateResponse,
   WsClientFrame,
   WsServerFrame,
 } from './protocol';
@@ -147,6 +151,17 @@ export class CockpitClient {
     return this.request<TrackResponse>('/api/v1/track');
   }
 
+  fetchTrackById(trackId: string): Promise<TrackResponse> {
+    return this.request<TrackResponse>(`/api/v1/tracks/${encodeURIComponent(trackId)}`);
+  }
+
+  validateTrackDraft(rawJson: string): Promise<TrackValidateResponse> {
+    return this.request<TrackValidateResponse>('/api/v1/tracks/validate', {
+      method: 'POST',
+      body: rawJson,
+    });
+  }
+
   fetchEvents(sinceSeq = 0): Promise<EventsResponse> {
     return this.request<EventsResponse>(`/api/v1/events?sinceSeq=${encodeURIComponent(String(sinceSeq))}`);
   }
@@ -208,6 +223,17 @@ export class CockpitClient {
     return this.request<HostTrackUploadResponse>('/api/v1/host/tracks/upload', {
       method: 'POST',
       body: rawJson,
+    });
+  }
+
+  fetchHostUis(): Promise<HostUisResponse> {
+    return this.request<HostUisResponse>('/api/v1/host/uis');
+  }
+
+  selectHostUis(req: HostUiSelectRequest): Promise<HostUiSelectResponse> {
+    return this.request<HostUiSelectResponse>('/api/v1/host/uis/select', {
+      method: 'POST',
+      body: JSON.stringify(req),
     });
   }
 
