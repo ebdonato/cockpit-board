@@ -4,7 +4,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface RunningStaticSite {
-  /** URL absoluta da raiz do site, sempre terminando em `/` (ex.: `http://127.0.0.1:PORT/cockpit-board/`). */
+  /** Absolute URL of the site root, always ending in `/` (e.g. `http://127.0.0.1:PORT/cockpit-board/`). */
   baseUrl: string;
   close: () => Promise<void>;
 }
@@ -54,9 +54,9 @@ function notFound(res: ServerResponse): void {
 }
 
 /**
- * Serve `site/` como o GitHub Pages faria, montado em `basePath` (`/` ou `/cockpit-board/`).
- * Qualquer caminho fora de `basePath` responde 404 — assim um caminho absoluto
- * (ex.: `/img/x.png`) quebra sob o subcaminho exatamente como quebraria em produção.
+ * Serves `site/` the way GitHub Pages would, mounted at `basePath` (`/` or `/cockpit-board/`).
+ * Any path outside `basePath` answers 404, so an absolute path (e.g. `/img/x.png`)
+ * breaks under the subpath exactly as it would in production.
  */
 export async function startStaticSite(basePath: '/' | '/cockpit-board/'): Promise<RunningStaticSite> {
   const server = createServer((req, res) => {

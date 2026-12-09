@@ -7,61 +7,58 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import { startRealCockpitBinary, type RunningBinary } from '../tests/binary';
+import { fetchRoom, startRealCockpitBinary, type RunningBinary } from '../tests/binary';
 
-// Gerador sob demanda das 5 capturas reais da landing page (#27).
-// Executa o binário Go compilado real (diretório de dados temporário, sem abrir navegador),
-// encena estados determinísticos e grava PNGs em site/img/capturas/.
-// Rodar: `cd e2e && bun run screenshots` (requer o binário compilado; ver README).
+// On-demand generator of the 5 real landing page captures (#27).
+// Runs the real compiled Go binary (temporary data dir, no browser opened),
+// stages deterministic states and writes PNGs to site/img/capturas/.
+// Run: `cd e2e && bun run screenshots` (needs the compiled binary; see README).
 
 const OUTPUT_DIR = fileURLToPath(new URL('../../site/img/capturas/', import.meta.url));
 const FIXTURES_DIR = new URL('./fixtures/', import.meta.url);
 const INTERLAGOS_TRACK = new URL('../../tracks/interlagos.track.json', import.meta.url);
 
-// URL anunciada no QR Code: IP de LAN fictício e porta padrão do aplicativo, para que
-// QR e URL saiam idênticos em toda regeneração.
+// URL advertised in the QR Code: a fictitious LAN IP and the app's default port, so the
+// QR and URL come out identical on every regeneration.
 const ADVERTISE_IP = '192.168.0.42';
 const PORT = Number(process.env.COCKPIT_SCREENSHOT_PORT ?? 8080);
 
-// Caminho neutro exibido no lugar do diretório temporário real (que contém o usuário do SO).
+// Neutral path shown instead of the real temporary data dir (which contains the OS user name).
 const DISPLAY_DATA_DIR = 'C:\\Jogos\\CockpitDigital';
 
 const DESKTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
 
-interface PilotSeat {
-  id: string;
+const RACE_FIXTURE = 'corrida-interlagos.save.json';
+const PIT_STOP_FIXTURE = 'pit-stop-interlagos.save.json';
+
+// Color button labels on the Painel de Controle join screen.
+const COLOR_LABELS: Record<string, string> = {
+  red: 'Vermelho',
+  yellow: 'Amarelo',
+  blue: 'Azul',
+  green: 'Verde',
+};
+
+interface SaveCar {
+  pilotId: string;
   name: string;
-  colorLabel: string;
+  color: string;
+  gridPosition: number;
 }
 
-// Mesmos Pilotos dos Arquivos de Partida em ./fixtures (ids, nomes e cores).
-const PILOTS: PilotSeat[] = [
-  { id: 'piloto-ayrton', name: 'Ayrton', colorLabel: 'Vermelho' },
-  { id: 'piloto-nelson', name: 'Nelson', colorLabel: 'Amarelo' },
-  { id: 'piloto-emerson', name: 'Emerson', colorLabel: 'Azul' },
-  { id: 'piloto-rubens', name: 'Rubens', colorLabel: 'Verde' },
-];
-
-interface RoomBrief {
-  phase: string;
-  race?: { activePilotId?: string };
+function readFixture(fixtureName: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(new URL(fixtureName, FIXTURES_DIR), 'utf8')) as Record<string, unknown>;
 }
 
-async function fetchRoom(baseUrl: string): Promise<RoomBrief> {
-  const res = await fetch(`${baseUrl}/api/v1/room`);
-  if (!res.ok) {
-    throw new Error(`GET /api/v1/room status=${res.status}`);
-  }
-  return (await res.json()) as RoomBrief;
-}
+/** The Pilotos of the Arquivo de Partida fixtures, in grid order, as they join the Lobby. */
+const PILOTS = [...(readFixture(RACE_FIXTURE).state as { cars: SaveCar[] }).cars]
+  .sort((a, b) => a.gridPosition - b.gridPosition)
+  .map((car) => ({ id: car.pilotId, name: car.name, colorLabel: COLOR_LABELS[car.color] }));
 
-/** Monta um Arquivo de Partida completo: estado escrito à mão + Pista Interlagos oficial embutida. */
+/** Builds a complete Arquivo de Partida: hand-written state + the official Interlagos Pista embedded. */
 function buildSaveFile(fixtureName: string): string {
-  const save = JSON.parse(readFileSync(new URL(fixtureName, FIXTURES_DIR), 'utf8')) as Record<
-    string,
-    unknown
-  >;
+  const save = readFixture(fixtureName);
   save.track = JSON.parse(readFileSync(INTERLAGOS_TRACK, 'utf8'));
   return JSON.stringify(save);
 }
@@ -78,7 +75,7 @@ async function loadSave(baseUrl: string, fixtureName: string): Promise<void> {
   await expect.poll(async () => (await fetchRoom(baseUrl)).phase).toBe('seat_claim');
 }
 
-/** Retomada de Assentos: cada Piloto reivindica o próprio carro no celular e o Anfitrião retoma. */
+/** Retomada de Assentos: each Piloto claims their own car on the phone and the Anfitrião resumes. */
 async function claimSeatsAndResume(baseUrl: string, pilotPages: Record<string, Page>): Promise<void> {
   for (const pilot of PILOTS) {
     const page = pilotPages[pilot.id];
@@ -95,7 +92,7 @@ async function claimSeatsAndResume(baseUrl: string, pilotPages: Record<string, P
   await expect.poll(async () => (await fetchRoom(baseUrl)).phase).toBe('racing');
 }
 
-/** Substitui o diretório de dados temporário real por um caminho neutro nas respostas de rede. */
+/** Replaces the real temporary data dir with a neutral path in network responses. */
 async function hideDataDir(context: BrowserContext): Promise<void> {
   await context.route('**/api/v1/host/network**', async (route) => {
     const response = await route.fetch();
@@ -121,7 +118,7 @@ async function newMobileContext(browser: Browser): Promise<BrowserContext> {
   });
 }
 
-/** Lê largura × altura do cabeçalho IHDR de um PNG. */
+/** Reads width × height from a PNG's IHDR header. */
 function pngSize(buffer: Buffer): { width: number; height: number } {
   expect(buffer.subarray(1, 4).toString('ascii')).toBe('PNG');
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
@@ -132,7 +129,7 @@ async function capture(
   fileName: string,
   expected: { width: number; height: number },
 ): Promise<void> {
-  // Deixa animações de entrada e fontes assentarem antes de congelar a tela.
+  // Let entry animations and fonts settle before freezing the screen.
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400);
   const buffer = await page.screenshot({
@@ -168,7 +165,7 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await board.goto(`${srv.baseUrl}/`);
       await expect(board.getByText('Sincronizado').first()).toBeVisible();
 
-      // 1. Lobby: 4 Pilotos entram pelo celular com cores exclusivas.
+      // 1. Lobby: 4 Pilotos join from their phones with exclusive colors.
       const pilotPages: Record<string, Page> = {};
       for (const [i, pilot] of PILOTS.entries()) {
         const page = await pilotCtxs[i].newPage();
@@ -186,15 +183,15 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await expect(board.getByText(`http://${ADVERTISE_IP}:${PORT}/play`).first()).toBeVisible();
       await capture(board, '03-tabuleiro-lobby-qr-code.png', DESKTOP);
 
-      // 2. Corrida em Interlagos a partir de Arquivo de Partida escrito à mão
-      //    (posições, clima e desgaste determinísticos) + Retomada de Assentos.
-      await loadSave(srv.baseUrl, 'corrida-interlagos.partida.json');
+      // 2. Race at Interlagos from a hand-written Arquivo de Partida
+      //    (deterministic positions, weather and wear) + Retomada de Assentos.
+      await loadSave(srv.baseUrl, RACE_FIXTURE);
       await claimSeatsAndResume(srv.baseUrl, pilotPages);
 
       const activeId = (await fetchRoom(srv.baseUrl)).race?.activePilotId;
       expect(activeId).toBe('piloto-ayrton');
 
-      // Recarrega o Tabuleiro para descartar o aviso transitório "Corrida retomada pelo Anfitrião".
+      // Reload the Tabuleiro to drop the transient "Corrida retomada pelo Anfitrião" notice.
       await board.reload();
       await expect(board.locator('[data-dock-card="piloto-ayrton"]')).toHaveAttribute(
         'data-active-turn',
@@ -203,7 +200,7 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await expect(board.locator('[data-banner-tone]')).toHaveCount(0);
       const active = pilotPages['piloto-ayrton'];
 
-      // Escolhe marcha + direção (sem deslizar): prévia fantasma ao vivo no Tabuleiro.
+      // Pick gear + direction (without sliding): live ghost preview on the Tabuleiro.
       const legalGears = active.locator('g[data-gear-node][data-legal="true"]');
       await expect(legalGears.first()).toBeVisible();
       const intentPut = active.waitForResponse(
@@ -221,7 +218,7 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await capture(board, '01-tabuleiro-corrida-interlagos.png', DESKTOP);
       await capture(active, '02-painel-de-controle-turno-ativo.png', MOBILE);
 
-      // 3. Tela do Anfitrião com a corrida em andamento.
+      // 3. Anfitrião screen with the race in progress.
       const host = await hostCtx.newPage();
       await host.goto(`${srv.baseUrl}/host`);
       await expect(host.getByRole('heading', { name: 'Painel do Anfitrião' })).toBeVisible();
@@ -229,13 +226,13 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await expect(host.getByText(DISPLAY_DATA_DIR)).toBeVisible();
       await capture(host, '05-anfitriao-controle-da-corrida.png', DESKTOP);
 
-      // 4. Pit-Stop nos Boxes: segundo Arquivo de Partida com o carro ativo parado nos Boxes.
-      await loadSave(srv.baseUrl, 'pit-stop-interlagos.partida.json');
+      // 4. Pit-Stop in the Boxes: second Arquivo de Partida with the active car stopped in the Boxes.
+      await loadSave(srv.baseUrl, PIT_STOP_FIXTURE);
       await claimSeatsAndResume(srv.baseUrl, pilotPages);
       const pitPilot = pilotPages['piloto-emerson'];
       const pitControls = pitPilot.locator('[aria-label="Modo Pit-Stop nos Boxes"]');
       await expect(pitControls).toBeVisible();
-      // Decisão tática em andamento: reparo rápido dos Pneus já trocando para Biscoito (Chuva).
+      // Tactical decision in progress: quick Pneus repair already switching to Biscoito (rain).
       const tyreRepair = pitControls.getByRole('button', { name: /^Reparar Pneus/ });
       await tyreRepair.click();
       await expect(tyreRepair).toHaveAttribute('aria-pressed', 'true');

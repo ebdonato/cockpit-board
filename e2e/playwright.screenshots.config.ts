@@ -1,8 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
-// Gerador sob demanda das capturas da landing page (site/img/capturas/).
-// Fica fora de testDir './tests', então `playwright test` (CI) nunca o executa.
-// Uso: `bun run screenshots` dentro de e2e/.
+// On-demand generator of the landing page captures (site/img/capturas/).
+// Lives outside testDir './tests', so `playwright test` (CI) never runs it.
+// Usage: `bun run screenshots` inside e2e/.
 export default defineConfig({
   testDir: './screenshots',
   fullyParallel: false,

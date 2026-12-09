@@ -102,7 +102,7 @@ func TestGitHubPagesWorkflowPublishesStaticSiteOnly(t *testing.T) {
 		}
 	}
 
-	// O deploy é puramente estático: nada de Go, frontend (Bun) ou Playwright.
+	// The deploy is purely static: no Go, frontend (Bun) or Playwright steps.
 	for _, forbidden := range []string{"setup-go", "go build", "setup-bun", "bun ", "playwright"} {
 		if strings.Contains(pages, forbidden) {
 			t.Errorf("pages.yml must not run %q (static deploy only)", forbidden)

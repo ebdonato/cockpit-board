@@ -1,32 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { startRealCockpitBinary, type RunningBinary } from './binary';
-
-interface RoomSnapshotBrief {
-  seq: number;
-  phase: string;
-  race?: {
-    subphase?: string;
-    activePilotId?: string;
-    round?: number;
-    cars: Array<{
-      pilotId: string;
-      name: string;
-      gear: number;
-      status: string;
-      position: { q: number; r: number };
-    }>;
-  };
-  pilots: Array<{ id: string; name: string; color: string; connected: boolean }>;
-}
-
-async function fetchRoom(baseUrl: string): Promise<RoomSnapshotBrief> {
-  const res = await fetch(`${baseUrl}/api/v1/room`);
-  if (!res.ok) {
-    throw new Error(`GET /api/v1/room status=${res.status}`);
-  }
-  return (await res.json()) as RoomSnapshotBrief;
-}
+import { fetchRoom, startRealCockpitBinary, type RunningBinary } from './binary';
 
 async function slideToConfirm(page: Page, slider: Locator): Promise<void> {
   await expect(slider).toHaveAttribute('aria-disabled', 'false');

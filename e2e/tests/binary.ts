@@ -13,6 +13,33 @@ export interface RunningBinary {
   shutdown: () => Promise<number>;
 }
 
+/** Brief view of `GET /api/v1/room` used by the specs to observe the Sala's state. */
+export interface RoomSnapshotBrief {
+  seq: number;
+  phase: string;
+  race?: {
+    subphase?: string;
+    activePilotId?: string;
+    round?: number;
+    cars: Array<{
+      pilotId: string;
+      name: string;
+      gear: number;
+      status: string;
+      position: { q: number; r: number };
+    }>;
+  };
+  pilots: Array<{ id: string; name: string; color: string; connected: boolean }>;
+}
+
+export async function fetchRoom(baseUrl: string): Promise<RoomSnapshotBrief> {
+  const res = await fetch(`${baseUrl}/api/v1/room`);
+  if (!res.ok) {
+    throw new Error(`GET /api/v1/room status=${res.status}`);
+  }
+  return (await res.json()) as RoomSnapshotBrief;
+}
+
 async function pickFreePort(): Promise<number> {
   return new Promise((res, rej) => {
     const srv = net.createServer();
@@ -51,9 +78,9 @@ function resolveBinaryPath(): string {
 }
 
 export interface StartOptions {
-  /** Porta TCP fixa (padrão: porta livre aleatória). */
+  /** Fixed TCP port (default: a random free port). */
   port?: number;
-  /** IPv4 anunciado no QR Code da LAN (`--advertise-ip`), para URLs determinísticas. */
+  /** IPv4 advertised in the LAN QR Code (`--advertise-ip`), for deterministic URLs. */
   advertiseIp?: string;
 }
 
