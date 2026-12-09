@@ -12,7 +12,7 @@ import {
   type ConnectionState,
   type SavedPilotSession,
 } from '../shared/client';
-import { CAR_COLORS, getCarColorSpec } from '../shared/colors';
+import { CAR_COLORS, getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
 import type {
   AvailableAction,
   CarColor,
@@ -495,7 +495,7 @@ export function ControllerApp({
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedColor) {
-      setErrorMsg('Escolha uma cor disponível para entrar na Sala.');
+      setErrorMsg('Escolha uma Equipe disponível para entrar na Sala.');
       return;
     }
     setBusy(true);
@@ -805,7 +805,7 @@ export function ControllerApp({
                 {formatWeatherName(race.weather.currentWeather)}
               </p>
               <p className="mt-0.5 text-[11px] text-blue-300/75">
-                Pista, configurações, nomes e cores estão em modo somente leitura.
+                Pista, configurações, nomes e Equipes estão em modo somente leitura.
               </p>
             </div>
 
@@ -832,7 +832,7 @@ export function ControllerApp({
                   )}
                   <span>{self.name}</span>
                   {selfColor && (
-                    <span className="text-xs font-normal text-blue-200">({selfColor.name})</span>
+                    <span className="text-xs font-normal text-blue-200">· {selfColor.team}</span>
                   )}
                 </div>
                 <p className="text-xs text-blue-100">
@@ -870,9 +870,9 @@ export function ControllerApp({
                             style={{ backgroundColor: spec.hex }}
                           />
                           <div>
-                            <div className="text-sm font-extrabold text-white">{car.name}</div>
+                            <div className="text-sm font-extrabold text-white">{pilotEquipeLabel(car.name, car.color)}</div>
                             <div className="font-mono-tabular text-[11px] text-blue-200">
-                              {spec.name} · P{car.position} · V{car.lap}/{room.settings.totalLaps} ·{' '}
+                              P{car.position} · V{car.lap}/{room.settings.totalLaps} ·{' '}
                               {formatGear(car.gear)}
                             </div>
                           </div>
@@ -917,7 +917,7 @@ export function ControllerApp({
                               className="h-3 w-3 rounded-full border border-white/60"
                               style={{ backgroundColor: spec.hex }}
                             />
-                            <span className="font-bold">{car.name}</span>
+                            <span className="font-bold">{pilotEquipeLabel(car.name, car.color)}</span>
                           </div>
                           <span className="text-[11px] font-semibold">
                             {car.status === 'abandoned' ? 'Abandono' : 'Finalizou'}
@@ -1131,7 +1131,7 @@ export function ControllerApp({
                         className="h-3 w-3 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-bold text-white">{st.name}</span>
+                      <span className="font-bold text-white">{pilotEquipeLabel(st.name, st.color)}</span>
                     </div>
                     <span className="font-mono-tabular text-blue-200">
                       {st.status === 'abandoned'
@@ -1154,8 +1154,8 @@ export function ControllerApp({
               </h1>
               <p className="text-xs text-blue-200">
                 {self
-                  ? 'Você pode ajustar seu nome ou cor enquanto a Sala estiver no Lobby.'
-                  : 'Informe seu nome e escolha uma das 6 cores exclusivas.'}
+                  ? 'Você pode ajustar seu nome ou Equipe enquanto a Sala estiver no Lobby.'
+                  : 'Informe seu nome e escolha uma das Equipes exclusivas.'}
               </p>
             </div>
 
@@ -1178,8 +1178,10 @@ export function ControllerApp({
               </label>
 
               <div>
-                <div className="mb-1.5 text-xs font-semibold text-blue-100">Cor do carro</div>
-                <div className="grid grid-cols-3 gap-2">
+                <div id="equipe-picker-label" className="mb-1.5 text-xs font-semibold text-blue-100">
+                  Equipe
+                </div>
+                <div role="group" aria-labelledby="equipe-picker-label" className="grid grid-cols-3 gap-2">
                   {CAR_COLORS.map((c) => {
                     const taken = takenColors.has(c.id);
                     const selected = selectedColor === c.id;
@@ -1190,6 +1192,8 @@ export function ControllerApp({
                         disabled={taken || busy}
                         onClick={() => setSelectedColor(c.id)}
                         aria-pressed={selected}
+                        aria-label={c.team}
+                        title={`${c.team} (${c.colorName})`}
                         className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 py-2.5 text-xs font-extrabold transition ${
                           selected
                             ? 'border-white ring-2 ring-blue-400'
@@ -1197,7 +1201,7 @@ export function ControllerApp({
                         } ${taken ? 'cursor-not-allowed opacity-35 line-through' : ''}`}
                         style={{ backgroundColor: c.hex, color: c.text }}
                       >
-                        <span>{c.name}</span>
+                        <span>{c.team}</span>
                         {taken && <span className="text-[10px] font-semibold">Ocupada</span>}
                       </button>
                     );
@@ -1264,7 +1268,7 @@ export function ControllerApp({
                             style={{ backgroundColor: spec.hex }}
                           />
                           <span className="font-bold text-white">
-                            {p.name}
+                            {pilotEquipeLabel(p.name, p.color)}
                             {self?.pilotId === p.id ? ' (você)' : ''}
                           </span>
                         </div>

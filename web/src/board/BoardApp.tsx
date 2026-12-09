@@ -6,7 +6,7 @@ import {
   applyPresenceUpdate,
   type ConnectionState,
 } from '../shared/client';
-import { getCarColorSpec } from '../shared/colors';
+import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
 import type {
   AutosaveStatus,
   CarStatus,
@@ -1260,10 +1260,11 @@ export function BoardApp({
                             <span
                               className="inline-block h-3.5 w-3.5 rounded-full border border-white/80"
                               style={{ backgroundColor: colorSpec.hex }}
-                              title={colorSpec.name}
+                              title={`${colorSpec.team} (${colorSpec.colorName})`}
                             />
-                            <span className="text-sm font-bold text-white">{pilot.name}</span>
-                            <span className="text-xs text-slate-300">({colorSpec.name})</span>
+                            <span className="text-sm font-bold text-white">
+                              {pilotEquipeLabel(pilot.name, pilot.color)}
+                            </span>
                           </div>
                           <div className="flex items-center gap-2">
                             <span
@@ -1398,7 +1399,7 @@ export function BoardApp({
                         className="h-3.5 w-3.5 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-bold text-white">{car.name}</span>
+                      <span className="font-bold text-white">{pilotEquipeLabel(car.name, car.color)}</span>
                     </div>
                     <div className="font-mono-tabular text-right font-bold">
                       {car.status === 'abandoned' ? (
@@ -1498,8 +1499,9 @@ export function BoardApp({
                             style={{ backgroundColor: spec.hex }}
                           />
                           <div>
-                            <span className="font-bold text-white">{car.name}</span>{' '}
-                            <span className="text-slate-300">({spec.name})</span>
+                            <span className="font-bold text-white">
+                              {pilotEquipeLabel(car.name, car.color)}
+                            </span>
                             <div className="font-mono-tabular text-[11px] text-sky-200">
                               P{car.position} · V{car.lap}/{totalLaps} · {formatGear(car.gear)} ·{' '}
                               {formatTireShort(car.tireType)}
@@ -1667,7 +1669,7 @@ export function BoardApp({
                         className="h-4 w-4 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-extrabold text-white">{st.name}</span>
+                      <span className="font-extrabold text-white">{pilotEquipeLabel(st.name, st.color)}</span>
                       <span className="text-xs text-slate-400">(Grid #{st.gridPosition})</span>
                     </div>
                     <span className="font-mono-tabular text-xs font-bold text-sky-200">
@@ -1773,7 +1775,9 @@ export function BoardApp({
                       <span className="font-mono-tabular text-xs font-black text-yellow-400">
                         P{car.position}
                       </span>
-                      <span className="truncate text-xs font-bold text-white">{car.name}</span>
+                      <span className="truncate text-xs font-bold text-white">
+                        {pilotEquipeLabel(car.name, car.color)}
+                      </span>
                     </div>
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1835,7 +1839,9 @@ export function BoardApp({
             >
               <div className="h-1 w-full" style={{ backgroundColor: spec.hex }} />
               <div className="flex flex-1 items-center justify-between px-2.5">
-                <span className="truncate text-sm font-bold text-white">{pilot.name}</span>
+                <span className="truncate text-sm font-bold text-white">
+                  {pilotEquipeLabel(pilot.name, pilot.color)}
+                </span>
                 <span
                   className={`h-2 w-2 rounded-full ${
                     pilot.connected ? 'bg-emerald-400' : 'bg-amber-400'

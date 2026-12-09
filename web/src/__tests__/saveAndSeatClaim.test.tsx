@@ -286,8 +286,10 @@ describe('Arquivo de Partida, Auto-save e Retomada de Assentos (#21)', () => {
     expect(await screen.findByRole('heading', { name: /Retomada de Assentos/i })).toBeInTheDocument();
 
     // Abandoned car Nelson is shown as informative and NOT claimable.
-    expect(screen.getByText(/Nelson/)).toBeInTheDocument();
+    expect(screen.getByText('Nelson · Willano')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Nelson/i })).not.toBeInTheDocument();
+    // Seats are identified as "Piloto · Equipe".
+    expect(screen.getByText('Ayrton · Renoude')).toBeInTheDocument();
 
     // Claim active unclaimed car Ayrton.
     const claimBtn = screen.getByRole('button', { name: /Reivindicar.*Ayrton/i });
