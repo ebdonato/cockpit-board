@@ -41,7 +41,7 @@
     },
     "CarColor": {
       "type": "string",
-      "enum": ["blue", "red", "yellow", "green", "orange", "white", "black", "purple", "pink", "brown"]
+      "enum": ["red", "blue", "yellow", "orange", "black", "white", "purple", "pink", "brown", "green"]
     },
     "RoomPhase": {
       "type": "string",
