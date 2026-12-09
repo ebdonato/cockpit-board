@@ -21,12 +21,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Publicar site estático
+  # Build e deploy em jobs separados: o deploy-pages procura o artefato pela API
+  # logo depois do upload e, no mesmo job, às vezes ainda não o enxerga
+  # ("No artifacts named github-pages"). Re-executar a mesma run não resolve,
+  # pois cada tentativa sobe outro artefato com o mesmo nome.
+  build:
+    name: Empacotar site estático
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,6 +40,14 @@ jobs:
         with:
           path: site
 
+  deploy:
+    name: Publicar site estático
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Publicar no GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
