@@ -1,4 +1,4 @@
-import { getCarColorSpec } from '../shared/colors';
+import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
 import type { CarView, RaceView } from '../shared/protocol';
 import { formatGear, formatTireName, formatWeatherName } from '../shared/raceMeta';
 
@@ -68,7 +68,7 @@ export function LaunchScreens({
                       style={{ backgroundColor: spec.hex }}
                     />
                     <span className="font-bold text-white">
-                      {car.name}
+                      {pilotEquipeLabel(car.name, car.color)}
                       {car.pilotId === myCar.pilotId ? ' (você)' : ''}
                     </span>
                   </div>

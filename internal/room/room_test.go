@@ -1,6 +1,7 @@
 package room_test
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -172,6 +173,50 @@ func TestRoomLobbyLifecyclePilotsColorsAndSettings(t *testing.T) {
 	if _, ok := r.AuthenticatePilot(p1.Token); ok {
 		t.Fatal("expected token to be invalidated after LeavePilot")
 	}
+}
+
+func requireDomainError(t *testing.T, err error, code, msg string) {
+	t.Helper()
+	var de *room.DomainError
+	if !errors.As(err, &de) {
+		t.Fatalf("expected DomainError %s, got %v", code, err)
+	}
+	if de.Code != code || de.Message != msg {
+		t.Fatalf("expected %s %q, got %s %q", code, msg, de.Code, de.Message)
+	}
+}
+
+func TestRoomRejectsInvalidAndTakenEquipeWithEquipeMessages(t *testing.T) {
+	r := room.New(mustDefaultTrack(t), newFakeClock())
+
+	_, err := r.JoinPilot("Ayrton", "magenta")
+	requireDomainError(t, err, "INVALID_COLOR", "Equipe inválida. Escolha uma das Equipes oficiais.")
+
+	p1, err := r.JoinPilot("Ayrton", "red")
+	if err != nil {
+		t.Fatalf("join p1: %v", err)
+	}
+	_, err = r.JoinPilot("Alain", "red")
+	requireDomainError(t, err, "COLOR_ALREADY_TAKEN", "A Equipe escolhida já está ocupada por outro Piloto.")
+
+	p2, err := r.JoinPilot("Alain", "blue")
+	if err != nil {
+		t.Fatalf("join p2: %v", err)
+	}
+	taken := "red"
+	_, err = r.UpdatePilotProfile(p2.Token, room.ProfilePatch{Color: &taken})
+	requireDomainError(t, err, "COLOR_ALREADY_TAKEN", "A Equipe escolhida já está ocupada por outro Piloto.")
+
+	invalid := "magenta"
+	_, err = r.UpdatePilotProfile(p1.Token, room.ProfilePatch{Color: &invalid})
+	requireDomainError(t, err, "INVALID_COLOR", "Equipe inválida. Escolha uma das Equipes oficiais.")
+
+	if _, err := r.StartRace(); err != nil {
+		t.Fatalf("start race: %v", err)
+	}
+	free := "green"
+	_, err = r.UpdatePilotProfile(p1.Token, room.ProfilePatch{Color: &free})
+	requireDomainError(t, err, "ROOM_NOT_IN_LOBBY", "Nome e Equipe só podem ser editados enquanto a Sala estiver no Lobby.")
 }
 
 func TestPresenceGracePeriodMultiSocketAndNoSeqIncrement(t *testing.T) {

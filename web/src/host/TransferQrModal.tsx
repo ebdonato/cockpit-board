@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getCarColorSpec } from '../shared/colors';
+import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
 import type { HostTransferResponse } from '../shared/protocol';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 
@@ -51,8 +51,7 @@ export function TransferQrModal({ transfer, onClose }: TransferQrModalProps) {
               className="h-3.5 w-3.5 rounded-full border border-white/80"
               style={{ backgroundColor: spec.hex }}
             />
-            <span className="text-white">{transfer.pilotName}</span>
-            <span className="text-slate-400">({spec.name})</span>
+            <span className="text-white">{pilotEquipeLabel(transfer.pilotName, transfer.pilotColor)}</span>
           </div>
 
           <QrCodeSvg value={transfer.url} className="h-48 w-48 rounded-xl bg-white p-2.5 shadow-lg" />

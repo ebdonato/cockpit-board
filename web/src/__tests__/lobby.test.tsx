@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardApp } from '../board/BoardApp';
 import { ControllerApp } from '../controller/ControllerApp';
@@ -133,7 +133,8 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     await waitFor(() => {
       expect(container.querySelector('svg[data-track-id="interlagos-f1"]')).not.toBeNull();
     });
-    expect(screen.getAllByText('Ayrton').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Ayrton · Renoude').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Alain · Ferraro').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Conectado')).toBeInTheDocument();
     expect(screen.getByText('Desconectado')).toBeInTheDocument();
 
@@ -334,12 +335,12 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       />,
     );
 
-    // Yellow is already taken by Ayrton -> button disabled
-    const yellowBtn = await screen.findByRole('button', { name: /Amarelo/i });
-    expect(yellowBtn).toBeDisabled();
+    // Renoude (yellow) is already taken by Ayrton -> button disabled
+    const renoudeBtn = await screen.findByRole('button', { name: 'Renoude' });
+    expect(renoudeBtn).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Nome do Piloto/i), { target: { value: 'Rubens' } });
-    fireEvent.click(screen.getByRole('button', { name: /Verde/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jaguatirica' }));
     fireEvent.click(screen.getByRole('button', { name: /Entrar na Sala/i }));
 
     await waitFor(() => {
@@ -349,7 +350,7 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
     // Now in joined Lobby state -> can edit profile & unlink device
     const editInput = await screen.findByLabelText(/Nome do Piloto/i);
     fireEvent.change(editInput, { target: { value: 'Barrichello' } });
-    fireEvent.click(screen.getByRole('button', { name: /Azul/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Willano' }));
     fireEvent.click(screen.getByRole('button', { name: /Salvar alterações/i }));
 
     await waitFor(() => {
@@ -364,6 +365,54 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       expect(deleteSpy).toHaveBeenCalledWith('tok-pilot-2-abcdef123456');
     });
     expect(localStorage.getItem('cockpit.pilotSession.v1')).toBeNull();
+  });
+
+  function renderJoinPicker(pilots: RoomSnapshot['pilots']) {
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(
+        async () => new Response(JSON.stringify(makeRoom({ pilots })), { status: 200 }),
+      ) as unknown as typeof fetch,
+    });
+    render(
+      <ControllerApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+  }
+
+  it('lists the Equipes by name in canonical order and pre-selects Ferraro in an empty Lobby', async () => {
+    renderJoinPicker([]);
+
+    const picker = await screen.findByRole('group', { name: 'Equipe' });
+    const buttons = within(picker).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Ferraro',
+      'Willano',
+      'Renoude',
+      'Mequiloren',
+      'Raza',
+      'Jaguatirica',
+    ]);
+    await waitFor(() => {
+      expect(within(picker).getByRole('button', { name: 'Ferraro' })).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  it('pre-selects the first free Equipe and disables taken ones', async () => {
+    renderJoinPicker([
+      { id: 'pilot-1', name: 'Ayrton', color: 'red', connected: true, seatClaimed: true },
+      { id: 'pilot-2', name: 'Alain', color: 'blue', connected: true, seatClaimed: true },
+    ]);
+
+    const picker = await screen.findByRole('group', { name: 'Equipe' });
+    await waitFor(() => {
+      expect(within(picker).getByRole('button', { name: 'Renoude' })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(within(picker).getByRole('button', { name: 'Ferraro' })).toBeDisabled();
+    expect(within(picker).getByRole('button', { name: 'Willano' })).toBeDisabled();
+    expect(within(picker).getByRole('button', { name: 'Mequiloren' })).toBeEnabled();
   });
 
   it('auto-reconnects using saved localStorage token via WS post-connect auth', async () => {

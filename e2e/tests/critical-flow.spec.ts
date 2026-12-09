@@ -82,7 +82,7 @@ test.describe('Cockpit Digital — Fluxo E2E completo contra o binário Go real'
     }
   });
 
-  test('Lobby -> cores -> Largada (choose_tire + 2d6) -> turno com intent ao vivo e slider -> export/load save -> Retomada de Assentos -> continuação do turno', async ({
+  test('Lobby -> Equipes -> Largada (choose_tire + 2d6) -> turno com intent ao vivo e slider -> export/load save -> Retomada de Assentos -> continuação do turno', async ({
     browser,
   }) => {
     // 1. Open 4 isolated browser contexts:
@@ -135,18 +135,18 @@ test.describe('Cockpit Digital — Fluxo E2E completo contra o binário Go real'
       });
       expect(hostStatusOnLan).toBe(403);
 
-      // 2. Lobby: 2 mobile Pilots join with exclusive colors.
+      // 2. Lobby: 2 mobile Pilots join with exclusive Equipes.
       await pilot1Page.goto(`${srv.baseUrl}/play`);
       await pilot1Page.getByPlaceholder('Ex.: Ayrton').fill('Ayrton');
-      await pilot1Page.getByRole('button', { name: 'Vermelho' }).click();
+      await pilot1Page.getByRole('button', { name: 'Ferraro' }).click();
       await pilot1Page.getByRole('button', { name: 'Entrar na Sala' }).click();
       await expect(pilot1Page.getByText('Seu carro no Lobby')).toBeVisible();
 
       await pilot2Page.goto(`${srv.baseUrl}/play`);
       await pilot2Page.getByPlaceholder('Ex.: Ayrton').fill('Nelson');
-      // Red must already be marked taken/disabled!
-      await expect(pilot2Page.getByRole('button', { name: /Vermelho/ })).toBeDisabled();
-      await pilot2Page.getByRole('button', { name: 'Amarelo' }).click();
+      // Ferraro must already be marked taken/disabled!
+      await expect(pilot2Page.getByRole('button', { name: 'Ferraro' })).toBeDisabled();
+      await pilot2Page.getByRole('button', { name: 'Renoude' }).click();
       await pilot2Page.getByRole('button', { name: 'Entrar na Sala' }).click();
       await expect(pilot2Page.getByText('Seu carro no Lobby')).toBeVisible();
 

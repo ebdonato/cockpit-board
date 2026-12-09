@@ -301,6 +301,7 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     fireEvent.click(transferButtons[0]);
     await waitFor(() => expect(called).toContain('POST /api/v1/host/pilots/pilot-1/transfer'));
     expect(await screen.findByText(/Transferir aparelho/i)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('Ayrton · Renoude')).toBeInTheDocument();
     expect(
       screen.getByText(/play\?transfer=0123456789abcdef0123456789abcdef/i),
     ).toBeInTheDocument();
@@ -383,8 +384,8 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     expect(await screen.findByRole('heading', { name: /Painel do Anfitrião/i })).toBeInTheDocument();
     expect(await screen.findByText(/Histórico Recente/i)).toBeInTheDocument();
     expect(screen.getByText(/rolagens 2d6/i)).toBeInTheDocument();
-    expect(screen.getByText(/Ayrton/i)).toBeInTheDocument();
-    expect(screen.getByText(/Alain/i)).toBeInTheDocument();
+    expect(screen.getByText('Ayrton · Renoude')).toBeInTheDocument();
+    expect(screen.getByText('Alain · Ferraro')).toBeInTheDocument();
 
     // Trigger manual Abandono for Alain (requires confirmation click)
     const abandonBtns = screen.getAllByRole('button', { name: /Abandono/i });
