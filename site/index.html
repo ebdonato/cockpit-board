@@ -3,395 +3,443 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cockpit — Regras do Jogo (Fórmula 3000 e Fórmula 1)</title>
-<style>
-  :root{
-    --ink:#1b1d22; --muted:#5b6070; --paper:#fbfaf7; --line:#e3e0d8;
-    --red:#d8322b; --blue:#1f4fa8; --yellow:#f3c623; --card:#fff;
-  }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth; scroll-padding-top:70px}
-  body{margin:0;font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
-  .checker{height:14px;background:
-    conic-gradient(#000 25%,#fff 0 50%,#000 0 75%,#fff 0) 0 0/14px 14px}
-  header.hero{background:var(--blue);color:#fff;text-align:center;padding:48px 20px 40px}
-  header.hero h1{margin:0;font-size:clamp(2.4rem,6vw,4rem);letter-spacing:.08em;font-weight:900;text-transform:uppercase}
-  header.hero p{margin:.4em auto 0;max-width:640px;opacity:.9}
-  nav.top{position:sticky;top:0;z-index:10;background:#111;display:flex;gap:4px;flex-wrap:wrap;justify-content:center;padding:8px}
-  nav.top a{color:#fff;text-decoration:none;padding:6px 14px;border-radius:6px;font-weight:600;font-size:.95rem}
-  nav.top a:hover{background:#333}
-  nav.top a.f3{background:var(--red)} nav.top a.f1{background:var(--blue)}
-  .wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px;max-width:1180px;margin:0 auto;padding:32px 20px 80px}
-  aside.toc{position:sticky;top:70px;align-self:start;font-size:.9rem;max-height:calc(100vh - 90px);overflow:auto}
-  aside.toc h4{margin:1.2em 0 .3em;text-transform:uppercase;font-size:.75rem;letter-spacing:.1em;color:var(--muted)}
-  aside.toc a{display:block;color:var(--ink);text-decoration:none;padding:3px 8px;border-left:2px solid var(--line)}
-  aside.toc a:hover{border-color:var(--red);color:var(--red)}
-  aside.toc a.sub{padding-left:20px;font-size:.85rem;color:var(--muted)}
-  main{min-width:0}
-  .mode{margin-bottom:64px}
-  .banner{display:flex;align-items:center;gap:16px;padding:22px 26px;border-radius:12px;color:#fff;margin-bottom:22px;position:relative;overflow:hidden}
-  .banner::after{content:"";position:absolute;right:0;top:0;bottom:0;width:120px;background:conic-gradient(#000 25%,#fff 0 50%,#000 0 75%,#fff 0) 0 0/20px 20px;opacity:.9}
-  .banner h2{margin:0;font-size:clamp(1.8rem,4vw,2.6rem);font-weight:900;letter-spacing:.06em;text-transform:uppercase}
-  .banner.f3{background:var(--red)} .banner.f1{background:var(--blue)}
-  .lead{font-size:1.12rem;font-weight:500;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 22px}
-  h3{font-size:1.45rem;margin:2.2em 0 .5em;padding-bottom:.25em;border-bottom:3px solid var(--ink)}
-  .f3 h3,.mode.f3 h3{border-color:var(--red)}
-  .mode.f1 h3{border-color:var(--blue)}
-  h4{font-size:1.15rem;margin:1.8em 0 .4em}
-  p{margin:.6em 0}
-  ol,ul{padding-left:1.4em}
-  figure{margin:18px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
-  figure img{max-width:100%;height:auto;display:block;margin:0 auto;border-radius:4px;cursor:zoom-in}
-  figcaption{font-size:.88rem;color:var(--muted);margin-top:8px}
-  .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
-  .figs figure{margin:0}
-  .note{background:#fff8dc;border-left:5px solid var(--yellow);padding:14px 18px;border-radius:6px;margin:18px 0}
-  .note strong:first-child{display:block;margin-bottom:2px}
-  table.events{width:100%;border-collapse:collapse;font-size:.88rem;background:var(--card);margin:14px 0}
-  table.events th,table.events td{border:1px solid #c9c5bb;padding:6px 8px;text-align:center}
-  table.events thead th{background:#2a2d35;color:#fff;font-weight:600}
-  table.events td:first-child{text-align:left;font-weight:600}
-  .table-scroll{overflow-x:auto}
-  .steps{columns:2;column-gap:32px}
-  .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
-  .gallery figure{margin:0;padding:6px}
-  footer{text-align:center;color:var(--muted);font-size:.85rem;padding:24px}
-  #lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:100;cursor:zoom-out;padding:20px}
-  #lightbox.open{display:flex}
-  #lightbox img{max-width:100%;max-height:100%;background:#fff;border-radius:6px}
-  @media (max-width:900px){.wrap{grid-template-columns:1fr}aside.toc{display:none}.steps{columns:1}}
-</style>
+<title>Cockpit Digital — Fórmula 1 de tabuleiro na TV, com o celular como Painel de Controle</title>
+<meta name="description" content="Adaptação local e offline do modo Fórmula 1 do clássico Cockpit (Grow) para 1 a 6 Pilotos: o Tabuleiro na TV e o Painel de Controle no celular, na mesma rede Wi-Fi, sem internet e sem instalar app.">
+<meta name="theme-color" content="#0a1f2e">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://ebdonato.github.io/cockpit-board/">
+
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="Cockpit Digital">
+<meta property="og:title" content="Cockpit Digital — Fórmula 1 de tabuleiro na TV da sala">
+<meta property="og:description" content="O modo F-1 do clássico Cockpit (Grow) para 1 a 6 Pilotos: Tabuleiro na TV, Painel de Controle no celular, rede local, sem internet e sem instalar app.">
+<meta property="og:url" content="https://ebdonato.github.io/cockpit-board/">
+<meta property="og:image" content="https://ebdonato.github.io/cockpit-board/img/capturas/01-tabuleiro-corrida-interlagos.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="Tabuleiro do Cockpit Digital em corrida em Interlagos com quatro carros">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cockpit Digital — Fórmula 1 de tabuleiro na TV da sala">
+<meta name="twitter:description" content="O modo F-1 do clássico Cockpit (Grow) para 1 a 6 Pilotos: Tabuleiro na TV, Painel de Controle no celular, rede local, sem internet e sem instalar app.">
+<meta name="twitter:image" content="https://ebdonato.github.io/cockpit-board/img/capturas/01-tabuleiro-corrida-interlagos.png">
+<meta name="twitter:image:alt" content="Tabuleiro do Cockpit Digital em corrida em Interlagos com quatro carros">
+
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/components.css">
+<script src="js/lightbox.js" defer></script>
+<script src="js/releases.js" defer></script>
 </head>
 <body>
 
-<div class="checker"></div>
-<header class="hero">
-  <h1>Cockpit</h1>
-  <p>Regras do jogo de tabuleiro — modos <strong>Fórmula 3000</strong> (simplificado) e <strong>Fórmula 1</strong> (completo).</p>
+<a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+<!-- (1) Barra de navegação fixa -->
+<header class="site-header">
+  <div class="container site-header__inner">
+    <a class="brand" href="./" aria-label="Cockpit Digital — início">
+      <img class="brand__icon" src="favicon.svg" alt="" width="36" height="36">
+      <span class="brand__badge">Cockpit</span>
+      <span class="brand__name">Digital</span>
+    </a>
+    <nav class="site-nav" aria-label="Principal">
+      <ul class="site-nav__list">
+        <li><a href="#como-funciona">Como funciona</a></li>
+        <li><a href="#telas">Telas</a></li>
+        <li><a href="#recursos">Recursos</a></li>
+        <li><a href="#baixar">Baixar</a></li>
+        <li class="site-nav__sep" aria-hidden="true"></li>
+        <li><a href="regras.html">Regras</a></li>
+        <li>
+          <a class="site-nav__github" href="https://github.com/ebdonato/cockpit-board">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
 </header>
-<div class="checker"></div>
-<nav class="top">
-  <a class="f3" href="#f3">Fórmula 3000</a>
-  <a class="f1" href="#f1">Fórmula 1</a>
-  <a href="#painel">Painel de controle</a>
-  <a href="#quadro">Quadro de eventos</a>
-  <a href="#treinos">Treinos classificatórios</a>
-  <a href="#paginas">Manual original</a>
-</nav>
 
-<div class="wrap">
-<aside class="toc">
-  <h4>Fórmula 3000</h4>
-  <a href="#f3-preparacao">Preparação do jogo</a>
-  <a href="#f3-largada">Largada</a>
-  <a href="#f3-acidentes">Acidentes de percurso</a>
-  <a class="sub" href="#f3-derrapagem">Derrapagem</a>
-  <a class="sub" href="#f3-brita">Atolamento na brita</a>
-  <a class="sub" href="#f3-colisao">Colisão</a>
-  <a href="#f3-voltas">Contador de voltas</a>
-  <a href="#f3-bandeirada">Bandeirada final</a>
-  <h4>Fórmula 1</h4>
-  <a href="#f1-passos">Uma prova passo a passo</a>
-  <a href="#painel">1. Painel de controle</a>
-  <a class="sub" href="#quadro">Quadro de eventos</a>
-  <a href="#f1-grid">2. Grid de largada</a>
-  <a href="#f1-posicionamento">3. Posicionamento</a>
-  <a href="#f1-tempo">4. Condições do tempo</a>
-  <a href="#f1-pneus">5. Escolha dos pneus</a>
-  <a href="#f1-meteo">6. Rotina meteorológica</a>
-  <a href="#f1-largada">7. Largada</a>
-  <a href="#f1-prova">8. Desenvolvimento da prova</a>
-  <a class="sub" href="#f1-acidentes">Acidentes de percurso</a>
-  <a class="sub" href="#f1-desgaste">Desgaste de pneus</a>
-  <a class="sub" href="#f1-vl">Velocidade limite</a>
-  <a class="sub" href="#f1-freios">Uso deliberado dos freios</a>
-  <a class="sub" href="#f1-boxes">Ida aos boxes</a>
-  <a href="#f1-bandeirada">9. Bandeirada final</a>
-  <a href="#treinos">Treinos classificatórios</a>
-  <a href="#paginas">Manual original</a>
-</aside>
+<main id="conteudo">
 
-<main>
+  <!-- (2) Hero -->
+  <section class="hero" aria-labelledby="hero-titulo">
+    <div class="container hero__inner">
+      <div class="hero__copy">
+        <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Modo Fórmula 1 · jogo presencial · código aberto</p>
+        <h1 id="hero-titulo" class="hero__title"><span class="hero__badge">Cockpit</span> <span class="hero__title-rest">Digital</span></h1>
+        <p class="hero__lead">
+          O modo Fórmula 1 do clássico de tabuleiro <em>Cockpit</em> (Grow), adaptado por fãs para a mesa da sala:
+          o <strong>Tabuleiro</strong> na TV e o <strong>Painel de Controle</strong> no celular de cada <strong>Piloto</strong>.
+          O <strong>Diretor de Prova</strong> cuida das regras — vocês só pilotam.
+        </p>
+        <ul class="hero__facts" aria-label="Em resumo">
+          <li class="chip chip--gold">1 a 6 Pilotos</li>
+          <li class="chip chip--sky">TV + celulares na mesma rede Wi-Fi</li>
+          <li class="chip chip--emerald">Sem internet</li>
+          <li class="chip chip--red">Sem instalar app</li>
+        </ul>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="https://github.com/ebdonato/cockpit-board/releases" data-download-primary>
+            <svg class="btn__icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+            <span class="btn__text">
+              <span data-download-primary-label>Baixar o Cockpit Digital</span>
+              <span class="btn__sub" data-download-primary-detail>Windows · macOS · Linux</span>
+            </span>
+          </a>
+          <a class="btn btn--ghost" href="#como-funciona">Como funciona</a>
+        </div>
+        <p class="hero__note">Grátis · executável único, sem instalador · <a href="#baixar">todas as plataformas</a></p>
+      </div>
 
-<!-- ===================== FÓRMULA 3000 ===================== -->
-<section class="mode f3" id="f3">
-  <div class="banner f3"><h2>Fórmula 3000</h2></div>
+      <div class="hero__stage" role="group" aria-label="Tabuleiro na TV e Painel de Controle no celular">
+        <figure class="device-tv">
+          <div class="device-tv__bezel">
+            <img src="img/capturas/01-tabuleiro-corrida-interlagos.png" width="1280" height="720"
+                 alt="Tabuleiro em corrida em Interlagos: quatro carros, prévia da jogada do Piloto da vez, clima e classificação">
+          </div>
+          <div class="device-tv__stand" aria-hidden="true"></div>
+          <figcaption class="device-label device-label--tv">Tabuleiro</figcaption>
+        </figure>
+        <figure class="device-phone">
+          <div class="device-phone__body">
+            <img src="img/capturas/02-painel-de-controle-turno-ativo.png" width="390" height="844"
+                 alt="Painel de Controle no celular em turno ativo: câmbio, direção e confirmação deslizante">
+          </div>
+          <figcaption class="device-label device-label--phone">Painel de Controle</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
 
-  <p class="lead">A F-3 é uma corrida simplificada. Cada piloto faz uso apenas da área de seu painel referente ao câmbio, utilizando um pino para a marcação das marchas. Os demais pinos e as cartas não têm aplicação.</p>
+  <div class="checkers" aria-hidden="true"></div>
 
-  <h3 id="f3-preparacao">Preparação do jogo</h3>
-  <p>Escolha o carro com que deseja correr. A seguir, pegue um painel de controle e um pino da cor do seu carro para a marcação das marchas. Ponha esse pino em ponto morto.</p>
-  <p>Através de um critério qualquer, decide-se qual a ordem em que os pilotos vão sortear seu posicionamento no grid. O primeiro piloto lança o dado e coloca seu carro na casa indicada pelo número sorteado. Em seguida, cada um dos outros jogadores faz o mesmo. Quando uma das casas sorteadas já estiver ocupada, o piloto joga o dado novamente até que obtenha uma posição no grid de largada. Não importa que uma ou mais posições fiquem vazias, no caso de haver menos de seis jogadores.</p>
-  <p>Se estiverem jogando apenas dois ou três pilotos, cada um poderá controlar uma equipe de dois carros.</p>
-  <p>A posição dos jogadores em torno do tabuleiro deve ser feita de modo a facilitar as jogadas. O primeiro colocado (pole-position) é o primeiro a jogar; à sua esquerda fica o segundo colocado, que é o segundo a movimentar o carro, e assim por diante. Desse modo, cada piloto joga logo após o piloto à sua direita.</p>
-  <p>Sorteia-se ou escolhe-se, entre os jogadores, o supervisor, que fará as checagens gerais ao longo da prova. Já na largada, ele verifica se todos os pinos estão em PM e se a ficha do contador de voltas está em zero.</p>
+  <!-- (3) Como funciona -->
+  <section id="como-funciona" class="section section--panel" aria-labelledby="como-funciona-titulo">
+    <div class="container">
+      <header class="section__header">
+        <p class="section__kicker">Largada em 3 passos</p>
+        <h2 id="como-funciona-titulo">Como funciona</h2>
+        <p class="section__intro">Um computador abre a <strong>Sala</strong> na rede de casa. A TV mostra a corrida e cada celular vira o painel de um carro — tudo pelo navegador, sem cadastro.</p>
+      </header>
 
-  <h3 id="f3-largada">Largada</h3>
-  <p>Na largada, é preciso de sorte para não se atrasar. Se você não estiver atento, pode não ver a luz verde e acabará ficando para trás.</p>
-  <p>Ao largar — e somente na sua primeira vez de jogar — lance os dois dados. Se a soma dos pontos for maior do que 5, diremos que você viu a luz verde. Nessa mesma vez, engate a 1ª marcha e movimente seu carro, avançando uma casa. Então será a vez do próximo jogador. Se, entretanto, a soma dos dados for menor ou igual a 5, diremos que você se atrasou à largada, devendo permanecer em PM. Na próxima vez de jogar, poderá engatar a 1ª marcha e iniciar sua movimentação pela pista.</p>
-
-  <h3 id="f3-acidentes">Acidentes de percurso</h3>
-  <p>Há três tipos de acidentes que podem atrasar o percurso: derrapagem, atolamento na brita e colisão.</p>
-
-  <h4 id="f3-derrapagem">Derrapagem</h4>
-  <p>No tabuleiro, existem várias casas com óleo (Fig. 1). A derrapagem ocorre quando, ao avançar o total de casas exigido pela sua marcha, você parar sobre uma delas (Fig. 2). Ao término do movimento, vire seu carro para trás, para indicar que ele derrapou, e coloque o pino de marchas em PM (Fig. 2-A). Na próxima vez de jogar, endireite o carro, virando-o para o lado por onde ele irá sair, mas permaneça ainda sobre a mancha com óleo (Fig. 3). Esse movimento equivale a uma jogada. Só na jogada seguinte você poderá engatar a 1ª marcha e continuar (Fig. 4).</p>
-  <div class="figs">
-    <figure><img src="img/f3-fig01.jpg" alt="Casas com óleo no tabuleiro"><figcaption>Fig. 1 — Casas com óleo</figcaption></figure>
-    <figure><img src="img/f3-fig02.jpg" alt="Carro para sobre a mancha de óleo"><figcaption>Fig. 2 — O carro para sobre o óleo</figcaption></figure>
-    <figure><img src="img/f3-fig02a.jpg" alt="Carro virado para trás, marcha em PM"><figcaption>Fig. 2-A — Carro virado para trás e marcha em PM</figcaption></figure>
-    <figure><img src="img/f3-fig03.jpg" alt="Carro endireitado sobre o óleo"><figcaption>Fig. 3 — Carro endireitado, ainda sobre o óleo</figcaption></figure>
-    <figure><img src="img/f3-fig04.jpg" alt="Carro engata a 1ª e segue"><figcaption>Fig. 4 — Engata a 1ª marcha e continua</figcaption></figure>
-  </div>
-
-  <h4 id="f3-brita">Atolamento na brita</h4>
-  <p>Um carro atola na brita quando ultrapassa os limites da pista (Fig. 5). Ao sair da pista, posicione seu carro, ainda na brita, junto à casa por onde ele saiu e coloque o pino de marchas em PM (Fig. 5-A). Na sua próxima vez de jogar, engate a 1ª marcha e volte à pista por uma casa vizinha daquela por onde seu carro saiu (Fig. 6).</p>
-  <div class="figs">
-    <figure><img src="img/f3-fig05.jpg" alt="Carro ultrapassa os limites da pista"><figcaption>Fig. 5 — O carro ultrapassa os limites da pista</figcaption></figure>
-    <figure><img src="img/f3-fig05a.jpg" alt="Carro na brita, marcha em PM"><figcaption>Fig. 5-A — Na brita, marcha em PM</figcaption></figure>
-    <figure><img src="img/f3-fig06.jpg" alt="Carro volta à pista em 1ª marcha"><figcaption>Fig. 6 — Volta à pista em 1ª marcha</figcaption></figure>
-  </div>
-
-  <h4 id="f3-colisao">Colisão</h4>
-  <p>Se você não puder executar totalmente o trecho reto exigido pela sua marcha, por haver um outro carro em seu trajeto, diremos que houve uma colisão. Seu carro deve avançar até bater naquele que está à frente, ocupando a casa imediatamente anterior à dele, uma vez que dois carros não podem ocupar a mesma casa (Fig. 7). Ponha sua marcha em PM e espere a próxima jogada para engatar a 1ª e continuar. O piloto do carro que sofreu a batida deve posicionar a sua marcha em 1ª (Fig. 7-A).</p>
-  <div class="figs">
-    <figure><img src="img/f3-fig07.jpg" alt="Colisão entre dois carros"><figcaption>Fig. 7 — Colisão: o carro para na casa anterior ao outro</figcaption></figure>
-    <figure><img src="img/f3-fig07a.jpg" alt="Painéis dos dois carros após a colisão"><figcaption>Fig. 7-A — Carro que sofreu a batida (1ª) e carro que provocou a batida (PM)</figcaption></figure>
-  </div>
-
-  <h3 id="f3-voltas">Contador de voltas</h3>
-  <p>Sempre que o líder da prova ultrapassar ou se posicionar sobre a reta de largada, o supervisor deve mover a ficha do contador de voltas para a posição seguinte e anotar em que volta estão os demais pilotos.</p>
-
-  <h3 id="f3-bandeirada">Bandeirada final</h3>
-  <p>Ao completar a sétima volta, o líder recebe a bandeirada final e é declarado o vencedor, porém a corrida continua até que todos os pilotos na pista cruzem a linha de chegada, para que seja computada a classificação final.</p>
-  <p><strong>Importante:</strong> para vencer a prova, é necessário cruzar ou ultrapassar a linha de chegada. Observe, na figura 8, que o carro à esquerda ainda não completou a volta, enquanto que o líder, que está no carro à direita, já terminou a prova e é o vencedor.</p>
-  <figure style="max-width:460px"><img src="img/f3-fig08.jpg" alt="Grid e linha de chegada"><figcaption>Fig. 8 — O carro à direita cruzou a linha de chegada e venceu</figcaption></figure>
-</section>
-
-<!-- ===================== FÓRMULA 1 ===================== -->
-<section class="mode f1" id="f1">
-  <div class="banner f1"><h2>Fórmula 1</h2></div>
-
-  <div class="lead">
-    <p>Cockpit F-1 difere de F-3 pela riqueza de detalhes, simulando com perfeição uma corrida de Fórmula 1, levando em consideração as condições do tempo durante a prova, o tempo consumido pela equipe mecânica nos pit-stops e eventual atraso do piloto em ver a luz verde à largada.</p>
-    <p>Tudo depende de você, como piloto, pois é você quem decide a marcha que vai engatar, o trajeto que vai fazer e as tomadas das curvas. É você quem decide quando deve usar os freios e quando deve ir aos boxes reparar eventuais danos que seu carro tenha sofrido durante a prova. Desde os treinos classificatórios, passando pela escolha de pneus, até a bandeirada final, tudo depende de você.</p>
-  </div>
-
-  <h3 id="f1-passos">Uma prova passo a passo</h3>
-  <p>Veja abaixo os passos de uma partida de Fórmula 1:</p>
-  <ol class="steps">
-    <li><a href="#painel">Ajuste do painel de controle</a></li>
-    <li><a href="#f1-grid">Definição do grid de largada</a></li>
-    <li><a href="#f1-posicionamento">Posicionamento dos pilotos</a></li>
-    <li><a href="#f1-tempo">Determinação das condições do tempo</a></li>
-    <li><a href="#f1-pneus">Escolha do tipo de pneus</a></li>
-    <li><a href="#f1-meteo">Rotina meteorológica</a></li>
-    <li><a href="#f1-largada">Largada</a></li>
-    <li><a href="#f1-prova">Desenvolvimento da prova</a></li>
-    <li><a href="#f1-bandeirada">Bandeirada final</a></li>
-  </ol>
-
-  <h3 id="painel">1. Painel de controle</h3>
-  <p><strong>Como montá-lo:</strong></p>
-  <figure style="max-width:520px"><img src="img/f1-montagem.jpg" alt="Montagem do painel em três passos"><figcaption>Montagem dos cantos do painel (A, B, C)</figcaption></figure>
-  <ol type="A">
-    <li>Dobre na linha tracejada.</li>
-    <li>Encaixe a aba conforme a ilustração.</li>
-    <li>Empurre a aba até encaixá-la completamente.</li>
-    <li>Repita a operação nos outros cantos do painel.</li>
-  </ol>
-  <p>Cada piloto pega seis pinos da cor do carro que escolheu, mais um pino limitador, da cor que restar, e coloca-os em seu painel de controle, como mostra a figura 1. Obs.: Um dos pinos será utilizado posteriormente para marcar a escolha dos pneus.</p>
-  <div class="figs">
-    <figure><img src="img/f1-fig01.jpg" alt="Painel de controle com pinos na posição inicial"><figcaption>Fig. 1 — Painel de controle com os pinos na posição inicial</figcaption></figure>
-    <figure><img src="img/painel-foto.jpg" alt="Foto colorida do painel de controle"><figcaption>Foto do painel de controle real (Suspensão, Pneus, Spoiler, Freios, Limitador e Câmbio)</figcaption></figure>
-  </div>
-  <p>A posição dos pinos deve ser atualizada sempre que ocorrer um novo evento, desde uma colisão até uma simples troca de marcha. Dessa maneira, o painel de controle vai fornecer-lhe informações precisas sobre o estado mecânico de seu carro: problemas com a suspensão, condição dos pneus, estado do spoiler e desgaste dos freios. Os pinos avançam ao longo das posições numeradas do painel, à medida em que as partes de seu carro sofrem desgaste, de acordo com as indicações do quadro de eventos.</p>
-
-  <h4 id="quadro">Quadro de eventos</h4>
-  <p>Você encontra, no tabuleiro, dois quadros iguais, que resumem as penalidades para os acidentes de percurso e o desgaste de freios e pneus (Fig. 2). Eles informam quantas posições seus pinos devem avançar no painel, em função do evento ou da infração cometida.</p>
-  <div class="table-scroll">
-  <table class="events">
-    <thead>
-      <tr><th rowspan="2">Evento ou infração</th><th rowspan="2">Velocidade</th><th rowspan="2">Posicione a marcha em</th><th colspan="4">Avance coluna(s) no painel de controle</th><th rowspan="2">Velocidade limite</th></tr>
-      <tr><th>Suspensão</th><th>Pneus</th><th>Spoiler</th><th>Freios</th></tr>
-    </thead>
-    <tbody>
-      <tr><td>Pneus inadequados</td><td>Baixa/Alta</td><td>Baixa/Alta</td><td>–</td><td>–</td><td>–</td><td>–</td><td>VL-1</td></tr>
-      <tr><td>Completar volta na pista</td><td>Baixa/Alta</td><td>Baixa/Alta</td><td>–</td><td>1</td><td>–</td><td>–</td><td>–</td></tr>
-      <tr><td>Óleo na pista / derrapagem</td><td>Baixa/Alta</td><td>Baixa/Alta</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
-      <tr><td>Uso deliberado dos freios</td><td>Baixa/Alta</td><td>Baixa/Alta</td><td>–</td><td>1</td><td>–</td><td>1</td><td>–</td></tr>
-      <tr><td rowspan="2">Atolar na brita</td><td>Baixa</td><td>PM</td><td>1</td><td>1</td><td>1</td><td>–</td><td>–</td></tr>
-      <tr><td>Alta</td><td>PM</td><td>2</td><td>1</td><td>1</td><td>–</td><td>–</td></tr>
-      <tr><td rowspan="2">Bater em carro adversário</td><td>Baixa</td><td>PM</td><td>1</td><td>1</td><td>1</td><td>1</td><td>–</td></tr>
-      <tr><td>Alta</td><td>PM</td><td>2</td><td>1</td><td>1</td><td>1</td><td>–</td></tr>
-      <tr><td rowspan="2">Sofrer batida</td><td>Baixa</td><td>1ª</td><td>1</td><td>–</td><td>1</td><td>–</td><td>–</td></tr>
-      <tr><td>Alta</td><td>1ª</td><td>1</td><td>–</td><td>2</td><td>–</td><td>–</td></tr>
-    </tbody>
-  </table>
-  </div>
-  <p style="font-size:.85rem;color:var(--muted)">Velocidade baixa = 1ª a 4ª marcha; velocidade alta = 5ª ou 6ª marcha. Tabela transcrita da Fig. 2 (imagem original abaixo).</p>
-  <figure style="max-width:520px"><img src="img/f1-fig02.jpg" alt="Quadro de eventos original"><figcaption>Fig. 2 — Quadro de eventos (original)</figcaption></figure>
-
-  <p>Veja alguns exemplos:</p>
-  <p><strong>a)</strong> Você está em velocidade alta (5ª ou 6ª marcha) e atola na brita. Consulte o quadro de eventos e confira as alterações em seu painel de controle (Fig. 3 e 3-A).</p>
-  <div class="figs">
-    <figure><img src="img/f1-fig03.jpg" alt="Painel antes do acidente"><figcaption>Fig. 3 — Antes do acidente</figcaption></figure>
-    <figure><img src="img/f1-fig03a.jpg" alt="Painel depois do acidente"><figcaption>Fig. 3-A — Depois do acidente</figcaption></figure>
-  </div>
-  <p><strong>b)</strong> Você completa uma volta na pista. Consulte o quadro de eventos e faça a alteração em seu painel de controle (Fig. 4 e 4-A).</p>
-  <div class="figs">
-    <figure><img src="img/f1-fig04.jpg" alt="Painel antes de completar a volta"><figcaption>Fig. 4 — Antes de completar a volta</figcaption></figure>
-    <figure><img src="img/f1-fig04a.jpg" alt="Painel depois de completar a volta"><figcaption>Fig. 4-A — Depois de completar a volta</figcaption></figure>
-  </div>
-
-  <h3 id="f1-grid">2. Definição do grid de largada</h3>
-  <p>Pode ser feita com o dado, como em F-3, ou, para os jogadores mais experientes, através de treinos classificatórios. Embora mais complexos, esses treinos simulam o que realmente ocorre numa corrida de Fórmula 1 (ver item <a href="#treinos">“Treinos classificatórios”</a> mais adiante).</p>
-
-  <h3 id="f1-posicionamento">3. Posicionamento dos pilotos</h3>
-  <p>Veja em <a href="#f3-preparacao">F-3</a> como os pilotos devem posicionar-se ao redor do tabuleiro.</p>
-
-  <h3 id="f1-tempo">4. Determinação das condições do tempo</h3>
-  <p>Cabe à meteorologia anunciar a probabilidade de fazer sol ou chuva durante a corrida. Para tal, utilizam-se as cartas do tempo. O supervisor embaralha-as, sorteia duas delas e deixa-as fora do jogo. Todos os jogadores devem saber quais são as dez cartas restantes, que determinarão a possibilidade de fazer sol ou chuva, sendo que cada uma indica a probabilidade de 10%. Assim, quatro cartas de sol e seis de chuva indicam 40% de probabilidade de fazer sol e 60% de chover.</p>
-
-  <h3 id="f1-pneus">5. Escolha do tipo de pneus</h3>
-  <p>Com base na probabilidade indicada pelas cartas, escolhem-se os pneus para a largada. Os pneus “biscoito” são ideais para chuva, enquanto que os “slick” são adequados para tempo bom. O pole-position escolhe o tipo de pneus em primeiro lugar. Em seguida, os outros pilotos, na ordem do seu posicionamento no grid de largada, fazem o mesmo. Utilize um dos pinos para marcar sua escolha no painel de controle, como mostra a figura 5. Uma vez definido o tipo de pneus, você só poderá trocá-los indo aos boxes.</p>
-  <figure style="max-width:520px"><img src="img/f1-fig05.jpg" alt="Painel com a escolha dos pneus marcada"><figcaption>Fig. 5 — Escolha do tipo de pneus marcada no painel</figcaption></figure>
-
-  <h3 id="f1-meteo">6. Rotina meteorológica</h3>
-  <p>Durante uma prova, as condições do tempo podem ser alteradas, de acordo com os resultados da rotina meteorológica, que deverá ser feita como indicado em seguida. Observe, ainda, que, no tabuleiro, ao longo do circuito, há seis pontos meteorológicos, numerados de 1 a 6. Veja sua importância logo abaixo.</p>
-  <p><strong>a)</strong> Após a escolha dos pneus e antes da largada, o supervisor embaralha as 10 cartas do tempo e vira a primeira, deixando-a sobre o monte, no local apropriado no tabuleiro. Essa primeira carta permanece virada, indicando as condições do tempo sobre o autódromo (sol ou chuva), até que seja feita a próxima rotina meteorológica.</p>
-  <p><strong>b)</strong> Verifique se o tipo de pneu que você escolheu está adequado às condições do tempo neste momento. Caso esteja inadequado, coloque o pino limitador no local da 6ª marcha no painel do câmbio, como mostra a figura 6. Isso significa que a maior marcha que você pode engatar é a 5ª, uma vez que o seu desempenho está prejudicado, devido ao tipo inadequado de pneus. (Leia, adiante, o item <a href="#f1-vl">“velocidade limite”</a>, para saber mais detalhes a esse respeito.)</p>
-  <figure style="max-width:520px"><img src="img/f1-fig06.jpg" alt="Pino limitador na 6ª marcha"><figcaption>Fig. 6 — Pino limitador colocado na 6ª marcha</figcaption></figure>
-  <p><strong>c)</strong> O supervisor verifica se todos os jogadores estão com os pneus adequados ou, então, se colocaram o pino limitador no lugar correto no painel de controle.</p>
-  <p><strong>d)</strong> Então, o supervisor lança um dos dados para definir quando será feita uma nova rotina meteorológica. Se sair, por exemplo, o número 4, ele coloca o peão transparente sobre o círculo vermelho com o número 4. Quando o líder da prova atingir ou ultrapassar esse ponto (Fig. 7), será feita uma pausa para a execução, pelo supervisor, de uma nova rotina meteorológica, o que poderá ter, como resultado, a mudança das condições do tempo.</p>
-  <figure style="max-width:520px"><img src="img/f1-fig07.jpg" alt="Líder atinge o ponto meteorológico 4"><figcaption>Fig. 7 — O líder atinge o ponto meteorológico marcado pelo peão transparente</figcaption></figure>
-  <p><strong>e)</strong> A cada nova rotina meteorológica executada, os pilotos devem verificar se estão com o tipo adequado de pneus e, se necessário, proceder à alteração no painel de controle, ajustando o pino limitador.</p>
-  <div class="note"><strong>Resumindo</strong>A cada rotina meteorológica o supervisor embaralha as cartas e vira a primeira. Os pilotos checam o tipo de pneus e ajustam o pino limitador, se for o caso. O supervisor lança o dado para sortear o ponto meteorológico seguinte e coloca o peão transparente sobre ele. Uma prova, portanto, pode ter diversas alterações do tempo antes de ser terminada.</div>
-
-  <h3 id="f1-largada">7. Largada</h3>
-  <p>Os procedimentos para a largada em F-1 são iguais aos utilizados em <a href="#f3-largada">F-3</a>. Porém, pode ser que ocorra uma batida entre dois carros logo no início da corrida. Nesse caso, haverá uma nova largada, desde que:</p>
-  <p><strong>a)</strong> Todos os carros, envolvidos ou não, estejam em velocidade baixa (no máximo 4ª marcha).</p>
-  <p><strong>b)</strong> Nenhum dos carros tenha atingido ou ultrapassado o ponto meteorológico número 5. Se houver nova largada, diremos que o piloto causador da batida saiu com o seu carro reserva. Atenção: cada piloto tem um único carro reserva. Assim sendo, se o mesmo piloto causar outra batida à largada, abandonará a prova por falta de carro. Admitem-se até duas novas largadas. Se, na terceira, nova colisão ocorrer, ela será considerada comum e a prova continuará normalmente.</p>
-  <div class="note"><strong>Obs.:</strong>O “carro reserva”, mencionado acima, é apenas uma expressão que usamos para tornar a prova mais parecida com a realidade. Não há, entre os componentes do jogo, carros especiais para serem usados para uma nova largada. Portanto, o piloto que provocar a colisão à largada sairá com o seu próprio carro, imaginando que ele seja o seu “carro reserva”.</div>
-
-  <h3 id="f1-prova">8. Desenvolvimento da prova</h3>
-  <p>Após a largada, os pilotos movimentam-se ao longo do circuito, assim como em F-3. Agora, entretanto, teremos uma série de eventos que vão enriquecer a corrida, deixando-a mais emocionante, ao mesmo tempo em que exigem maior atenção por parte dos pilotos.</p>
-
-  <h4 id="f1-acidentes">Acidentes de percurso</h4>
-  <p>Normalmente, durante uma prova, ocorrem acidentes de percurso tais como: atolamento na brita, batidas e rodadas na pista. Você já sabe como operar nestes casos, pois praticou isso em <a href="#f3-acidentes">F-3</a>.</p>
-  <p>Em F-1, porém, esses acidentes de percurso são penalizados. As penalidades são maiores se o piloto estiver em alta velocidade (5ª ou 6ª marcha). Consulte o <a href="#quadro">quadro de eventos</a> no tabuleiro para verificar que pinos você deve avançar nos controles do seu painel. Por exemplo: se atolar na brita em alta velocidade, coloque a marcha em PM, avance uma posição no controle de desgaste de pneus, duas no controle de problemas com a suspensão, e uma no quadro de danos do spoiler (Fig. 8 e 8-A).</p>
-  <div class="figs">
-    <figure><img src="img/f1-fig08.jpg" alt="Painel antes do acidente"><figcaption>Fig. 8 — Antes do acidente</figcaption></figure>
-    <figure><img src="img/f1-fig08a.jpg" alt="Painel depois do acidente"><figcaption>Fig. 8-A — Depois do acidente</figcaption></figure>
-  </div>
-  <div class="note"><strong>Atenção:</strong>Sempre que houver uma colisão, deve-se levar em consideração a velocidade do carro que bateu para se determinar as penalidades a serem computadas no painel de controle. Imagine que um piloto está em alta velocidade e bate em seu carro. Mesmo que você esteja em velocidade baixa ao sofrer a batida, veja na figura 9 quais alterações você deve promover em seu painel de controle.</div>
-  <figure style="max-width:520px"><img src="img/f1-fig09.jpg" alt="Quadro de eventos"><figcaption>Fig. 9 — Quadro de eventos (veja a linha “Sofrer batida” — <a href="#quadro">versão em tabela</a>)</figcaption></figure>
-
-  <h4 id="f1-desgaste">Desgaste de pneus</h4>
-  <p>Os pneus do seu carro se desgastam a cada volta. Sinalize esse desgaste em seu painel levando o pino que controla o estado dos pneus uma posição para frente, sempre que você passar pela linha de chegada.</p>
-  <p>Se você souber administrar bem os recursos do seu carro e evitar acidentes, é possível que termine uma prova sem ter que ir aos boxes. Porém, situações inesperadas poderão ocorrer e a ida aos boxes pode tornar-se necessária.</p>
-
-  <h4 id="f1-vl">Velocidade limite</h4>
-  <p>Velocidade limite é a maior marcha que você pode engatar no seu carro. Em condições ótimas, sua velocidade limite (VL) é de 300 km/h (6ª marcha), mas os problemas mecânicos ou o uso de pneus não adequados às condições do tempo podem reduzi-la.</p>
-  <p>Se, por exemplo, o pino que controla o estado da suspensão estiver na posição 5, 6 ou 7 (observe em seu painel de controle que esses números vêm com a marcação “VL-1” logo abaixo deles), você tem a sua velocidade limite reduzida em uma marcha. Coloque o pino limitador no local da 6ª marcha, que não mais poderá ser usada, até que você proceda ao reparo da suspensão. Sua VL, durante este período, será de 250 km/h (5ª marcha).</p>
-  <p>Se o spoiler de seu carro também estiver danificado e o pino de seu controle estiver na posição 3 (VL-1), sua VL será menor ainda. Coloque o pino limitador no local da 5ª marcha. Agora, sua VL é de 200 km/h (4ª marcha).</p>
-  <div class="note"><strong>Atenção:</strong>Lembre-se de que o uso de pneus inadequados à condição meteorológica em vigor reduz em uma marcha a VL.</div>
-  <p>Como se pode ver, é possível você acumular problemas a ponto de ser obrigado a ter sua velocidade limitada a 50 km/h (1ª marcha)! Nesse caso, somente uma ida aos boxes poderá ajudá-lo (leia maiores detalhes no item <a href="#f1-boxes">“ida aos boxes”</a>).</p>
-
-  <h4 id="f1-freios">Uso deliberado dos freios</h4>
-  <p>Você pode utilizar os freios para evitar acidentes de percurso. O uso dos freios permite a redução de uma casa no trecho a ser percorrido. Por exemplo, se você estiver em 6ª marcha e notar que, mesmo reduzindo para 5ª, baterá em um outro carro, evite o acidente reduzindo a marcha e utilizando os freios na mesma jogada. Para tal, anuncie em voz alta: “5ª marcha e freios”. Dessa forma, você reduziu de 6ª para 5ª marcha, como é o correto, ao mesmo tempo em que usou os freios deliberadamente para reduzir em uma casa o trecho a percorrer. Na próxima vez de jogar, você ainda estará em 5ª marcha, podendo continuar assim, reduzindo para 4ª, ou aumentando para 6ª.</p>
-  <p>A utilização dos freios tem, no entanto, um custo mecânico. A cada freada, você tem que avançar uma posição nos quadros dos pneus e dos freios em seu painel de controle (veja o quadro de eventos). Quando o pino de controle dos freios ultrapassa a área de uso deliberado e vai para a posição 3 ou &gt;3, você não pode mais usar os freios para reduzir a velocidade.</p>
-
-  <h4 id="f1-boxes">Ida aos boxes</h4>
-  <p>É você quem decide quando lhe é conveniente ir aos boxes para reparar os danos que seu carro porventura tenha sofrido. A ida aos boxes é feita em três fases:</p>
-  <p><strong>a) Entrando nos boxes:</strong> A área dos boxes fica ao lado da linha de chegada (seus hexágonos são mais escuros que os outros). Ao entrar nessa área, vá reduzindo a velocidade, até ficar em PM, uma vez que os reparos só podem ser efetuados se o carro estiver parado.</p>
-  <p>É proibido aumentar a marcha dentro dos boxes antes de ter parado totalmente.</p>
-  <p>Para colocar a marcha em PM, você gastará uma jogada: mova seu pino de marchas da 1ª para PM, mas não mexa no carro, que fica na mesma casa.</p>
-  <div class="note"><strong>Atenção:</strong>É necessário tomar muito cuidado com a velocidade de seu carro. Se, por exemplo, você entrar na área dos boxes em alta velocidade, você pode não conseguir reduzir para PM dentro dessa área. Assim sendo, não poderá efetuar seu pit-stop. A única coisa a fazer, nesse caso, é continuar e retornar na próxima volta.</div>
-  <p><strong>b) Pit-stop:</strong> Na vez seguinte àquela na qual você posicionou sua marcha em PM, comece a efetuar os reparos mecânicos que desejar, podendo resolver um ou mais problemas com a suspensão, pneus, spoiler ou freios.</p>
-  <p>Reparar um problema significa levar o pino de controle até a posição zero, observando-se o seguinte:</p>
-  <ul>
-    <li>Você só pode mover um pino por vez e cada movimento representa uma jogada. Portanto, se você tiver muitos reparos a fazer, pode ficar bastante tempo parado dentro da área dos boxes, enquanto os outros pilotos continuam normalmente a prova.</li>
-    <li>Se o pino está em área de reparo rápido, leve-o diretamente para a posição zero.</li>
-    <li>Se o pino está em área de reparo lento, o conserto, obrigatoriamente, deve consumir duas jogadas. Imagine que o pino que controla a suspensão de seu carro está na posição 7 do painel. Faça o seguinte:
-      <ol>
-        <li>Em uma jogada, leve o pino da área de reparo lento para a área de reparo rápido (Fig. 10). Diga, por exemplo: “Estou começando a reparar a suspensão.”</li>
-        <li>Na jogada seguinte, mova o pino para a posição zero. Anuncie: “Completei o conserto da suspensão.”</li>
+      <ol class="steps">
+        <li class="step">
+          <span class="step__number" aria-hidden="true">1</span>
+          <svg class="step__icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <rect x="10" y="12" width="44" height="30" rx="3" fill="#0d2233" stroke="#38bdf8" stroke-width="3"/>
+            <path d="M4 48h56l-4 6H8z" fill="#1e425e" stroke="#38bdf8" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M32 19v13m0 0-5-5m5 5 5-5" fill="none" stroke="#facc15" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <h3 class="step__title">Baixe e abra no computador</h3>
+          <p>Extraia o pacote do seu sistema e execute o <code>cockpit</code>. Esse computador abre a <strong>Sala</strong> e quem o opera é o <strong>Anfitrião</strong>.</p>
+        </li>
+        <li class="step">
+          <span class="step__number" aria-hidden="true">2</span>
+          <svg class="step__icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <rect x="6" y="10" width="52" height="34" rx="3" fill="#0d2233" stroke="#38bdf8" stroke-width="3"/>
+            <path d="M24 54h16M32 44v10" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+            <path d="M16 34c4-14 10-16 16-10s12 4 16-8" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="32" cy="24" r="3.5" fill="#dc2626"/>
+          </svg>
+          <h3 class="step__title">Projete o Tabuleiro na TV</h3>
+          <p>O <strong>Tabuleiro</strong> abre no navegador. Leve-o para a TV, monitor ou projetor: é a tela compartilhada com a <strong>Pista</strong>, os carros, o clima e a classificação.</p>
+        </li>
+        <li class="step">
+          <span class="step__number" aria-hidden="true">3</span>
+          <svg class="step__icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <rect x="18" y="4" width="28" height="56" rx="5" fill="#103260" stroke="#38bdf8" stroke-width="3"/>
+            <rect x="24" y="16" width="16" height="16" fill="#f8fafc"/>
+            <path d="M26 18h4v4h-4zM34 18h4v4h-4zM26 26h4v4h-4zM34 26h2v2h-2zM36 28h2v2h-2z" fill="#0f172a"/>
+            <path d="M24 44h16" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <h3 class="step__title">Pilotos escaneiam o QR Code</h3>
+          <p>Cada <strong>Piloto</strong> aponta a câmera para o QR Code do lobby e abre o <strong>Painel de Controle</strong> no navegador do celular — na mesma rede Wi-Fi, sem instalar aplicativo.</p>
+        </li>
       </ol>
-    </li>
-  </ul>
-  <figure style="max-width:520px"><img src="img/f1-fig10.jpg" alt="Pino da suspensão sendo movido do reparo lento para o rápido"><figcaption>Fig. 10 — Pino da suspensão movido da área de reparo lento para a de reparo rápido</figcaption></figure>
-  <ul>
-    <li>Se o pino está na área não reparável da suspensão, nenhum conserto na suspensão poderá ser efetuado. Mantenha o pino onde está, lembrando-se de que sua velocidade estará reduzida em pelo menos duas marchas (duas vezes VL-1), mesmo que outros reparos tenham sido feitos em seu carro. O cuidado, em um caso desses, deve ser redobrado, pois um acidente poderá obrigá-lo a abandonar a prova.</li>
-    <li>Ao reparar os seus pneus, na mesma jogada em que zerar o marcador do estado de pneus, você pode, se desejar, trocar o tipo deles para adequá-los às condições do tempo.</li>
-  </ul>
-  <p><strong>c) Sinal do mecânico:</strong> Uma vez efetuados os reparos, você deve sair dos boxes. Proceda da seguinte forma:</p>
-  <ol>
-    <li>Ajuste o pino limitador — se for o caso — às novas condições mecânicas do seu carro.</li>
-    <li>Jogue dois dados para ver se obtém o sinal do mecânico para a saída. Se você tirar uma dobradinha (dois números iguais), o sinal não é dado e você terá de repetir o sorteio na próxima vez em que jogar. Permaneça em PM. Se, ao jogar os dados, cada um apresentar um número diferente, isso significa que o mecânico lhe deu o OK! Engate a 1ª marcha e comece a sair dos boxes.</li>
-  </ol>
+    </div>
+  </section>
 
-  <h3 id="f1-bandeirada">9. Bandeirada final</h3>
-  <p>O final da partida ocorre da mesma forma que em <a href="#f3-bandeirada">F-3</a>.</p>
+  <!-- (4) Galeria de Telas -->
+  <section id="telas" class="section" aria-labelledby="telas-titulo">
+    <div class="container">
+      <header class="section__header">
+        <p class="section__kicker">Capturas reais do executável</p>
+        <h2 id="telas-titulo">Galeria de Telas</h2>
+        <p class="section__intro">Nada de mockups: estas telas são geradas automaticamente a partir do programa compilado. Toque em uma captura para ampliar.</p>
+      </header>
 
-  <h3 id="treinos">Treinos classificatórios</h3>
-  <p>Como em uma corrida real, <strong>Cockpit</strong> permite que o grid de largada seja definido pelo desempenho dos pilotos nos treinos classificatórios.</p>
-  <p>Os treinos são feitos individualmente. Enquanto um piloto realiza seu treino classificatório, um outro executa as funções de anotador, registrando os movimentos do colega. Para realizar seu treino classificatório, proceda da seguinte forma:</p>
-  <ol>
-    <li>Coloque seu carro em uma casa qualquer, entre a linha tracejada amarela (perto do ponto meteorológico 2) e a linha de chegada. Uma vez posicionado o carro em uma casa, você não poderá mais alterar sua escolha.</li>
-    <li>Movimente o carro, imprimindo-lhe gradativamente maior velocidade, rumo à linha de chegada. Não é necessário movimentar o pino das marchas. Basta anunciar, em voz alta, a marcha utilizada e avançar o número de casas correspondente. A partir do momento em que você cruza a linha de chegada, seus movimentos passam a ser contados, até que você a cruze novamente, após uma volta pelo circuito. Seu objetivo é dar uma volta no menor número possível de movimentos.</li>
-    <li>Jogue sucessivamente até completar a volta. Enquanto você anuncia as marchas, o anotador registra, em um papel à parte, os movimentos que você está realizando. Por exemplo, você cruzou a linha de chegada em 6ª marcha, reduziu para 5ª, reduziu para 4ª e, em seguida, aumentou para 5ª novamente. O anotador deve escrever: 6ª, 5ª, 4ª e 5ª. Até esse momento, ele contou quatro movimentos. Veja na figura 11 um exemplo de como se pode dar uma volta completa na pista em 26 movimentos.</li>
-    <li>Se o carro atolar na brita ou derrapar sobre o óleo, engate o ponto morto (o que conta um movimento). Em seguida, posicione o carro corretamente (no caso de derrapagem, desvire o carro; se atolou na brita, posicione o carro para voltar à pista), o que também conta um movimento e, por fim, aumente a velocidade gradativamente.</li>
-    <li>Cada uso dos freios conta um movimento. É proibido usá-los mais de três vezes nos treinos.</li>
-  </ol>
-  <p>O piloto que conseguir fazer a volta no menor número de movimentos será o pole-position. Os outros ocuparão as demais posições do grid de acordo com o número de movimentos utilizados nos treinos. Quanto menor o número de movimentos, melhor a posição.</p>
-  <figure><img src="img/f1-fig11.jpg" alt="Circuito completo com exemplo de volta em 26 movimentos"><figcaption>Fig. 11 — Exemplo de uma volta completa em 26 movimentos</figcaption></figure>
-  <p>Em caso de empate entre dois ou mais pilotos para uma dada posição, será aplicado o critério de desempate abaixo, beneficiando-se o piloto que:</p>
-  <div class="note">
-    <ol type="a" style="margin:0">
-      <li>menos tiver atolado na brita;</li>
-      <li>menos tiver derrapado;</li>
-      <li>menos tiver usado os freios;</li>
-      <li>mais vezes tiver usado a 6ª marcha;</li>
-      <li>mais vezes tiver usado a 5ª marcha.</li>
-    </ol>
-    <p style="margin-bottom:0">Ainda assim, persistindo o empate, pode-se optar pelo desempate com a utilização de dados.</p>
-  </div>
-  <p>Os participantes devem decidir se os treinos classificatórios serão em uma sessão ou duas. Neste último caso, o piloto adotará o melhor resultado dos seus treinos.</p>
-  <p>Se você se sente um exímio piloto, tente obter a superlicença de piloto <strong>Cockpit</strong>. A ABC (Associação Brasileira de Cockpit), através da sua divisão COCKPIT-FISA, promove e controla os campeonatos de <strong>Cockpit</strong> no Brasil.</p>
-  <p><strong>Bom divertimento!</strong></p>
-</section>
+      <div class="gallery">
+        <figure class="shot shot--wide">
+          <a class="shot__frame" href="img/capturas/01-tabuleiro-corrida-interlagos.png" data-lightbox>
+            <img src="img/capturas/01-tabuleiro-corrida-interlagos.png" width="1280" height="720" loading="lazy" decoding="async"
+                 alt="Tabuleiro em corrida em Interlagos com quatro carros">
+            <span class="shot__zoom" aria-hidden="true"></span>
+          </a>
+          <figcaption>
+            <span class="shot__title"><span class="shot__index">01</span> Tabuleiro em corrida</span>
+            <span class="shot__text">Interlagos com 4 carros, prévia ao vivo da jogada do <strong>Piloto</strong> da vez, clima da <strong>Rotina Meteorológica</strong> e classificação na base da tela.</span>
+          </figcaption>
+        </figure>
 
-<!-- ===================== PÁGINAS ORIGINAIS ===================== -->
-<section id="paginas">
-  <h3 style="border-color:#555">Manual original (páginas escaneadas)</h3>
-  <p>Clique em uma página para ampliá-la.</p>
-  <div class="gallery">
-    <figure><img src="img/pagina-01.jpg" alt="Página 1"><figcaption>Pág. 1</figcaption></figure>
-    <figure><img src="img/pagina-02.jpg" alt="Página 2"><figcaption>Pág. 2</figcaption></figure>
-    <figure><img src="img/pagina-03.jpg" alt="Página 3"><figcaption>Pág. 3</figcaption></figure>
-    <figure><img src="img/pagina-04.jpg" alt="Página 4"><figcaption>Pág. 4</figcaption></figure>
-    <figure><img src="img/pagina-05.jpg" alt="Página 5"><figcaption>Pág. 5</figcaption></figure>
-    <figure><img src="img/pagina-06.jpg" alt="Página 6"><figcaption>Pág. 6</figcaption></figure>
-    <figure><img src="img/pagina-07.jpg" alt="Página 7"><figcaption>Pág. 7</figcaption></figure>
-    <figure><img src="img/pagina-08.jpg" alt="Página 8"><figcaption>Pág. 8</figcaption></figure>
-    <figure><img src="img/pagina-09.jpg" alt="Página 9"><figcaption>Pág. 9</figcaption></figure>
-    <figure><img src="img/pagina-10.jpg" alt="Página 10"><figcaption>Pág. 10</figcaption></figure>
-    <figure><img src="img/painel-foto.jpg" alt="Foto do painel de controle"><figcaption>Painel (foto)</figcaption></figure>
-  </div>
-</section>
+        <figure class="shot shot--phone">
+          <a class="shot__frame" href="img/capturas/02-painel-de-controle-turno-ativo.png" data-lightbox>
+            <img src="img/capturas/02-painel-de-controle-turno-ativo.png" width="390" height="844" loading="lazy" decoding="async"
+                 alt="Painel de Controle no celular em turno ativo">
+            <span class="shot__zoom" aria-hidden="true"></span>
+          </a>
+          <figcaption>
+            <span class="shot__title"><span class="shot__index">02</span> Painel de Controle — sua vez</span>
+            <span class="shot__text">Trilhas de desgaste, câmbio em arco limitado pela <strong>Velocidade Limite (VL)</strong>, leque de direção e confirmação deslizante.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot shot--wide">
+          <a class="shot__frame" href="img/capturas/03-tabuleiro-lobby-qr-code.png" data-lightbox>
+            <img src="img/capturas/03-tabuleiro-lobby-qr-code.png" width="1280" height="720" loading="lazy" decoding="async"
+                 alt="Tabuleiro no lobby com QR Code da rede local e Pilotos conectados">
+            <span class="shot__zoom" aria-hidden="true"></span>
+          </a>
+          <figcaption>
+            <span class="shot__title"><span class="shot__index">03</span> Lobby com QR Code</span>
+            <span class="shot__text">Os <strong>Pilotos</strong> entram na <strong>Sala</strong> pelo QR Code da rede local; o lobby mostra a <strong>Pista</strong>, as configurações e quem está conectado.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot shot--phone">
+          <a class="shot__frame" href="img/capturas/04-painel-de-controle-pit-stop-boxes.png" data-lightbox>
+            <img src="img/capturas/04-painel-de-controle-pit-stop-boxes.png" width="390" height="844" loading="lazy" decoding="async"
+                 alt="Painel de Controle em Pit-Stop nos Boxes">
+            <span class="shot__zoom" aria-hidden="true"></span>
+          </a>
+          <figcaption>
+            <span class="shot__title"><span class="shot__index">04</span> Pit-Stop nos Boxes</span>
+            <span class="shot__text">Parado em Ponto Morto nos <strong>Boxes</strong>: um reparo por turno, troca de pneu Slick/Biscoito e sinal do mecânico no 2d6.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot shot--wide">
+          <a class="shot__frame" href="img/capturas/05-anfitriao-controle-da-corrida.png" data-lightbox>
+            <img src="img/capturas/05-anfitriao-controle-da-corrida.png" width="1280" height="720" loading="lazy" decoding="async"
+                 alt="Painel do Anfitrião com controle da corrida, Arquivo de Partida e rede local">
+            <span class="shot__zoom" aria-hidden="true"></span>
+          </a>
+          <figcaption>
+            <span class="shot__title"><span class="shot__index">05</span> Painel do Anfitrião</span>
+            <span class="shot__text">Pausar, desfazer e encerrar a corrida, exportar ou carregar o <strong>Arquivo de Partida</strong> e escolher o IP da rede local anunciado no QR Code — só no computador local.</span>
+          </figcaption>
+        </figure>
+
+        <aside class="shot-note">
+          <p class="shot-note__title">Duas telas, um só ritmo</p>
+          <p>Enquanto o <strong>Piloto</strong> escolhe marcha e direção no celular, a TV já desenha a trajetória fantasma: todos acompanham a jogada antes da confirmação.</p>
+          <p class="shot-note__meta">Capturas em 1280×720 (TV) e 390×844 (celular).</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- (5) Recursos do Modo Fórmula 1 -->
+  <section id="recursos" class="section section--deep" aria-labelledby="recursos-titulo">
+    <div class="container">
+      <header class="section__header">
+        <p class="section__kicker">Regras do manual, automatizadas</p>
+        <h2 id="recursos-titulo">Recursos do Modo Fórmula 1</h2>
+        <p class="section__intro">O <strong>Diretor de Prova</strong> substitui o “supervisor” do manual: valida cada movimento e aplica todos os eventos do modo F-1, do semáforo à bandeirada.</p>
+      </header>
+
+      <ul class="features">
+        <li class="feature feature--lead feature--gold">
+          <span class="feature__tag">2d6</span>
+          <h3>Diretor de Prova</h3>
+          <p>Sorteia o grid, conduz a escolha pública de pneus — Slick ou Biscoito, o pneu de Chuva — na ordem do grid, rola a largada no 2d6, calcula a trajetória de cada jogada e aplica os eventos do manual sem discussão na mesa.</p>
+        </li>
+        <li class="feature feature--red">
+          <span class="feature__tag">GRID</span>
+          <h3>Nova Largada e Carro Reserva</h3>
+          <p>Colisão na largada dispara <strong>Nova Largada</strong> no grid original e consome o <strong>Carro Reserva</strong> do causador.</p>
+        </li>
+        <li class="feature feature--sky">
+          <span class="feature__tag">SOL / CHUVA</span>
+          <h3>Rotina Meteorológica</h3>
+          <p>Baralho climático, <strong>Pontos Meteorológicos</strong> ao longo da <strong>Pista</strong> e o próximo ponto sorteado a cada virada do tempo. Pneu errado para o clima custa uma marcha.</p>
+        </li>
+        <li class="feature feature--gold">
+          <span class="feature__tag">VL 6ª</span>
+          <h3>Desgaste e Velocidade Limite</h3>
+          <p>Suspensão, Pneus, Spoiler e Freios avançam a cada evento; a <strong>Velocidade Limite (VL)</strong> cai de forma cumulativa e o câmbio bloqueia o que passar dela.</p>
+        </li>
+        <li class="feature feature--red">
+          <span class="feature__tag">BRITA</span>
+          <h3>Brita, Muros, Mancha de Óleo</h3>
+          <p>Sair da <strong>Pista</strong> ou forçar um <strong>Muro</strong> atola o carro na <strong>Brita</strong>; parar sobre uma <strong>Mancha de Óleo</strong> causa <strong>Derrapagem</strong>.</p>
+        </li>
+        <li class="feature feature--violet">
+          <span class="feature__tag">PM</span>
+          <h3>Boxes e Pit-Stop</h3>
+          <p>Reduza até Ponto Morto nos <strong>Boxes</strong>, repare uma trilha por turno, troque o tipo de pneu e peça o sinal do mecânico para voltar.</p>
+        </li>
+        <li class="feature feature--red">
+          <span class="feature__tag">SUSP. 10 · PNEUS 7</span>
+          <h3>Abandono</h3>
+          <p>Suspensão ou Pneus esgotados, segunda <strong>Nova Largada</strong> sem <strong>Carro Reserva</strong> ou retirada declarada pelo <strong>Anfitrião</strong>.</p>
+        </li>
+        <li class="feature feature--emerald">
+          <span class="feature__tag">*.save.json</span>
+          <h3>Arquivo de Partida</h3>
+          <p>A corrida inteira, com a <strong>Pista</strong> embutida, em um arquivo portátil (e auto-save contínuo). Ao carregar, a <strong>Retomada de Assentos</strong> devolve cada carro ao seu <strong>Piloto</strong>.</p>
+        </li>
+        <li class="feature feature--sky">
+          <span class="feature__tag">localhost</span>
+          <h3>Ferramentas do Anfitrião</h3>
+          <p>Pausar, desfazer, transferir um <strong>Piloto</strong> para outro aparelho, encerrar antecipadamente e escolher o IP do QR Code — só no computador local.</p>
+        </li>
+        <li class="feature feature--lead feature--emerald">
+          <span class="feature__tag">*.track.json</span>
+          <h3>Interlagos embutida e ecossistema aberto</h3>
+          <p>A <strong>Pista</strong> de Interlagos já vem no executável. Crie <strong>Pistas</strong> próprias no formato aberto <code>*.track.json</code> e pacotes de interface em <code>uis/</code>, sobre um protocolo HTTP/WebSocket documentado.</p>
+        </li>
+      </ul>
+
+      <p class="features__limits">
+        <strong>Na v1:</strong> um carro por <strong>Piloto</strong>, uma <strong>Sala</strong> por computador e partidas presenciais na rede local — sem multiplayer online, contas ou bots.
+        Quer conferir uma regra? Veja o <a href="regras.html">manual original da Grow transcrito</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- (6) Download (GitHub Releases) -->
+  <section id="baixar" class="section" aria-labelledby="baixar-titulo">
+    <div class="container">
+      <div class="download">
+        <header class="section__header download__header">
+          <p class="section__kicker">Download via GitHub Releases</p>
+          <h2 id="baixar-titulo">Baixar o Cockpit Digital</h2>
+          <p class="section__intro">Um executável único por sistema, sem instalador e sem dependências. Os pacotes oficiais ficam no GitHub Releases, junto com as somas SHA-256.</p>
+          <p class="download__status" data-release-status>
+            Versão mais recente: veja a <a href="https://github.com/ebdonato/cockpit-board/releases">página de Releases no GitHub</a>.
+          </p>
+        </header>
+
+        <ul class="platforms" aria-label="Pacotes por sistema operacional">
+          <li>
+            <a class="platform" href="https://github.com/ebdonato/cockpit-board/releases" data-download-target="windows-x64">
+              <span class="platform__os">Windows</span>
+              <span class="platform__arch">x64</span>
+              <span class="platform__file">.zip</span>
+            </a>
+          </li>
+          <li>
+            <a class="platform" href="https://github.com/ebdonato/cockpit-board/releases" data-download-target="macos-arm64">
+              <span class="platform__os">macOS</span>
+              <span class="platform__arch">Apple Silicon (ARM64)</span>
+              <span class="platform__file">.zip</span>
+            </a>
+          </li>
+          <li>
+            <a class="platform" href="https://github.com/ebdonato/cockpit-board/releases" data-download-target="macos-x64">
+              <span class="platform__os">macOS</span>
+              <span class="platform__arch">Intel (x64)</span>
+              <span class="platform__file">.zip</span>
+            </a>
+          </li>
+          <li>
+            <a class="platform" href="https://github.com/ebdonato/cockpit-board/releases" data-download-target="linux-x64">
+              <span class="platform__os">Linux</span>
+              <span class="platform__arch">x64</span>
+              <span class="platform__file">.tar.gz</span>
+            </a>
+          </li>
+          <li>
+            <a class="platform" href="https://github.com/ebdonato/cockpit-board/releases" data-download-target="linux-arm64">
+              <span class="platform__os">Linux</span>
+              <span class="platform__arch">ARM64</span>
+              <span class="platform__file">.tar.gz</span>
+            </a>
+          </li>
+        </ul>
+
+        <ul class="download__links">
+          <li><a href="https://github.com/ebdonato/cockpit-board/releases" data-release-notes>Notas da release</a></li>
+          <li><a href="https://github.com/ebdonato/cockpit-board/releases" data-release-checksums><code>SHA256SUMS.txt</code></a></li>
+          <li><a href="https://github.com/ebdonato/cockpit-board/releases" data-releases-page>Todas as versões no GitHub</a></li>
+        </ul>
+
+        <details class="first-use">
+          <summary>
+            <span class="first-use__icon" aria-hidden="true">!</span>
+            <span>Primeiro uso — binários sem assinatura</span>
+          </summary>
+          <div class="first-use__body">
+            <p>Na v1 os executáveis não têm assinatura digital, então o sistema pode desconfiar na primeira execução. Depois disso, é só abrir normalmente.</p>
+            <div class="first-use__grid">
+              <section class="first-use__os" aria-labelledby="primeiro-uso-windows">
+                <h3 id="primeiro-uso-windows">Windows · SmartScreen</h3>
+                <p>Na janela azul, clique em <strong>Mais informações</strong> e depois em <strong>Executar assim mesmo</strong>.</p>
+              </section>
+              <section class="first-use__os" aria-labelledby="primeiro-uso-macos">
+                <h3 id="primeiro-uso-macos">macOS · Gatekeeper</h3>
+                <p>Clique com o botão direito em <code>cockpit</code> → <strong>Abrir</strong>, ou vá em Ajustes do Sistema → Privacidade e Segurança → <strong>Abrir Mesmo Assim</strong>. Pelo Terminal, remova a quarentena:</p>
+                <pre><code>xattr -d com.apple.quarantine ./cockpit</code></pre>
+              </section>
+              <section class="first-use__os" aria-labelledby="primeiro-uso-linux">
+                <h3 id="primeiro-uso-linux">Linux · permissão de execução</h3>
+                <p>Dê permissão de execução e rode pelo terminal:</p>
+                <pre><code>chmod +x ./cockpit &amp;&amp; ./cockpit</code></pre>
+              </section>
+            </div>
+            <p class="first-use__foot">O <strong>Tabuleiro</strong> abre sozinho no navegador em <code>http://localhost:8080/</code>. Para conferir a integridade do download, compare o hash SHA-256 do pacote com o <code>SHA256SUMS.txt</code> da release.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
 
 </main>
-</div>
 
-<div class="checker"></div>
-<footer>Regras transcritas do manual do jogo de tabuleiro Cockpit (Grow). Imagens extraídas do arquivo <code>docs/cockpit_regras.pdf</code>.</footer>
+<!-- (7) Rodapé -->
+<footer class="site-footer">
+  <div class="checkers checkers--thin" aria-hidden="true"></div>
+  <div class="container site-footer__inner">
+    <div class="site-footer__brand">
+      <a class="brand" href="./" aria-label="Cockpit Digital — início">
+        <img class="brand__icon" src="favicon.svg" alt="" width="36" height="36">
+        <span class="brand__badge">Cockpit</span>
+        <span class="brand__name">Digital</span>
+      </a>
+      <p>Fórmula 1 de tabuleiro na TV da sala, com o celular como <strong>Painel de Controle</strong>.</p>
+    </div>
+    <nav class="site-footer__nav" aria-label="Rodapé">
+      <ul>
+        <li><a href="regras.html">Regras do jogo (manual da Grow)</a></li>
+        <li><a href="https://github.com/ebdonato/cockpit-board">Repositório no GitHub</a></li>
+        <li><a href="https://github.com/ebdonato/cockpit-board/issues">Reportar um problema (issues)</a></li>
+        <li><a href="https://github.com/ebdonato/cockpit-board/releases">Releases</a></li>
+      </ul>
+    </nav>
+    <p class="site-footer__legal">
+      <strong>Projeto independente de fã</strong>, gratuito e sem fins comerciais, sem qualquer afiliação comercial com a Grow.
+      <em>Cockpit</em> é uma marca de seus respectivos titulares; a transcrição do manual existe apenas como referência das regras.
+    </p>
+  </div>
+</footer>
 
-<div id="lightbox"><img alt=""></div>
-<script>
-  const lb=document.getElementById('lightbox'), lbImg=lb.querySelector('img');
-  document.querySelectorAll('main figure img').forEach(img=>img.addEventListener('click',()=>{lbImg.src=img.src;lbImg.alt=img.alt;lb.classList.add('open')}));
-  lb.addEventListener('click',()=>lb.classList.remove('open'));
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')lb.classList.remove('open')});
-</script>
+<dialog id="lightbox" class="lightbox" aria-labelledby="lightbox-legenda">
+  <figure class="lightbox__figure">
+    <img class="lightbox__image" alt="">
+    <figcaption id="lightbox-legenda" class="lightbox__caption"></figcaption>
+  </figure>
+  <button type="button" class="lightbox__close" data-lightbox-close aria-label="Fechar ampliação">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+  </button>
+</dialog>
+
 </body>
 </html>

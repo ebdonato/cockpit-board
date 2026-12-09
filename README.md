@@ -170,6 +170,37 @@ bunx playwright test
 # COCKPIT_BINARY="$(pwd)/../cockpit" bunx playwright test
 ```
 
+A mesma execução inclui `tests/landing-page.spec.ts`, que não precisa do binário: sobe um servidor HTTP estático efêmero com `site/` em `/` e em `/cockpit-board/` (subcaminho do GitHub Pages) e valida a landing page e o manual de regras em navegador real. A única fronteira externa, a API pública do GitHub Releases, é interceptada com `page.route` para cobrir release estável, somente pré-lançamento e falha/rate limit/lista vazia (com detecção de SO emulada). Para rodar só ela: `bunx playwright test tests/landing-page.spec.ts`.
+
+### Landing page estática (`site/`)
+
+Site zero-build em PT-BR publicado no GitHub Pages: `site/index.html` (landing page, com `css/` e `js/` próprios) e `site/regras.html` (transcrição do manual físico da Grow, com as figuras em `site/img/`). Todos os caminhos são relativos. Para visualizar localmente, sirva a pasta com qualquer servidor estático:
+
+```bash
+cd site
+python -m http.server 8000   # ou: bunx serve .
+# abra http://localhost:8000/
+```
+
+`site/js/releases.js` consulta no navegador a API pública de Releases de `ebdonato/cockpit-board`: escolhe a release estável mais recente (ignorando rascunhos e pré-lançamentos — tanto os marcados com a flag `prerelease` quanto tags com sufixo SemVer como `-rc.1`) ou, sem nenhuma estável, o pré-lançamento mais recente com o selo `pré-lançamento`; liga os 5 pacotes, o `SHA256SUMS.txt` e as notas da release e aponta o botão principal para o pacote do SO detectado. Se a API falhar, todos os links continuam levando à página pública de Releases.
+
+O workflow `.github/workflows/pages.yml` publica `site/` no GitHub Pages a cada push na `main` que altere `site/**` (ou o próprio workflow) e por disparo manual, sem compilar nada nem rodar testes.
+
+### Capturas da landing page (sob demanda)
+
+Regera as 5 capturas PNG reais usadas pelo site estático em `site/img/capturas/` executando o binário compilado (diretório de dados temporário, sem abrir navegador). Não faz parte de `bunx playwright test` nem do CI — rode sempre que a interface mudar e versione os PNGs resultantes.
+
+```bash
+# Após `bun run build` em web/ e `go build` do executável (o binário na raiz do repositório
+# é usado por padrão; COCKPIT_BINARY também é aceito):
+cd e2e
+bun run screenshots
+```
+
+- Estados determinísticos: os **Pilotos** entram no Lobby pelo celular e a corrida é encenada a partir de **Arquivos de Partida** escritos à mão em `e2e/screenshots/fixtures/*.save.json` (a **Pista** Interlagos oficial de `tracks/` é embutida na hora do carregamento).
+- O QR Code anuncia sempre `http://192.168.0.42:8080/play` (`--advertise-ip` + porta fixa). Se a porta `8080` estiver ocupada, defina `COCKPIT_SCREENSHOT_PORT`.
+- O diretório de dados temporário real (que contém o nome do usuário do sistema) é substituído por um caminho neutro nas telas do **Anfitrião**.
+
 ---
 
 ## Documentação do repositório
@@ -178,3 +209,4 @@ bunx playwright test
 - [docs/adr/](docs/adr/) — Architecture Decision Records (`0001`–`0004`: stack Go/React, formato aberto de **Pista**, protocolo HTTP/WS + pacotes de UI e **Arquivo de Partida**)
 - [schemas/v1/](schemas/v1/) — Contratos canônicos JSON Schema Draft 2020-12 (`track`, `protocol`, `ui`, `save`)
 - [packaging/LEIA-ME.txt](packaging/LEIA-ME.txt) — Guia ultracurto distribuído nos pacotes de release
+- [site/](site/) — Landing page do Cockpit Digital e transcrição do manual da Grow (`site/regras.html`), publicadas no GitHub Pages

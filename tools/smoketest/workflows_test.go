@@ -72,3 +72,40 @@ func TestGitHubActionsCIAndReleaseWorkflows(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubPagesWorkflowPublishesStaticSiteOnly(t *testing.T) {
+	root := repoRoot(t)
+
+	pagesBytes, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "pages.yml"))
+	if err != nil {
+		t.Fatalf("read .github/workflows/pages.yml: %v", err)
+	}
+	pages := string(pagesBytes)
+
+	pagesRequired := []string{
+		"push:",
+		"branches: [main]",
+		"site/**",
+		".github/workflows/pages.yml",
+		"workflow_dispatch:",
+		"pages: write",
+		"id-token: write",
+		"actions/configure-pages@",
+		"actions/upload-pages-artifact@",
+		"path: site",
+		"actions/deploy-pages@",
+		"github-pages",
+	}
+	for _, want := range pagesRequired {
+		if !strings.Contains(pages, want) {
+			t.Errorf("pages.yml missing required directive %q", want)
+		}
+	}
+
+	// The deploy is purely static: no Go, frontend (Bun) or Playwright steps.
+	for _, forbidden := range []string{"setup-go", "go build", "setup-bun", "bun ", "playwright"} {
+		if strings.Contains(pages, forbidden) {
+			t.Errorf("pages.yml must not run %q (static deploy only)", forbidden)
+		}
+	}
+}

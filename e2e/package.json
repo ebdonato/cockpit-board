@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "screenshots": "playwright test --config playwright.screenshots.config.ts",
     "install-browsers": "playwright install chromium"
   },
   "devDependencies": {

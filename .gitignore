@@ -19,5 +19,6 @@ e2e/test-results/
 autosave.save.json
 *.save.json
 !testdata/contracts/save/**/*.save.json
+!e2e/screenshots/fixtures/*.save.json
 .DS_Store
 Thumbs.db

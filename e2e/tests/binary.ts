@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface RunningBinary {
   port: number;
@@ -10,6 +11,33 @@ export interface RunningBinary {
   spectatorUrl: string;
   dataDir: string;
   shutdown: () => Promise<number>;
+}
+
+/** Brief view of `GET /api/v1/room` used by the specs to observe the Sala's state. */
+export interface RoomSnapshotBrief {
+  seq: number;
+  phase: string;
+  race?: {
+    subphase?: string;
+    activePilotId?: string;
+    round?: number;
+    cars: Array<{
+      pilotId: string;
+      name: string;
+      gear: number;
+      status: string;
+      position: { q: number; r: number };
+    }>;
+  };
+  pilots: Array<{ id: string; name: string; color: string; connected: boolean }>;
+}
+
+export async function fetchRoom(baseUrl: string): Promise<RoomSnapshotBrief> {
+  const res = await fetch(`${baseUrl}/api/v1/room`);
+  if (!res.ok) {
+    throw new Error(`GET /api/v1/room status=${res.status}`);
+  }
+  return (await res.json()) as RoomSnapshotBrief;
 }
 
 async function pickFreePort(): Promise<number> {
@@ -38,7 +66,8 @@ function resolveBinaryPath(): string {
     }
     return fromEnv;
   }
-  const repoRoot = resolve(__dirname, '..', '..');
+  // e2e/package.json is "type": "module" → no __dirname; resolve from this module's URL.
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const candidate = join(repoRoot, process.platform === 'win32' ? 'cockpit.exe' : 'cockpit');
   if (!existsSync(candidate)) {
     throw new Error(
@@ -48,22 +77,30 @@ function resolveBinaryPath(): string {
   return candidate;
 }
 
-export async function startRealCockpitBinary(): Promise<RunningBinary> {
+export interface StartOptions {
+  /** Fixed TCP port (default: a random free port). */
+  port?: number;
+  /** IPv4 advertised in the LAN QR Code (`--advertise-ip`), for deterministic URLs. */
+  advertiseIp?: string;
+}
+
+export async function startRealCockpitBinary(options: StartOptions = {}): Promise<RunningBinary> {
   const binaryPath = resolveBinaryPath();
-  const port = await pickFreePort();
+  const port = options.port ?? (await pickFreePort());
   const dataDir = mkdtempSync(join(tmpdir(), 'cockpit-e2e-'));
   const baseUrl = `http://localhost:${port}`;
   const spectatorUrl = `http://espectador.lan:${port}`;
 
+  const args = ['--no-open', '--port', String(port), '--bind', '127.0.0.1', '--data-dir', dataDir];
+  if (options.advertiseIp) {
+    args.push('--advertise-ip', options.advertiseIp);
+  }
+
   let logs = '';
-  const child: ChildProcess = spawn(
-    binaryPath,
-    ['--no-open', '--port', String(port), '--bind', '127.0.0.1', '--data-dir', dataDir],
-    {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    },
-  );
+  const child: ChildProcess = spawn(binaryPath, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
   child.stdout?.on('data', (chunk) => {
     logs += chunk.toString();
   });
