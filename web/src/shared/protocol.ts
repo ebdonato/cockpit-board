@@ -75,7 +75,9 @@ export interface RoomSettings {
   finishRule: FinishRule;
 }
 
-export type HostSettingsPatch = Partial<RoomSettings>;
+export type HostSettingsPatch = Partial<RoomSettings> & {
+  expectedSeq?: number;
+};
 
 export interface PilotSummary {
   id: string;
@@ -399,12 +401,6 @@ export interface HostNetworkSelectRequest {
 export interface HostShutdownResponse {
   shuttingDown: true;
   message: string;
-}
-
-export interface TrackValidateResponse {
-  valid: boolean;
-  track?: TrackSummary;
-  errors?: TrackValidationError[];
 }
 
 export interface ServerInfo {

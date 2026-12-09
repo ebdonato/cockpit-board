@@ -499,6 +499,68 @@ func TestDecodeAndValidateRejectsCorruptAndIllegalDomainStates(t *testing.T) {
 	})
 }
 
+func TestDecodeAllowsRacingCarSharingHexWithGravelCar(t *testing.T) {
+	lt := loadMinimalOvalTrack(t)
+	now := time.Date(2026, 12, 8, 19, 30, 0, 0, time.UTC)
+
+	exitHex := track.HexCoord{Q: 7, R: 1}
+	exitDir := 1
+	st := &engine.RaceState{
+		Phase:             engine.PhaseRacing,
+		Subphase:          engine.SubphaseNone,
+		Round:             2,
+		TurnOrder:         []string{"pilot-1", "pilot-2"},
+		ActiveIndex:       0,
+		RestartCount:      0,
+		RestartWindowOpen: false,
+		Settings: engine.Settings{
+			TotalLaps:       5,
+			WeatherDeck:     engine.WeatherDeckConfig{Sun: 6, Rain: 6},
+			MaxTurnAngleDeg: 60,
+			TurnOrder:       engine.TurnOrderFixed,
+			FinishRule:      engine.FinishRuleAllFinish,
+		},
+		Weather: engine.WeatherState{
+			InPlayDeck: []engine.WeatherType{
+				engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherSun, engine.WeatherRain,
+				engine.WeatherSun, engine.WeatherRain, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain,
+			},
+			SunCount:           5,
+			RainCount:          5,
+			CurrentWeather:     engine.WeatherSun,
+			ActiveWeatherPoint: 3,
+			TriggerLap:         1,
+		},
+		Cars: []engine.CarState{
+			{
+				PilotID: "pilot-1", Name: "Ayrton", Color: "yellow", GridPosition: 1,
+				Q: exitHex.Q, R: exitHex.R, Direction: 1, Gear: 2, Status: engine.CarStatusRacing,
+				TireType: engine.TireSlick, ReserveCar: true, Started: true, MaxSectorReached: 0,
+			},
+			{
+				PilotID: "pilot-2", Name: "Alain", Color: "red", GridPosition: 2,
+				Q: exitHex.Q, R: exitHex.R, Direction: 1, Gear: 0, Status: engine.CarStatusGravel,
+				GravelExitHex: &exitHex, GravelDir: &exitDir,
+				TireType: engine.TireSlick, ReserveCar: true, Started: true, MaxSectorReached: 0,
+			},
+		},
+		FinishOrder:  []string{},
+		AbandonOrder: []string{},
+	}
+
+	raw, err := save.Encode(lt, st, nil, now)
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	res, err := save.DecodeAndValidate(raw)
+	if err != nil {
+		t.Fatalf("expected valid save when racing car shares (q,r) with gravel car, got error: %v", err)
+	}
+	if len(res.Race.Cars) != 2 || res.Race.Cars[1].Status != engine.CarStatusGravel {
+		t.Fatalf("unexpected decoded state: %+v", res.Race.Cars)
+	}
+}
+
 func TestExportFilenameConvention(t *testing.T) {
 	ts := time.Date(2026, 12, 8, 19, 5, 0, 0, time.UTC)
 	got := save.ExportFilename("interlagos-f1", ts)

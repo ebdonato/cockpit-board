@@ -45,24 +45,12 @@ type NetworkController interface {
 
 // HostNetworkResponse is returned by GET/POST /api/v1/host/network*.
 type HostNetworkResponse struct {
-	ActiveIP         string             `json:"activeIp"`
-	PlayURL          string             `json:"playUrl"`
-	LocalPlayURL     string             `json:"localPlayUrl"`
-	LANURLs          []string           `json:"lanUrls"`
-	Port             int                `json:"port"`
-	Offline          bool               `json:"offline"`
-	ManualOverride   bool               `json:"manualOverride"`
-	IPLost           bool               `json:"ipLost"`
-	IPLostWarning    string             `json:"ipLostWarning,omitempty"`
-	VPNDetected      bool               `json:"vpnDetected"`
-	VPNInterfaces    []string           `json:"vpnInterfaces"`
-	VPNWarning       string             `json:"vpnWarning,omitempty"`
-	Candidates       []NetworkCandidate `json:"candidates"`
-	DataDir          string             `json:"dataDir,omitempty"`
-	EffectiveDataDir string             `json:"effectiveDataDir,omitempty"`
-	UsingFallbackDir bool               `json:"usingFallbackDir"`
-	StorageDegraded  bool               `json:"storageDegraded"`
-	StorageWarning   string             `json:"storageWarning,omitempty"`
+	NetworkState
+	DataDir          string `json:"dataDir,omitempty"`
+	EffectiveDataDir string `json:"effectiveDataDir,omitempty"`
+	UsingFallbackDir bool   `json:"usingFallbackDir"`
+	StorageDegraded  bool   `json:"storageDegraded"`
+	StorageWarning   string `json:"storageWarning,omitempty"`
 }
 
 type hostNetworkSelectRequest struct {
@@ -133,8 +121,7 @@ func (c *staticNetworkController) SelectIP(_ string) (NetworkState, error) {
 	return c.state, nil
 }
 
-func (s *Server) currentNetworkState() NetworkState {
-	st := s.network.Status()
+func normalizeNetworkState(st NetworkState) NetworkState {
 	if st.LANURLs == nil {
 		st.LANURLs = []string{}
 	}
@@ -144,6 +131,11 @@ func (s *Server) currentNetworkState() NetworkState {
 	if st.Candidates == nil {
 		st.Candidates = []NetworkCandidate{}
 	}
+	return st
+}
+
+func (s *Server) currentNetworkState() NetworkState {
+	st := normalizeNetworkState(s.network.Status())
 	if st.Port <= 0 {
 		st.Port = s.cfg.Port
 	}
@@ -161,25 +153,14 @@ func (s *Server) currentNetworkState() NetworkState {
 }
 
 func (s *Server) buildHostNetworkResponse(st NetworkState) HostNetworkResponse {
+	st = normalizeNetworkState(st)
 	as := s.room.AutosaveStatus()
 	effectiveDir := s.cfg.EffectiveDataDir
 	if effectiveDir == "" {
 		effectiveDir = s.cfg.DataDir
 	}
 	return HostNetworkResponse{
-		ActiveIP:         st.ActiveIP,
-		PlayURL:          st.PlayURL,
-		LocalPlayURL:     st.LocalPlayURL,
-		LANURLs:          st.LANURLs,
-		Port:             st.Port,
-		Offline:          st.Offline,
-		ManualOverride:   st.ManualOverride,
-		IPLost:           st.IPLost,
-		IPLostWarning:    st.IPLostWarning,
-		VPNDetected:      st.VPNDetected,
-		VPNInterfaces:    st.VPNInterfaces,
-		VPNWarning:       st.VPNWarning,
-		Candidates:       st.Candidates,
+		NetworkState:     st,
 		DataDir:          s.cfg.DataDir,
 		EffectiveDataDir: effectiveDir,
 		UsingFallbackDir: as.UsingFallbackDir,
@@ -191,9 +172,7 @@ func (s *Server) buildHostNetworkResponse(st NetworkState) HostNetworkResponse {
 // BroadcastNetworkChanged notifies all connected WebSocket clients (Tabuleiro & /host)
 // so the QR code and LAN URL update in real time without restarting the Sala.
 func (s *Server) BroadcastNetworkChanged(st NetworkState) {
-	if st.LANURLs == nil {
-		st.LANURLs = []string{}
-	}
+	st = normalizeNetworkState(st)
 	playURL := st.PlayURL
 	if playURL == "" {
 		playURL = s.playURL()
@@ -208,14 +187,7 @@ func (s *Server) BroadcastNetworkChanged(st NetworkState) {
 	if err != nil {
 		return
 	}
-	s.clientsMu.RLock()
-	clients := make([]*wsClient, 0, len(s.clients))
-	for c := range s.clients {
-		clients = append(clients, c)
-	}
-	s.clientsMu.RUnlock()
-
-	for _, c := range clients {
+	for _, c := range s.snapshotClients() {
 		c.enqueue(raw)
 	}
 }
@@ -235,15 +207,7 @@ func (s *Server) handleHostNetworkRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	st, changed := s.network.Refresh()
-	if st.LANURLs == nil {
-		st.LANURLs = []string{}
-	}
-	if st.VPNInterfaces == nil {
-		st.VPNInterfaces = []string{}
-	}
-	if st.Candidates == nil {
-		st.Candidates = []NetworkCandidate{}
-	}
+	st = normalizeNetworkState(st)
 	if changed {
 		s.BroadcastNetworkChanged(st)
 	}
@@ -269,15 +233,7 @@ func (s *Server) handleHostNetworkSelect(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "INVALID_IP", err.Error(), nil)
 		return
 	}
-	if st.LANURLs == nil {
-		st.LANURLs = []string{}
-	}
-	if st.VPNInterfaces == nil {
-		st.VPNInterfaces = []string{}
-	}
-	if st.Candidates == nil {
-		st.Candidates = []NetworkCandidate{}
-	}
+	st = normalizeNetworkState(st)
 	s.BroadcastNetworkChanged(st)
 	writeJSON(w, http.StatusOK, s.buildHostNetworkResponse(st))
 }

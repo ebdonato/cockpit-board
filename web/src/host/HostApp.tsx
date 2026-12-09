@@ -10,25 +10,29 @@ import { getCarColorSpec } from '../shared/colors';
 import type {
   AutosaveStatus,
   EventTransition,
-  FinishRule,
   HostExtras,
   HostNetworkResponse,
   HostTracksResponse,
   HostTransferResponse,
   HostUisResponse,
-  MaxTurnAngleDeg,
-  RoomPhase,
   RoomSettings,
   RoomSnapshot,
   ServerInfo,
   TrackValidationError,
-  TurnOrderMode,
   WsServerFrame,
 } from '../shared/protocol';
 import { triggerJsonDownload } from '../shared/download';
+import {
+  countActiveSeatClaims,
+  extractValidationErrors,
+  formatPhaseLabel,
+  mergeNetworkIntoServerInfo,
+  type PendingHostConfirm,
+} from '../shared/hostHelpers';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 import { formatGear, formatTireShort, formatWeatherName } from '../shared/raceMeta';
 import { formatEventSummary } from './eventFormat';
+import { RoomSettingsForm } from './RoomSettingsForm';
 import { TransferQrModal } from './TransferQrModal';
 
 export interface HostAppProps {
@@ -36,45 +40,6 @@ export interface HostAppProps {
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
 }
-
-function formatPhaseLabel(phase: RoomPhase): string {
-  switch (phase) {
-    case 'lobby':
-      return 'Lobby';
-    case 'starting':
-      return 'Largada';
-    case 'racing':
-      return 'Em Corrida';
-    case 'paused':
-      return 'Corrida Pausada';
-    case 'seat_claim':
-      return 'Retomada de Assentos';
-    case 'finished':
-      return 'Encerrada';
-  }
-}
-
-function extractValidationErrors(details: unknown): TrackValidationError[] {
-  if (!details || typeof details !== 'object') return [];
-  const raw = (details as { errors?: unknown }).errors;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is TrackValidationError =>
-      typeof item === 'object' &&
-      item !== null &&
-      typeof (item as TrackValidationError).code === 'string' &&
-      typeof (item as TrackValidationError).message === 'string',
-  );
-}
-
-type PendingConfirm =
-  | null
-  | { kind: 'finish_early' }
-  | { kind: 'cancel' }
-  | { kind: 'reset' }
-  | { kind: 'abandon'; pilotId: string; pilotName: string }
-  | { kind: 'load_save'; filename: string; rawJson: string }
-  | { kind: 'shutdown' };
 
 export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: HostAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
@@ -97,7 +62,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [uploadErrors, setUploadErrors] = useState<TrackValidationError[]>([]);
   const [transferModal, setTransferModal] = useState<HostTransferResponse | null>(null);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingHostConfirm>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,17 +147,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
           setHostUis((curr) => (curr ? { ...curr, slots: frame.slots } : curr));
           setInfo((curr) => (curr ? { ...curr, uiSlots: frame.slots } : curr));
         } else if (frame.type === 'network_changed') {
-          setInfo((curr) =>
-            curr
-              ? {
-                  ...curr,
-                  activeIp: frame.activeIp,
-                  playUrl: frame.playUrl,
-                  lanUrls: frame.lanUrls,
-                  offline: frame.offline,
-                }
-              : curr,
-          );
+          setInfo((curr) => mergeNetworkIntoServerInfo(curr, frame));
           void client
             .fetchHostNetwork()
             .then((net) => {
@@ -269,14 +224,8 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
   const isRaceActive = room?.phase === 'starting' || room?.phase === 'racing' || room?.phase === 'paused';
   const isSeatClaim = room?.phase === 'seat_claim';
   const canExportSave = room !== null && room.phase !== 'lobby';
-  const activeSeatCars = race
-    ? race.cars.filter((c) => c.status !== 'finished' && c.status !== 'abandoned')
-    : [];
-  const claimedActiveSeatCount = room
-    ? activeSeatCars.filter((c) => room.pilots.find((p) => p.id === c.pilotId)?.seatClaimed).length
-    : 0;
-  const allActiveSeatsClaimed =
-    activeSeatCars.length > 0 && claimedActiveSeatCount === activeSeatCars.length;
+  const { activeSeatCars, claimedActiveSeatCount, allActiveSeatsClaimed } =
+    countActiveSeatClaims(room);
   const recentTransitions = [...transitions].reverse().slice(0, 20);
 
   async function performLoadSave(rawJson: string) {
@@ -1302,7 +1251,10 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
               </label>
             </div>
 
-            <form
+            <RoomSettingsForm
+              settings={draftSettings}
+              disabled={busy || room?.phase !== 'lobby'}
+              onChange={setDraftSettings}
               onSubmit={(e) => {
                 e.preventDefault();
                 void runHostAction(async () => {
@@ -1310,106 +1262,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
                   setRoom((curr) => (curr ? { ...curr, settings: updated } : curr));
                 }, 'Configurações da Sala atualizadas.');
               }}
-              className="flex flex-wrap items-end gap-4"
-            >
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Total de voltas</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={15}
-                  disabled={busy || room?.phase !== 'lobby'}
-                  value={draftSettings.totalLaps}
-                  onChange={(e) =>
-                    setDraftSettings({ ...draftSettings, totalLaps: Number(e.target.value) || 1 })
-                  }
-                  className="font-mono-tabular w-20 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white disabled:opacity-50"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Baralho climático (12 cartas)</span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={12}
-                    disabled={busy || room?.phase !== 'lobby'}
-                    value={draftSettings.weatherDeck.sun}
-                    onChange={(e) => {
-                      const sun = Number(e.target.value);
-                      setDraftSettings({ ...draftSettings, weatherDeck: { sun, rain: 12 - sun } });
-                    }}
-                    className="w-28 accent-amber-400"
-                  />
-                  <span className="font-mono-tabular text-xs text-amber-200">
-                    {draftSettings.weatherDeck.sun} Sol / {draftSettings.weatherDeck.rain} Chuva
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Ângulo máximo de curva</span>
-                <select
-                  disabled={busy || room?.phase !== 'lobby'}
-                  value={draftSettings.maxTurnAngleDeg}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      maxTurnAngleDeg: Number(e.target.value) as MaxTurnAngleDeg,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white disabled:opacity-50"
-                >
-                  <option value={60}>0°, ±60° (Padrão)</option>
-                  <option value={120}>0°, ±60°, ±120°</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Ordem de turnos</span>
-                <select
-                  disabled={busy || room?.phase !== 'lobby'}
-                  value={draftSettings.turnOrder}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      turnOrder: e.target.value as TurnOrderMode,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white disabled:opacity-50"
-                >
-                  <option value="fixed">Fixa (ordem do grid)</option>
-                  <option value="dynamic">Dinâmica (por rodada)</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Encerramento</span>
-                <select
-                  disabled={busy || room?.phase !== 'lobby'}
-                  value={draftSettings.finishRule}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      finishRule: e.target.value as FinishRule,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white disabled:opacity-50"
-                >
-                  <option value="all_finish">Até todos terminarem ou abandonarem</option>
-                  <option value="first_crosses">Ao 1º colocado cruzar</option>
-                </select>
-              </label>
-
-              <button
-                type="submit"
-                disabled={busy || room?.phase !== 'lobby'}
-                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-45"
-              >
-                Aplicar configurações
-              </button>
-            </form>
+            />
           </section>
         )}
 

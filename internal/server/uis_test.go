@@ -328,43 +328,16 @@ func TestUIPacksDynamicSwapEventImmutabilityTraversalAndFallback(t *testing.T) {
 	}
 }
 
-func TestPublicTrackValidateEndpoint(t *testing.T) {
-	srv, r, _ := newTestStackWithUIs(t, "")
+func TestPublicTrackValidateEndpointNotExposed(t *testing.T) {
+	srv, _, _ := newTestStackWithUIs(t, "")
 	ts := startInMemoryServer(t, srv.Handler())
-	seqBefore := r.Snapshot().Seq
 
-	// Valid track returns valid=true without mutating room
 	resp, err := ts.Client.Post(ts.URL+"/api/v1/tracks/validate", "application/json", bytes.NewReader(assets.DefaultTrackJSON()))
 	if err != nil {
-		t.Fatalf("POST /api/v1/tracks/validate valid: %v", err)
+		t.Fatalf("POST /api/v1/tracks/validate: %v", err)
 	}
-	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on valid track validate, got %d: %s", resp.StatusCode, body)
-	}
-	if resp.Header.Get("Access-Control-Allow-Origin") != "*" {
-		t.Fatalf("expected open CORS on /api/v1/tracks/validate")
-	}
-	if !strings.Contains(string(body), `"valid":true`) {
-		t.Fatalf("expected valid:true, got %s", body)
-	}
-
-	// Invalid track returns valid=false with structured PT-BR errors
-	badResp, err := ts.Client.Post(ts.URL+"/api/v1/tracks/validate", "application/json", strings.NewReader(`{"schemaVersion":2}`))
-	if err != nil {
-		t.Fatalf("POST /api/v1/tracks/validate invalid: %v", err)
-	}
-	badBody, _ := io.ReadAll(badResp.Body)
-	badResp.Body.Close()
-	if badResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 validation report on invalid track, got %d: %s", badResp.StatusCode, badBody)
-	}
-	if !strings.Contains(string(badBody), `"valid":false`) || !strings.Contains(string(badBody), `"errors":[`) {
-		t.Fatalf("expected valid:false with errors array, got %s", badBody)
-	}
-
-	if r.Snapshot().Seq != seqBefore {
-		t.Fatalf("tracks/validate must never mutate Room state")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on unrequested /api/v1/tracks/validate, got %d", resp.StatusCode)
 	}
 }

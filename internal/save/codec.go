@@ -528,11 +528,14 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 				addErr("CAR_OFF_TRACK", fieldPrefix,
 					fmt.Sprintf("O carro ativo de %s está na coordenada (%d, %d), fora das Casas jogáveis da Pista.", c.Name, c.Q, c.R))
 			} else {
-				if prevID, taken := occupiedHex[pos]; taken {
-					addErr("OVERLAPPING_CARS", fieldPrefix,
-						fmt.Sprintf("Carros sobrepostos na Casa (%d, %d): %s e %s.", c.Q, c.R, prevID, c.PilotID))
-				} else {
-					occupiedHex[pos] = c.PilotID
+				// Cars in Brita sit off-track beside their exit hex and do not occupy the on-track hex (A-14).
+				if c.Status != engine.CarStatusGravel {
+					if prevID, taken := occupiedHex[pos]; taken {
+						addErr("OVERLAPPING_CARS", fieldPrefix,
+							fmt.Sprintf("Carros sobrepostos na Casa (%d, %d): %s e %s.", c.Q, c.R, prevID, c.PilotID))
+					} else {
+						occupiedHex[pos] = c.PilotID
+					}
 				}
 
 				switch c.Status {

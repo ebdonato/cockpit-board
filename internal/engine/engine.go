@@ -264,7 +264,9 @@ func executeWeatherRoutine(state *RaceState, rng RNG, initial bool, triggerLap i
 		j := rng.Intn(i + 1)
 		deck[i], deck[j] = deck[j], deck[i]
 	}
-	state.Weather.CurrentWeather = deck[0]
+	if len(deck) > 0 {
+		state.Weather.CurrentWeather = deck[0]
+	}
 	state.Weather.ActiveWeatherPoint = rng.Intn(6) + 1
 	state.Weather.TriggerLap = triggerLap
 
@@ -397,20 +399,79 @@ func applyRollLaunch(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 		CrossedFinish: crossedFinish,
 	}}
 
-	if launchSim != nil && launchSim.outcome == OutcomeCollision && launchSim.triggersRestart {
-		events = append(events, executeNovaLargada(lt, state, car, launchSim.collisionTarget)...)
-		return state, events, nil
+	if launchSim != nil && launchSim.outcome == OutcomeCollision {
+		if launchSim.triggersRestart {
+			events = append(events, executeNovaLargada(lt, state, car, launchSim.collisionTarget)...)
+			if checkRaceFinished(lt, state, false) {
+				events = append(events, Event{
+					Type:      "race_finished",
+					Standings: RankStandings(lt, state),
+					Reason:    state.FinishReason,
+				})
+			}
+			return state, events, nil
+		}
+		if launchSim.collisionTarget != "" {
+			if !launchSim.collisionWear.IsZero() {
+				if ab, reason := applyWearDelta(&car.Wear, launchSim.collisionWear); ab {
+					events = append(events, abandonCar(state, car, reason))
+				}
+			}
+			cw := launchSim.collisionWear
+			tw := launchSim.targetHitWear
+			events = append(events, Event{
+				Type:             "collision",
+				PilotID:          pilotID,
+				TargetPilotID:    launchSim.collisionTarget,
+				HighSpeed:        false,
+				TriggeredRestart: false,
+				WearDelta:        &cw,
+				TargetWearDelta:  &tw,
+			})
+			if target := state.CarByPilotID(launchSim.collisionTarget); target != nil && target.Status != CarStatusAbandoned {
+				if target.Status != CarStatusOilSpin && target.Status != CarStatusPitStopped {
+					target.Gear = 1
+				}
+				if ab, reason := applyWearDelta(&target.Wear, launchSim.targetHitWear); ab {
+					events = append(events, abandonCar(state, target, reason))
+				}
+			}
+			if checkRaceFinished(lt, state, false) {
+				events = append(events, Event{
+					Type:      "race_finished",
+					Standings: RankStandings(lt, state),
+					Reason:    state.FinishReason,
+				})
+				return state, events, nil
+			}
+		}
 	}
 
-	state.ActiveIndex++
-	if state.ActiveIndex >= len(state.TurnOrder) {
-		// Transition to live racing: Round 1 always follows grid order (A-04).
-		state.Phase = PhaseRacing
-		state.Subphase = SubphaseNone
-		state.Round = 1
-		state.ActiveIndex = 0
-	}
+	advanceStartRollsTurn(state)
 	return state, events, nil
+}
+
+func advanceStartRollsTurn(state *RaceState) {
+	state.ActiveIndex++
+	for state.ActiveIndex < len(state.TurnOrder) {
+		c := state.CarByPilotID(state.TurnOrder[state.ActiveIndex])
+		if c != nil && c.Status != CarStatusAbandoned && c.Status != CarStatusFinished {
+			return
+		}
+		state.ActiveIndex++
+	}
+	// Transition to live racing: Round 1 always follows grid order (A-04).
+	state.Phase = PhaseRacing
+	state.Subphase = SubphaseNone
+	state.Round = 1
+	state.ActiveIndex = 0
+	for state.ActiveIndex < len(state.TurnOrder) {
+		c := state.CarByPilotID(state.TurnOrder[state.ActiveIndex])
+		if c != nil && c.Status != CarStatusAbandoned && c.Status != CarStatusFinished {
+			return
+		}
+		state.ActiveIndex++
+	}
 }
 
 type moveSimulation struct {
@@ -1557,6 +1618,103 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 	// Advance turn / complete round (A-04).
 	advanceRacingTurn(lt, state)
 	return state, events, nil
+}
+
+// ApplyManualAbandon declares manual Abandono for an active car during Starting or Racing,
+// removes the car from the Pista, records reverse elimination order, advances the turn
+// (including starting subphases and initial Weather Routine), or finishes the race if no active cars remain.
+func ApplyManualAbandon(lt *track.LoadedTrack, state *RaceState, pilotID string, rng RNG) (*RaceState, []Event, error) {
+	if lt == nil || state == nil {
+		return nil, nil, errBadRequest("INVALID_STATE", "Estado de corrida inválido.")
+	}
+	if rng == nil {
+		rng = DefaultRNG()
+	}
+
+	next := state.Clone()
+	car := next.CarByPilotID(pilotID)
+	if car == nil {
+		return nil, nil, errBadRequest("PILOT_NOT_FOUND", "Piloto não encontrado na corrida.")
+	}
+	if car.Status == CarStatusAbandoned || car.Status == CarStatusFinished {
+		return nil, nil, errConflict("PILOT_NOT_ACTIVE", "Este Piloto não está mais ativo na Pista.")
+	}
+
+	car.Status = CarStatusAbandoned
+	car.Gear = 0
+	car.GravelExitHex = nil
+	car.GravelDir = nil
+	next.AbandonOrder = append(next.AbandonOrder, pilotID)
+	car.AbandonOrder = len(next.AbandonOrder)
+
+	events := []Event{{
+		Type:    "pilot_abandoned",
+		PilotID: pilotID,
+		Reason:  "manual",
+	}}
+
+	activeCount := 0
+	finishedCount := 0
+	for _, c := range next.Cars {
+		switch c.Status {
+		case CarStatusFinished:
+			finishedCount++
+		case CarStatusAbandoned:
+		default:
+			activeCount++
+		}
+	}
+
+	if activeCount == 0 {
+		next.Phase = PhaseFinished
+		if finishedCount > 0 {
+			next.FinishReason = string(FinishRuleAllFinish)
+		} else {
+			next.FinishReason = "all_abandoned"
+		}
+		events = append(events, Event{
+			Type:      "race_finished",
+			Standings: RankStandings(lt, next),
+			Reason:    next.FinishReason,
+		})
+		return next, events, nil
+	}
+
+	if next.Phase == PhaseStarting {
+		removedIdx := -1
+		filtered := make([]string, 0, len(next.TurnOrder))
+		for i, id := range next.TurnOrder {
+			if id == pilotID {
+				removedIdx = i
+				continue
+			}
+			filtered = append(filtered, id)
+		}
+		next.TurnOrder = filtered
+		if removedIdx >= 0 && removedIdx < next.ActiveIndex {
+			next.ActiveIndex--
+		}
+
+		if next.ActiveIndex >= len(next.TurnOrder) {
+			if next.Subphase == SubphaseTireSelection {
+				weatherEvt := executeWeatherRoutine(next, rng, true, 1)
+				events = append(events, weatherEvt)
+				next.Subphase = SubphaseStartRolls
+				next.ActiveIndex = 0
+			} else if next.Subphase == SubphaseStartRolls {
+				next.Phase = PhaseRacing
+				next.Subphase = SubphaseNone
+				next.Round = 1
+				next.ActiveIndex = 0
+			}
+		}
+		return next, events, nil
+	}
+
+	if next.ActiveIndex >= 0 && next.ActiveIndex < len(next.TurnOrder) && next.TurnOrder[next.ActiveIndex] == pilotID {
+		advanceRacingTurn(lt, next)
+	}
+	return next, events, nil
 }
 
 func checkRaceFinished(lt *track.LoadedTrack, state *RaceState, justFinished bool) bool {

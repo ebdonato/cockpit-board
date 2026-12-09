@@ -983,11 +983,40 @@
         }
       }
     },
+    "HostCommandRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expectedSeq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "HostTrackSelectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trackId"],
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expectedSeq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "HostSettingsRequest": {
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
       "properties": {
+        "expectedSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
         "totalLaps": {
           "type": "integer",
           "minimum": 1,

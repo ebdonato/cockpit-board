@@ -51,7 +51,13 @@ export function getOutcomeMeta(outcome?: MoveOutcome, causesAbandonment = false)
     case 'boxes':
       return { label: 'Boxes', short: 'Boxes', color: '#c084fc', tone: 'pit', isDanger: false };
     case 'oil':
-      return { label: 'Óleo', short: 'Óleo', color: '#f59e0b', tone: 'warn', isDanger: false };
+      return {
+        label: 'Mancha de Óleo',
+        short: 'Mancha de Óleo',
+        color: '#f59e0b',
+        tone: 'warn',
+        isDanger: false,
+      };
     case 'gravel':
       return { label: 'Brita', short: 'Brita', color: '#ef4444', tone: 'danger', isDanger: true };
     case 'collision':

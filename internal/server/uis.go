@@ -94,14 +94,7 @@ func (s *Server) broadcastUIChanged(slots uipkg.ActiveSlots) {
 	if err != nil {
 		return
 	}
-	s.clientsMu.RLock()
-	clients := make([]*wsClient, 0, len(s.clients))
-	for c := range s.clients {
-		clients = append(clients, c)
-	}
-	s.clientsMu.RUnlock()
-
-	for _, c := range clients {
+	for _, c := range s.snapshotClients() {
 		c.enqueue(raw)
 	}
 }

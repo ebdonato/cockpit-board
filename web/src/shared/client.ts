@@ -24,27 +24,33 @@ import type {
   SessionJoinRequest,
   SessionJoinResponse,
   TrackResponse,
-  TrackValidateResponse,
   WsClientFrame,
   WsServerFrame,
 } from './protocol';
 
-const SESSION_STORAGE_KEY = 'cockpit.pilotSession.v1';
+export const SESSION_STORAGE_KEY = 'cockpit.pilotSession.v1';
 
 export interface SavedPilotSession {
   pilotId: string;
   token: string;
 }
 
-export function loadSavedSession(): SavedPilotSession | null {
+export function parseSavedSession(raw: string | null): SavedPilotSession | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedPilotSession>;
     if (typeof parsed.pilotId === 'string' && typeof parsed.token === 'string' && parsed.token.length > 0) {
       return { pilotId: parsed.pilotId, token: parsed.token };
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSavedSession(): SavedPilotSession | null {
+  try {
+    return parseSavedSession(localStorage.getItem(SESSION_STORAGE_KEY));
   } catch {
     return null;
   }
@@ -154,17 +160,6 @@ export class CockpitClient {
 
   fetchTrack(): Promise<TrackResponse> {
     return this.request<TrackResponse>('/api/v1/track');
-  }
-
-  fetchTrackById(trackId: string): Promise<TrackResponse> {
-    return this.request<TrackResponse>(`/api/v1/tracks/${encodeURIComponent(trackId)}`);
-  }
-
-  validateTrackDraft(rawJson: string): Promise<TrackValidateResponse> {
-    return this.request<TrackValidateResponse>('/api/v1/tracks/validate', {
-      method: 'POST',
-      body: rawJson,
-    });
   }
 
   fetchEvents(sinceSeq = 0): Promise<EventsResponse> {
@@ -288,10 +283,9 @@ export class CockpitClient {
     });
   }
 
-  resumeHostRace(force = false): Promise<RoomSnapshot> {
+  resumeHostRace(): Promise<RoomSnapshot> {
     return this.request<RoomSnapshot>('/api/v1/host/resume', {
       method: 'POST',
-      ...(force ? { body: JSON.stringify({ force: true }) } : {}),
     });
   }
 

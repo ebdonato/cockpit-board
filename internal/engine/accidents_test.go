@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ebdonato/cockpit-board/internal/engine"
@@ -1236,6 +1238,199 @@ func TestNovaLargadaA06ReserveCarReincidenciaAndWindowCutoffs(t *testing.T) {
 		}
 		if !foundFinish {
 			t.Fatalf("expected race_finished event when all cars abandon, got %+v", evs)
+		}
+	})
+}
+
+func TestLaunchCollisionAfterTwoRestartsAppliesFullResolution(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "contracts", "track", "valid", "minimal-oval.json"))
+	if err != nil {
+		t.Fatalf("read minimal-oval.json: %v", err)
+	}
+	lt, err := track.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse minimal-oval.json: %v", err)
+	}
+
+	makeStartRollsState := func() *engine.RaceState {
+		return &engine.RaceState{
+			Phase:             engine.PhaseStarting,
+			Subphase:          engine.SubphaseStartRolls,
+			Round:             0,
+			TurnOrder:         []string{"p1", "p2"},
+			ActiveIndex:       0,
+			RestartCount:      2,
+			RestartWindowOpen: false,
+			Settings:          defaultTestSettings(),
+			Weather: engine.WeatherState{
+				InPlayDeck:         []engine.WeatherType{engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain},
+				SunCount:           5,
+				RainCount:          5,
+				CurrentWeather:     engine.WeatherSun,
+				ActiveWeatherPoint: 3,
+				TriggerLap:         1,
+			},
+			Cars: []engine.CarState{
+				{
+					PilotID: "p1", Name: "Pole", Color: "yellow", GridPosition: 1,
+					Q: 4, R: 0, Direction: 0, Gear: 0, Status: engine.CarStatusGrid,
+					TireType: engine.TireSlick, ReserveCar: true, MaxSectorReached: -1,
+				},
+				{
+					PilotID: "p2", Name: "P2", Color: "red", GridPosition: 2,
+					Q: 3, R: 0, Direction: 0, Gear: 0, Status: engine.CarStatusGrid,
+					TireType: engine.TireSlick, ReserveCar: true, MaxSectorReached: -1,
+				},
+			},
+		}
+	}
+
+	t.Run("applies causador and target wear, target gear 1, and emits collision event", func(t *testing.T) {
+		st := makeStartRollsState()
+		// P1 rolls 2+2=4 (<=5 -> stays at (4,0) in PM)
+		st, _, err := engine.ApplyAction(lt, st, "p1", engine.ActionInput{Type: engine.ActionRollLaunch}, newScriptedRNG(1, 1))
+		if err != nil {
+			t.Fatalf("p1 roll_launch: %v", err)
+		}
+		// P2 rolls 4+3=7 (>5 -> attempts (3,0)->(4,0), collides with P1 after 2 restarts)
+		st, evs, err := engine.ApplyAction(lt, st, "p2", engine.ActionInput{Type: engine.ActionRollLaunch}, newScriptedRNG(3, 2))
+		if err != nil {
+			t.Fatalf("p2 roll_launch: %v", err)
+		}
+
+		c1 := st.CarByPilotID("p1")
+		c2 := st.CarByPilotID("p2")
+		if c2.Q != 3 || c2.R != 0 || c2.Gear != 0 {
+			t.Fatalf("causador p2 must stay at (3,0) in PM, got (%d,%d) gear=%d", c2.Q, c2.R, c2.Gear)
+		}
+		wantCausadorWear := engine.WearTracks{Suspension: 1, Tires: 1, Spoiler: 1, Brakes: 1}
+		if c2.Wear != wantCausadorWear {
+			t.Fatalf("causador p2 wear: got %+v, want %+v", c2.Wear, wantCausadorWear)
+		}
+		if c1.Gear != 1 {
+			t.Fatalf("victim p1 must shift to 1st gear, got %d", c1.Gear)
+		}
+		wantTargetWear := engine.WearTracks{Suspension: 1, Tires: 0, Spoiler: 1, Brakes: 0}
+		if c1.Wear != wantTargetWear {
+			t.Fatalf("victim p1 wear: got %+v, want %+v", c1.Wear, wantTargetWear)
+		}
+
+		var collEvt *engine.Event
+		for i := range evs {
+			if evs[i].Type == "collision" {
+				collEvt = &evs[i]
+				break
+			}
+		}
+		if collEvt == nil {
+			t.Fatalf("expected collision event, got %+v", evs)
+		}
+		if collEvt.PilotID != "p2" || collEvt.TargetPilotID != "p1" || collEvt.TriggeredRestart || collEvt.HighSpeed {
+			t.Fatalf("unexpected collision event fields: %+v", collEvt)
+		}
+		if collEvt.WearDelta == nil || collEvt.TargetWearDelta == nil {
+			t.Fatalf("expected wear deltas on collision event: %+v", collEvt)
+		}
+		if st.Phase != engine.PhaseRacing || st.Round != 1 || st.ActivePilotID() != "p1" {
+			t.Fatalf("expected transition to racing round 1 active=p1, got phase=%s round=%d active=%s", st.Phase, st.Round, st.ActivePilotID())
+		}
+	})
+
+	t.Run("wear-induced abandonment during launch collision emits car_abandoned and advances cleanly", func(t *testing.T) {
+		st := makeStartRollsState()
+		// Seed prior wear so collision (+1 Susp) triggers abandonment for victim p1.
+		st.Cars[0].Wear.Suspension = 9
+		st, _, err := engine.ApplyAction(lt, st, "p1", engine.ActionInput{Type: engine.ActionRollLaunch}, newScriptedRNG(1, 1))
+		if err != nil {
+			t.Fatalf("p1 roll_launch: %v", err)
+		}
+		st, evs, err := engine.ApplyAction(lt, st, "p2", engine.ActionInput{Type: engine.ActionRollLaunch}, newScriptedRNG(3, 2))
+		if err != nil {
+			t.Fatalf("p2 roll_launch: %v", err)
+		}
+		if st.CarByPilotID("p1").Status != engine.CarStatusAbandoned {
+			t.Fatalf("expected p1 abandoned on Suspension=10, got %+v", st.CarByPilotID("p1"))
+		}
+		foundAbandon := false
+		for _, ev := range evs {
+			if ev.Type == "car_abandoned" && ev.PilotID == "p1" && ev.Reason == "suspension" {
+				foundAbandon = true
+			}
+		}
+		if !foundAbandon {
+			t.Fatalf("expected car_abandoned event for p1, got %+v", evs)
+		}
+		if st.Phase != engine.PhaseRacing || st.ActivePilotID() != "p2" {
+			t.Fatalf("expected racing active=p2 after p1 abandoned, got phase=%s active=%s", st.Phase, st.ActivePilotID())
+		}
+	})
+}
+
+func TestApplyManualAbandon(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+
+	t.Run("during tire_selection last pilot triggers weather_routine and moves to start_rolls", func(t *testing.T) {
+		rng := engine.NewSeededRNG(42)
+		st, _, err := engine.NewRace(lt, defaultPilots(2), defaultTestSettings(), rng)
+		if err != nil {
+			t.Fatalf("NewRace: %v", err)
+		}
+		first := st.ActivePilotID()
+		st, _, err = engine.ApplyAction(lt, st, first, engine.ActionInput{
+			Type:     engine.ActionChooseTire,
+			TireType: engine.TireSlick,
+		}, rng)
+		if err != nil {
+			t.Fatalf("choose_tire: %v", err)
+		}
+		second := st.ActivePilotID()
+		next, evs, err := engine.ApplyManualAbandon(lt, st, second, rng)
+		if err != nil {
+			t.Fatalf("ApplyManualAbandon: %v", err)
+		}
+		if next.Subphase != engine.SubphaseStartRolls || next.ActivePilotID() != first {
+			t.Fatalf("expected start_rolls active=%s, got subphase=%s active=%s", first, next.Subphase, next.ActivePilotID())
+		}
+		if next.CarByPilotID(second).Status != engine.CarStatusAbandoned {
+			t.Fatalf("expected %s abandoned", second)
+		}
+		hasAbandon, hasWeather := false, false
+		for _, ev := range evs {
+			if ev.Type == "pilot_abandoned" && ev.PilotID == second && ev.Reason == "manual" {
+				hasAbandon = true
+			}
+			if ev.Type == "weather_routine" && ev.Initial {
+				hasWeather = true
+			}
+		}
+		if !hasAbandon || !hasWeather {
+			t.Fatalf("expected pilot_abandoned + initial weather_routine, got %+v", evs)
+		}
+	})
+
+	t.Run("during racing active car advances turn and last car finishes race", func(t *testing.T) {
+		st := setupRacingState(t, lt, 2, defaultTestSettings())
+		p1, p2 := st.TurnOrder[0], st.TurnOrder[1]
+		next, evs, err := engine.ApplyManualAbandon(lt, st, p1, engine.NewSeededRNG(7))
+		if err != nil {
+			t.Fatalf("ApplyManualAbandon p1: %v", err)
+		}
+		if next.Phase != engine.PhaseRacing || next.ActivePilotID() != p2 {
+			t.Fatalf("expected active=%s in racing, got phase=%s active=%s", p2, next.Phase, next.ActivePilotID())
+		}
+		if len(evs) != 1 || evs[0].Type != "pilot_abandoned" {
+			t.Fatalf("expected single pilot_abandoned event, got %+v", evs)
+		}
+
+		final, evs2, err := engine.ApplyManualAbandon(lt, next, p2, engine.NewSeededRNG(7))
+		if err != nil {
+			t.Fatalf("ApplyManualAbandon p2: %v", err)
+		}
+		if final.Phase != engine.PhaseFinished || final.FinishReason != "all_abandoned" {
+			t.Fatalf("expected finished with all_abandoned, got phase=%s reason=%q", final.Phase, final.FinishReason)
+		}
+		if len(evs2) != 2 || evs2[1].Type != "race_finished" {
+			t.Fatalf("expected pilot_abandoned + race_finished, got %+v", evs2)
 		}
 	})
 }

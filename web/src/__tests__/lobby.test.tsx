@@ -418,4 +418,68 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
     const boardLink = screen.getByRole('link', { name: 'Abrir Tabuleiro' });
     expect(boardLink).toHaveAttribute('href', '/');
   });
+
+  it('synchronizes pilot session live across open browser tabs via storage events (US #18)', async () => {
+    const room = makeRoom();
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(async () => new Response(JSON.stringify(room), { status: 200 })) as unknown as typeof fetch,
+    });
+
+    render(
+      <ControllerApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    // Tab initially unauthenticated -> connects anonymously
+    await waitFor(() => expect(MockWS.instances).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /Entrar na Sala/i })).toBeInTheDocument();
+
+    // Another tab joins/claims a session and writes to localStorage
+    const crossTabSession = JSON.stringify({ pilotId: 'pilot-1', token: 'cross-tab-token-999' });
+    localStorage.setItem('cockpit.pilotSession.v1', crossTabSession);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'cockpit.pilotSession.v1',
+          newValue: crossTabSession,
+          oldValue: null,
+        }),
+      );
+    });
+
+    // This tab immediately reconnects WS with the synchronized token
+    await waitFor(() => expect(MockWS.instances).toHaveLength(2));
+    const ws2 = MockWS.instances[1];
+    act(() => {
+      ws2.open();
+    });
+    expect(ws2.sent).toEqual([JSON.stringify({ type: 'auth', token: 'cross-tab-token-999' })]);
+
+    act(() => {
+      ws2.receive({
+        type: 'snapshot',
+        room,
+        self: { pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true },
+      });
+    });
+    await screen.findByRole('button', { name: /Desvincular aparelho/i });
+
+    // Another tab leaves/unlinks and removes the key from localStorage
+    localStorage.removeItem('cockpit.pilotSession.v1');
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'cockpit.pilotSession.v1',
+          newValue: null,
+          oldValue: crossTabSession,
+        }),
+      );
+    });
+
+    // This tab immediately clears session and returns to join screen
+    await screen.findByRole('button', { name: /Entrar na Sala/i });
+  });
 });
