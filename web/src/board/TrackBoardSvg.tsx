@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe, type EquipeSpec } from '../shared/colors';
 import type { CarColor, HexCoord, TrackDefinition, TrackGridSlot } from '../shared/protocol';
 import {
   AXIAL_DIRS,
@@ -76,8 +76,10 @@ const CAR_CONTRAST_OUTLINE = '#f8fafc';
 /** Dark edge between the halo and the body, so light Equipes (Branco) keep a defined silhouette. */
 const CAR_EDGE = '#0f172a';
 
-export function CarChassisSvg({ colorHex, isGhost = false }: { colorHex: string; isGhost?: boolean }) {
-  const noseTip = colorHex === '#f8fafc' ? CAR_EDGE : '#ffffff';
+export function CarChassisSvg({ equipe, isGhost = false }: { equipe: EquipeSpec; isGhost?: boolean }) {
+  const colorHex = equipe.hex;
+  /** Nose tip uses the Equipe contrast color, so light bodies (Branco) get a dark tip. */
+  const noseTip = equipe.text;
   return (
     <>
       {!isGhost && <ellipse cx={0} cy={2} rx={14} ry={8.5} fill="rgba(0,0,0,0.45)" />}
@@ -99,7 +101,7 @@ export function CarChassisSvg({ colorHex, isGhost = false }: { colorHex: string;
       <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.8} />
       <path d={CAR_BODY_PATH} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.9} strokeLinejoin="round" />
       <path d={CAR_FRONT_WING_PATH} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.8} />
-      <polygon points="11.8,-1.8 15.2,0 11.8,1.8" fill={noseTip} opacity={0.95} />
+      <polygon data-car-nose points="11.8,-1.8 15.2,0 11.8,1.8" fill={noseTip} opacity={0.95} />
     </>
   );
 }
@@ -526,7 +528,7 @@ export function TrackBoardSvg({
         {/* Live Intent Trajectory Preview (ready for Ticket #17) */}
         {intentPreview && intentPreview.path.length > 0 && (() => {
           const toneColor = INTENT_TONE_COLORS[intentPreview.tone];
-          const colorSpec = getCarColorSpec(intentPreview.carColor);
+          const colorSpec = getEquipe(intentPreview.carColor);
           const startPx = hexToPixel(intentPreview.from.q, intentPreview.from.r, ori, HEX_R);
           const pathCoords = [startPx];
           const stepHexes = intentPreview.path.map((h, i) => {
@@ -569,7 +571,7 @@ export function TrackBoardSvg({
                 transform={`translate(${endPx.x.toFixed(1)},${endPx.y.toFixed(1)}) rotate(${ghostAng})`}
                 opacity={0.82}
               >
-                <CarChassisSvg colorHex={colorSpec.hex} isGhost />
+                <CarChassisSvg equipe={colorSpec} isGhost />
               </g>
               <g
                 transform={`translate(${endPx.x.toFixed(1)},${endPx.y.toFixed(1)}) rotate(${counterRot}) translate(0,-24)`}
@@ -640,7 +642,7 @@ export function TrackBoardSvg({
         {/* Vector F-1 Cars */}
         <g data-layer="cars">
           {visibleCars.map((car) => {
-            const spec = getCarColorSpec(car.color);
+            const spec = getEquipe(car.color);
             let pos = hexToPixel(car.q, car.r, ori, HEX_R);
             const ang = dirAngleDeg(car.direction, ori);
 
@@ -717,7 +719,7 @@ export function TrackBoardSvg({
                 )}
 
                 <g transform={`rotate(${visualAng})`}>
-                  <CarChassisSvg colorHex={spec.hex} />
+                  <CarChassisSvg equipe={spec} />
                 </g>
 
                 <g data-car-badge="true" transform={`rotate(${counterRot})`}>

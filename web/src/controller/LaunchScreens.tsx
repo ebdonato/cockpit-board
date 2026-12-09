@@ -1,4 +1,4 @@
-import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type { CarView, RaceView } from '../shared/protocol';
 import { formatGear, formatTireName, formatWeatherName } from '../shared/raceMeta';
 
@@ -50,7 +50,7 @@ export function LaunchScreens({
           </div>
           <ul className="space-y-1">
             {race.cars.map((car) => {
-              const spec = getCarColorSpec(car.color);
+              const spec = getEquipe(car.color);
               const isTurn = car.pilotId === race.activePilotId;
               return (
                 <li

@@ -6,7 +6,7 @@ import {
   applyPresenceUpdate,
   type ConnectionState,
 } from '../shared/client';
-import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type {
   AutosaveStatus,
   CarStatus,
@@ -1245,12 +1245,12 @@ export function BoardApp({
                 {!room || room.pilots.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-slate-600 bg-slate-900/40 p-3 text-center text-xs text-slate-400">
                     Nenhum Piloto entrou ainda. Escaneie o QR code ao lado para escolher seu nome e
-                    cor.
+                    Equipe.
                   </div>
                 ) : (
                   <ul className="space-y-1.5">
                     {room.pilots.map((pilot) => {
-                      const colorSpec = getCarColorSpec(pilot.color);
+                      const colorSpec = getEquipe(pilot.color);
                       return (
                         <li
                           key={pilot.id}
@@ -1260,7 +1260,7 @@ export function BoardApp({
                             <span
                               className="inline-block h-3.5 w-3.5 rounded-full border border-white/80"
                               style={{ backgroundColor: colorSpec.hex }}
-                              title={`${colorSpec.team} (${colorSpec.colorName})`}
+                              title={`${colorSpec.equipeName} (${colorSpec.colorName})`}
                             />
                             <span className="text-sm font-bold text-white">
                               {pilotEquipeLabel(pilot.name, pilot.color)}
@@ -1378,7 +1378,7 @@ export function BoardApp({
 
             <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {race.cars.map((car) => {
-                const spec = getCarColorSpec(car.color);
+                const spec = getEquipe(car.color);
                 const isTurn = car.pilotId === race.activePilotId;
                 const roll = car.lastLaunchRoll;
                 const rollSum = roll && roll.length === 2 ? roll[0] + roll[1] : null;
@@ -1479,7 +1479,7 @@ export function BoardApp({
                 <ul className="mt-3 space-y-2">
                   {race.cars.map((car) => {
                     const pilot = room.pilots.find((p) => p.id === car.pilotId);
-                    const spec = getCarColorSpec(car.color);
+                    const spec = getEquipe(car.color);
                     const isInactive = car.status === 'finished' || car.status === 'abandoned';
                     const claimed = pilot?.seatClaimed === true;
                     return (
@@ -1643,7 +1643,7 @@ export function BoardApp({
 
             <ol className="mt-4 space-y-2">
               {race.standings.map((st) => {
-                const spec = getCarColorSpec(st.color);
+                const spec = getEquipe(st.color);
                 const medal =
                   st.position === 1
                     ? '🥇'
@@ -1736,7 +1736,7 @@ export function BoardApp({
               );
             }
             const pilotMeta = room?.pilots.find((p) => p.id === car.pilotId);
-            const spec = getCarColorSpec(car.color);
+            const spec = getEquipe(car.color);
             const isTurn = race.phase !== 'finished' && race.activePilotId === car.pilotId;
             const intentText =
               activeIntent && activeIntent.pilotId === car.pilotId
@@ -1831,7 +1831,7 @@ export function BoardApp({
               </div>
             );
           }
-          const spec = getCarColorSpec(pilot.color);
+          const spec = getEquipe(pilot.color);
           return (
             <div
               key={pilot.id}

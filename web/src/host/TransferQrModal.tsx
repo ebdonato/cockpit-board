@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type { HostTransferResponse } from '../shared/protocol';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 
@@ -10,7 +10,7 @@ export interface TransferQrModalProps {
 
 export function TransferQrModal({ transfer, onClose }: TransferQrModalProps) {
   const [copied, setCopied] = useState(false);
-  const spec = getCarColorSpec(transfer.pilotColor);
+  const spec = getEquipe(transfer.pilotColor);
 
   async function handleCopy() {
     try {

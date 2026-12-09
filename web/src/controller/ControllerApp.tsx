@@ -12,7 +12,7 @@ import {
   type ConnectionState,
   type SavedPilotSession,
 } from '../shared/client';
-import { CAR_COLORS, getCarColorSpec, pilotEquipeLabel } from '../shared/colors';
+import { EQUIPES, getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type {
   AvailableAction,
   CarColor,
@@ -358,7 +358,7 @@ export function ControllerApp({
 
   useEffect(() => {
     if (!self && (!selectedColor || takenColors.has(selectedColor))) {
-      const firstFree = CAR_COLORS.find((c) => !takenColors.has(c.id));
+      const firstFree = EQUIPES.find((c) => !takenColors.has(c.id));
       setSelectedColor(firstFree ? firstFree.id : null);
     }
   }, [self, selectedColor, takenColors]);
@@ -604,7 +604,7 @@ export function ControllerApp({
     room.phase !== 'seat_claim' &&
     room.phase !== 'finished' &&
     !self;
-  const selfColor = self ? getCarColorSpec(self.color) : null;
+  const selfColor = self ? getEquipe(self.color) : null;
   const showWearTracks =
     myCar !== null &&
     room !== null &&
@@ -832,7 +832,7 @@ export function ControllerApp({
                   )}
                   <span>{self.name}</span>
                   {selfColor && (
-                    <span className="text-xs font-normal text-blue-200">· {selfColor.team}</span>
+                    <span className="text-xs font-normal text-blue-200">· {selfColor.equipeName}</span>
                   )}
                 </div>
                 <p className="text-xs text-blue-100">
@@ -858,7 +858,7 @@ export function ControllerApp({
                   .map((car) => {
                     const pilot = room.pilots.find((p) => p.id === car.pilotId);
                     const claimed = pilot?.seatClaimed === true;
-                    const spec = getCarColorSpec(car.color);
+                    const spec = getEquipe(car.color);
                     return (
                       <div
                         key={car.pilotId}
@@ -906,7 +906,7 @@ export function ControllerApp({
                   {race.cars
                     .filter((c) => c.status === 'finished' || c.status === 'abandoned')
                     .map((car) => {
-                      const spec = getCarColorSpec(car.color);
+                      const spec = getEquipe(car.color);
                       return (
                         <li
                           key={car.pilotId}
@@ -1113,7 +1113,7 @@ export function ControllerApp({
             </p>
             <ol className="mt-4 space-y-1.5 text-left">
               {race.standings.map((st) => {
-                const spec = getCarColorSpec(st.color);
+                const spec = getEquipe(st.color);
                 return (
                   <li
                     key={st.pilotId}
@@ -1182,7 +1182,7 @@ export function ControllerApp({
                   Equipe
                 </div>
                 <div role="group" aria-labelledby="equipe-picker-label" className="grid grid-cols-3 gap-2">
-                  {CAR_COLORS.map((c) => {
+                  {EQUIPES.map((c) => {
                     const taken = takenColors.has(c.id);
                     const selected = selectedColor === c.id;
                     return (
@@ -1192,8 +1192,8 @@ export function ControllerApp({
                         disabled={taken || busy}
                         onClick={() => setSelectedColor(c.id)}
                         aria-pressed={selected}
-                        aria-label={c.team}
-                        title={`${c.team} (${c.colorName})`}
+                        aria-label={c.equipeName}
+                        title={`${c.equipeName} (${c.colorName})`}
                         className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 py-2.5 text-xs font-extrabold transition ${
                           selected
                             ? 'border-white ring-2 ring-blue-400'
@@ -1201,7 +1201,7 @@ export function ControllerApp({
                         } ${taken ? 'cursor-not-allowed opacity-35 line-through' : ''}`}
                         style={{ backgroundColor: c.hex, color: c.text }}
                       >
-                        <span>{c.team}</span>
+                        <span>{c.equipeName}</span>
                         {taken && <span className="text-[10px] font-semibold">Ocupada</span>}
                       </button>
                     );
@@ -1256,7 +1256,7 @@ export function ControllerApp({
               ) : (
                 <ul className="space-y-1.5">
                   {room.pilots.map((p) => {
-                    const spec = getCarColorSpec(p.color);
+                    const spec = getEquipe(p.color);
                     return (
                       <li
                         key={p.id}
