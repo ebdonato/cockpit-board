@@ -76,6 +76,10 @@ _Avoid_: Rebind, reconexão de save, tela de seleção de carro
 Participante humano que controla um único carro durante a prova por meio do seu **Painel de Controle**.
 _Avoid_: Jogador, usuário, competidor
 
+**Equipe**:
+Identidade exclusiva do carro de um **Piloto** na **Sala**, formada por um nome e uma cor, escolhida entre as 10 oficiais (na ordem: Ferraro/Vermelho, Willano/Azul, Renoude/Amarelo, Mequiloren/Laranja, Lutus/Preto, Raza/Branco, Purple Cow/Roxo, Maria Chave/Rosa, Alpino/Marrom, Jaguatirica/Verde); dois **Pilotos** nunca dividem a mesma **Equipe**.
+_Avoid_: Cor do carro, escuderia, time, carro (quando se refere à identidade)
+
 **Velocidade Limite (VL)**:
 A maior marcha que um carro pode engatar, reduzida cumulativamente por desgastes mecânicos ou pneus inadequados ao clima vigente.
 _Avoid_: Limite de marcha, marcha máxima, cap de velocidade
