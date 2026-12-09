@@ -89,8 +89,8 @@ Você pode testar a experiência completa tanto **sozinho em um único computado
    - Confira que a faixa do **Anfitrião** (`Anfitrião ▾`) aparece no topo e que a **Pista** oficial de Interlagos é renderizada em SVG 16:9 com o QR code da LAN.
 2. Abra o console dedicado do **Anfitrião** em outra aba: `http://localhost:8080/host`.
 3. Simule **2 ou mais Pilotos** abrindo **janelas anônimas/privadas distintas** (ou navegadores diferentes, pois o mesmo navegador compartilha `localStorage` para sincronizar abas do mesmo **Piloto**):
-   - Janela anônima 1: `http://localhost:8080/play` (ative o modo responsivo móvel no DevTools, ex. `390×844`) — informe nome e escolha uma cor de carro.
-   - Janela anônima 2: `http://localhost:8080/play` — informe outro nome e observe que a cor já escolhida aparece indisponível.
+   - Janela anônima 1: `http://localhost:8080/play` (ative o modo responsivo móvel no DevTools, ex. `390×844`) — informe nome e escolha uma Equipe.
+   - Janela anônima 2: `http://localhost:8080/play` — informe outro nome e observe que a Equipe já escolhida aparece indisponível.
 4. No **Tabuleiro** (`localhost`) ou em `/host`, configure o número de voltas (ex.: `1` ou `2` voltas para um teste rápido) e clique em **Iniciar Corrida**.
 5. **Largada:**
    - Na ordem do grid sorteado, cada **Piloto** escolhe o tipo de pneu (**Normal / Slick** ou **Chuva / Biscoito**).
