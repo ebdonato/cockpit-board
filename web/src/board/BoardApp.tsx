@@ -6,7 +6,7 @@ import {
   applyPresenceUpdate,
   type ConnectionState,
 } from '../shared/client';
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type {
   AutosaveStatus,
   CarStatus,
@@ -1245,12 +1245,12 @@ export function BoardApp({
                 {!room || room.pilots.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-slate-600 bg-slate-900/40 p-3 text-center text-xs text-slate-400">
                     Nenhum Piloto entrou ainda. Escaneie o QR code ao lado para escolher seu nome e
-                    cor.
+                    Equipe.
                   </div>
                 ) : (
                   <ul className="space-y-1.5">
                     {room.pilots.map((pilot) => {
-                      const colorSpec = getCarColorSpec(pilot.color);
+                      const colorSpec = getEquipe(pilot.color);
                       return (
                         <li
                           key={pilot.id}
@@ -1260,10 +1260,11 @@ export function BoardApp({
                             <span
                               className="inline-block h-3.5 w-3.5 rounded-full border border-white/80"
                               style={{ backgroundColor: colorSpec.hex }}
-                              title={colorSpec.name}
+                              title={`${colorSpec.equipeName} (${colorSpec.colorName})`}
                             />
-                            <span className="text-sm font-bold text-white">{pilot.name}</span>
-                            <span className="text-xs text-slate-300">({colorSpec.name})</span>
+                            <span className="text-sm font-bold text-white">
+                              {pilotEquipeLabel(pilot.name, pilot.color)}
+                            </span>
                           </div>
                           <div className="flex items-center gap-2">
                             <span
@@ -1377,7 +1378,7 @@ export function BoardApp({
 
             <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {race.cars.map((car) => {
-                const spec = getCarColorSpec(car.color);
+                const spec = getEquipe(car.color);
                 const isTurn = car.pilotId === race.activePilotId;
                 const roll = car.lastLaunchRoll;
                 const rollSum = roll && roll.length === 2 ? roll[0] + roll[1] : null;
@@ -1398,7 +1399,7 @@ export function BoardApp({
                         className="h-3.5 w-3.5 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-bold text-white">{car.name}</span>
+                      <span className="font-bold text-white">{pilotEquipeLabel(car.name, car.color)}</span>
                     </div>
                     <div className="font-mono-tabular text-right font-bold">
                       {car.status === 'abandoned' ? (
@@ -1478,7 +1479,7 @@ export function BoardApp({
                 <ul className="mt-3 space-y-2">
                   {race.cars.map((car) => {
                     const pilot = room.pilots.find((p) => p.id === car.pilotId);
-                    const spec = getCarColorSpec(car.color);
+                    const spec = getEquipe(car.color);
                     const isInactive = car.status === 'finished' || car.status === 'abandoned';
                     const claimed = pilot?.seatClaimed === true;
                     return (
@@ -1498,8 +1499,9 @@ export function BoardApp({
                             style={{ backgroundColor: spec.hex }}
                           />
                           <div>
-                            <span className="font-bold text-white">{car.name}</span>{' '}
-                            <span className="text-slate-300">({spec.name})</span>
+                            <span className="font-bold text-white">
+                              {pilotEquipeLabel(car.name, car.color)}
+                            </span>
                             <div className="font-mono-tabular text-[11px] text-sky-200">
                               P{car.position} · V{car.lap}/{totalLaps} · {formatGear(car.gear)} ·{' '}
                               {formatTireShort(car.tireType)}
@@ -1641,7 +1643,7 @@ export function BoardApp({
 
             <ol className="mt-4 space-y-2">
               {race.standings.map((st) => {
-                const spec = getCarColorSpec(st.color);
+                const spec = getEquipe(st.color);
                 const medal =
                   st.position === 1
                     ? '🥇'
@@ -1667,7 +1669,7 @@ export function BoardApp({
                         className="h-4 w-4 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-extrabold text-white">{st.name}</span>
+                      <span className="font-extrabold text-white">{pilotEquipeLabel(st.name, st.color)}</span>
                       <span className="text-xs text-slate-400">(Grid #{st.gridPosition})</span>
                     </div>
                     <span className="font-mono-tabular text-xs font-bold text-sky-200">
@@ -1734,7 +1736,7 @@ export function BoardApp({
               );
             }
             const pilotMeta = room?.pilots.find((p) => p.id === car.pilotId);
-            const spec = getCarColorSpec(car.color);
+            const spec = getEquipe(car.color);
             const isTurn = race.phase !== 'finished' && race.activePilotId === car.pilotId;
             const intentText =
               activeIntent && activeIntent.pilotId === car.pilotId
@@ -1773,7 +1775,9 @@ export function BoardApp({
                       <span className="font-mono-tabular text-xs font-black text-yellow-400">
                         P{car.position}
                       </span>
-                      <span className="truncate text-xs font-bold text-white">{car.name}</span>
+                      <span className="truncate text-xs font-bold text-white">
+                        {pilotEquipeLabel(car.name, car.color)}
+                      </span>
                     </div>
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -1827,7 +1831,7 @@ export function BoardApp({
               </div>
             );
           }
-          const spec = getCarColorSpec(pilot.color);
+          const spec = getEquipe(pilot.color);
           return (
             <div
               key={pilot.id}
@@ -1835,7 +1839,9 @@ export function BoardApp({
             >
               <div className="h-1 w-full" style={{ backgroundColor: spec.hex }} />
               <div className="flex flex-1 items-center justify-between px-2.5">
-                <span className="truncate text-sm font-bold text-white">{pilot.name}</span>
+                <span className="truncate text-sm font-bold text-white">
+                  {pilotEquipeLabel(pilot.name, pilot.color)}
+                </span>
                 <span
                   className={`h-2 w-2 rounded-full ${
                     pilot.connected ? 'bg-emerald-400' : 'bg-amber-400'

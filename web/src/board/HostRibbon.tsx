@@ -1,5 +1,5 @@
 import type { ChangeEvent, FormEvent, RefObject } from 'react';
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import { RoomSettingsForm } from '../host/RoomSettingsForm';
 import type { PendingHostConfirm } from '../shared/hostHelpers';
 import type {
@@ -263,7 +263,7 @@ export function HostRibbon({
             {isRaceActive && room.pilots.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {room.pilots.map((pilot) => {
-                  const spec = getCarColorSpec(pilot.color);
+                  const spec = getEquipe(pilot.color);
                   const car = race?.cars.find((c) => c.pilotId === pilot.id);
                   const activeCar =
                     car !== undefined && car.status !== 'abandoned' && car.status !== 'finished';
@@ -276,7 +276,9 @@ export function HostRibbon({
                         className="h-2.5 w-2.5 rounded-full border border-white/80"
                         style={{ backgroundColor: spec.hex }}
                       />
-                      <span className="font-bold text-white">{pilot.name}</span>
+                      <span className="font-bold text-white">
+                        {pilotEquipeLabel(pilot.name, pilot.color)}
+                      </span>
                       <button
                         type="button"
                         disabled={hostBusy}

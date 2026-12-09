@@ -915,7 +915,7 @@ func (r *Room) JoinPilot(rawName, color string) (JoinResult, error) {
 		return JoinResult{}, err
 	}
 	if !isValidCarColor(color) {
-		return JoinResult{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Cor inválida. Escolha uma das 6 cores oficiais.")
+		return JoinResult{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das 10 Equipes oficiais.")
 	}
 
 	token, err := randomHexToken(32)
@@ -934,7 +934,7 @@ func (r *Room) JoinPilot(rawName, color string) (JoinResult, error) {
 	}
 	if r.colorTakenLocked(color, "") {
 		r.mu.Unlock()
-		return JoinResult{}, newDomainError(http.StatusConflict, "COLOR_ALREADY_TAKEN", "A cor escolhida já está ocupada por outro Piloto.")
+		return JoinResult{}, newDomainError(http.StatusConflict, "COLOR_ALREADY_TAKEN", "A Equipe escolhida já está ocupada por outro Piloto.")
 	}
 
 	r.nextPilotNum++
@@ -995,7 +995,7 @@ func (r *Room) AuthenticatePilot(token string) (PilotView, bool) {
 // UpdatePilotProfile updates the authenticated pilot's name and/or color in the Lobby.
 func (r *Room) UpdatePilotProfile(token string, patch ProfilePatch) (PilotSummary, error) {
 	if patch.Name == nil && patch.Color == nil {
-		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_REQUEST", "Informe ao menos o nome ou a cor para atualizar o perfil do Piloto.")
+		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_REQUEST", "Informe ao menos o nome ou a Equipe para atualizar o perfil do Piloto.")
 	}
 
 	var validatedName string
@@ -1007,7 +1007,7 @@ func (r *Room) UpdatePilotProfile(token string, patch ProfilePatch) (PilotSummar
 		}
 	}
 	if patch.Color != nil && !isValidCarColor(*patch.Color) {
-		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Cor inválida. Escolha uma das 6 cores oficiais.")
+		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das 10 Equipes oficiais.")
 	}
 
 	r.mu.Lock()
@@ -1018,11 +1018,11 @@ func (r *Room) UpdatePilotProfile(token string, patch ProfilePatch) (PilotSummar
 	}
 	if r.phase != PhaseLobby {
 		r.mu.Unlock()
-		return PilotSummary{}, errRoomNotInLobby("Nome e cor só podem ser editados enquanto a Sala estiver no Lobby.")
+		return PilotSummary{}, errRoomNotInLobby("Nome e Equipe só podem ser editados enquanto a Sala estiver no Lobby.")
 	}
 	if patch.Color != nil && r.colorTakenLocked(*patch.Color, p.id) {
 		r.mu.Unlock()
-		return PilotSummary{}, newDomainError(http.StatusConflict, "COLOR_ALREADY_TAKEN", "A cor escolhida já está ocupada por outro Piloto.")
+		return PilotSummary{}, newDomainError(http.StatusConflict, "COLOR_ALREADY_TAKEN", "A Equipe escolhida já está ocupada por outro Piloto.")
 	}
 
 	if patch.Name != nil {

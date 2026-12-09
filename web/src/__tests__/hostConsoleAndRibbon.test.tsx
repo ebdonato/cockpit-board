@@ -14,6 +14,7 @@ import type {
   TrackDefinition,
   WsServerFrame,
 } from '../shared/protocol';
+import { NEW_EQUIPE_PILOTS } from './fixtures/newEquipePilots';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
 const interlagosTrack = JSON.parse(
@@ -301,6 +302,7 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     fireEvent.click(transferButtons[0]);
     await waitFor(() => expect(called).toContain('POST /api/v1/host/pilots/pilot-1/transfer'));
     expect(await screen.findByText(/Transferir aparelho/i)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('Ayrton · Renoude')).toBeInTheDocument();
     expect(
       screen.getByText(/play\?transfer=0123456789abcdef0123456789abcdef/i),
     ).toBeInTheDocument();
@@ -322,6 +324,32 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     const newRaceBtns = await screen.findAllByRole('button', { name: /Nova Corrida \(mesmo grupo\)/i });
     fireEvent.click(newRaceBtns[0]);
     await waitFor(() => expect(called).toContain('POST /api/v1/host/new-race'));
+  });
+
+  it('shows the four new Equipes in the Anfitrião console pilot list', async () => {
+    const room: RoomSnapshot = {
+      ...makeRoom(null),
+      pilots: NEW_EQUIPE_PILOTS,
+    };
+    const localFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/info')) return new Response(JSON.stringify(makeInfo(true)), { status: 200 });
+      if (url.includes('/api/v1/events')) return new Response(JSON.stringify(sampleEvents), { status: 200 });
+      return new Response(JSON.stringify(room), { status: 200 });
+    });
+
+    render(
+      <HostApp
+        client={new CockpitClient({ fetchImpl: localFetch as unknown as typeof fetch })}
+        wsUrl="ws://localhost:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    expect(await screen.findByText('Jim · Lutus')).toBeInTheDocument();
+    expect(screen.getByText('Graham · Purple Cow')).toBeInTheDocument();
+    expect(screen.getByText('Jackie · Maria Chave')).toBeInTheDocument();
+    expect(screen.getByText('Jochen · Alpino')).toBeInTheDocument();
   });
 
   it('guards /host console cleanly on LAN and renders full console on localhost', async () => {
@@ -383,8 +411,8 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     expect(await screen.findByRole('heading', { name: /Painel do Anfitrião/i })).toBeInTheDocument();
     expect(await screen.findByText(/Histórico Recente/i)).toBeInTheDocument();
     expect(screen.getByText(/rolagens 2d6/i)).toBeInTheDocument();
-    expect(screen.getByText(/Ayrton/i)).toBeInTheDocument();
-    expect(screen.getByText(/Alain/i)).toBeInTheDocument();
+    expect(screen.getByText('Ayrton · Renoude')).toBeInTheDocument();
+    expect(screen.getByText('Alain · Ferraro')).toBeInTheDocument();
 
     // Trigger manual Abandono for Alain (requires confirmation click)
     const abandonBtns = screen.getAllByRole('button', { name: /Abandono/i });

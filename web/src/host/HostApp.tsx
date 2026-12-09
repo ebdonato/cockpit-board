@@ -6,7 +6,7 @@ import {
   applyPresenceUpdate,
   type ConnectionState,
 } from '../shared/client';
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe, pilotEquipeLabel } from '../shared/colors';
 import type {
   AutosaveStatus,
   EventTransition,
@@ -997,7 +997,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
             ) : (
               <ul className="space-y-2">
                 {room.pilots.map((pilot) => {
-                  const spec = getCarColorSpec(pilot.color);
+                  const spec = getEquipe(pilot.color);
                   const car = race?.cars.find((c) => c.pilotId === pilot.id);
                   const canAbandon =
                     (isRaceActive || isSeatClaim) &&
@@ -1019,8 +1019,7 @@ export function HostApp({ client: providedClient, wsUrl, webSocketFactory }: Hos
                         />
                         <div>
                           <div className="font-bold text-white">
-                            {pilot.name}{' '}
-                            <span className="font-normal text-slate-300">({spec.name})</span>
+                            {pilotEquipeLabel(pilot.name, pilot.color)}
                           </div>
                           {car && (
                             <div className="font-mono-tabular text-[11px] text-sky-200">

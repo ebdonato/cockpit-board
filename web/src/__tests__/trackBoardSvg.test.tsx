@@ -148,6 +148,54 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(carBadge?.getAttribute('transform')).toContain('rotate(90)');
   });
 
+  it('draws every car on the Pista with a light contrast outline, including the Branco car', () => {
+    const cars: BoardCarRender[] = [
+      { id: 'pilot-white', name: 'Ayrton', color: 'white', position: 1, q: 6, r: -11, direction: 3, gear: 1, status: 'racing' },
+      { id: 'pilot-red', name: 'Alain', color: 'red', position: 2, q: 6, r: -9, direction: 3, gear: 0, status: 'pit' },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={cars} />);
+
+    for (const id of ['pilot-white', 'pilot-red']) {
+      const outline = container.querySelector(`[data-car-id="${id}"] [data-car-outline="contrast"]`);
+      expect(outline, `car ${id} has a contrast outline`).not.toBeNull();
+      expect(outline?.getAttribute('stroke')).toBe('#f8fafc');
+    }
+  });
+
+  it('paints each car nose tip in its Equipe contrast color, dark on the Branco car', () => {
+    const cars: BoardCarRender[] = [
+      { id: 'pilot-white', name: 'Ayrton', color: 'white', position: 1, q: 6, r: -11, direction: 3, gear: 1, status: 'racing' },
+      { id: 'pilot-red', name: 'Alain', color: 'red', position: 2, q: 6, r: -9, direction: 3, gear: 0, status: 'racing' },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={cars} />);
+
+    const nose = (id: string) => container.querySelector(`[data-car-id="${id}"] [data-car-nose]`)?.getAttribute('fill');
+    expect(nose('pilot-white')).toBe('#0f172a');
+    expect(nose('pilot-red')).toBe('#ffffff');
+  });
+
+  it('draws the intention preview ghost car with the same contrast outline', () => {
+    const { container } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        intentPreview={{
+          carColor: 'white',
+          from: { q: 6, r: -11 },
+          path: [{ q: 6, r: -10 }],
+          direction: 3,
+          label: '1 casa',
+          tone: 'ok',
+        }}
+      />,
+    );
+
+    const outline = container.querySelector('[data-layer="intent-preview"] [data-car-outline="contrast"]');
+    expect(outline).not.toBeNull();
+    expect(outline?.getAttribute('stroke')).toBe('#f8fafc');
+  });
+
   it('renders pointy-top Monza without rotation cleanly', () => {
     const { container } = render(<TrackBoardSvg track={monza} weather="rain" />);
 

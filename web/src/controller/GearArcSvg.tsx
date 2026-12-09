@@ -1,4 +1,4 @@
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe } from '../shared/colors';
 import type { CarColor } from '../shared/protocol';
 import { formatGear, formatSpeed } from '../shared/raceMeta';
 
@@ -42,7 +42,7 @@ export function GearArcSvg({
   onToggleBrake,
 }: GearArcSvgProps) {
   const legalSet = new Set(legalGears);
-  const carHex = getCarColorSpec(carColor).hex;
+  const carHex = getEquipe(carColor).hex;
   const displayGear = selectedGear ?? currentGear;
 
   return (

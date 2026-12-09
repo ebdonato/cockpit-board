@@ -223,6 +223,50 @@ func TestEncodeAndDecodeRoundTripAcrossAllPhases(t *testing.T) {
 			events: []json.RawMessage{},
 		},
 		{
+			name: "paused-with-new-equipes",
+			state: &engine.RaceState{
+				Phase:       engine.PhasePaused,
+				Subphase:    engine.SubphaseNone,
+				Round:       2,
+				TurnOrder:   []string{"pilot-1", "pilot-2", "pilot-3", "pilot-4"},
+				ActiveIndex: 0,
+				Settings:    baseSettings,
+				Weather: engine.WeatherState{
+					InPlayDeck:         baseDeck,
+					SunCount:           5,
+					RainCount:          5,
+					CurrentWeather:     engine.WeatherSun,
+					ActiveWeatherPoint: 2,
+					TriggerLap:         1,
+				},
+				Cars: []engine.CarState{
+					{
+						PilotID: "pilot-1", Name: "Jim", Color: "black", GridPosition: 1,
+						Q: 6, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
+						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
+					},
+					{
+						PilotID: "pilot-2", Name: "Graham", Color: "purple", GridPosition: 2,
+						Q: 5, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
+						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
+					},
+					{
+						PilotID: "pilot-3", Name: "Jackie", Color: "pink", GridPosition: 3,
+						Q: 4, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
+						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
+					},
+					{
+						PilotID: "pilot-4", Name: "Jochen", Color: "brown", GridPosition: 4,
+						Q: 3, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
+						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
+					},
+				},
+				FinishOrder:  []string{},
+				AbandonOrder: []string{},
+			},
+			events: []json.RawMessage{},
+		},
+		{
 			name: "finished-with-finish-and-abandon-order",
 			state: &engine.RaceState{
 				Phase:             engine.PhaseFinished,

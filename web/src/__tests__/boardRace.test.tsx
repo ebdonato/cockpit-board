@@ -274,5 +274,8 @@ describe('Tabuleiro (Variante B — Mesa Grow Clássico) Live Race & Intent Prev
 
     expect(await screen.findByText(/Pódio Oficial/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Bandeirada Final/i).length).toBeGreaterThanOrEqual(1);
+    // Classification lists "Piloto · Equipe"
+    expect(screen.getAllByText('Ayrton · Renoude').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Alain · Ferraro').length).toBeGreaterThanOrEqual(1);
   });
 });

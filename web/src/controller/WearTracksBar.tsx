@@ -1,4 +1,4 @@
-import { getCarColorSpec } from '../shared/colors';
+import { getEquipe } from '../shared/colors';
 import type { CarColor, TireType, WearTracks } from '../shared/protocol';
 
 export interface WearTracksBarProps {
@@ -52,7 +52,7 @@ function GrowStrip({ label, slots, pegHex, compact = false }: StripProps) {
 }
 
 export function WearTracksBar({ wear, tireType, carColor }: WearTracksBarProps) {
-  const pegHex = getCarColorSpec(carColor).hex;
+  const pegHex = getEquipe(carColor).hex;
 
   const suspSlots = Array.from({ length: 11 }, (_, i) => {
     let zoneClass = 'bg-[#e5e7eb] text-slate-900';

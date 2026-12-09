@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardApp } from '../board/BoardApp';
 import { ControllerApp } from '../controller/ControllerApp';
@@ -12,6 +12,7 @@ import type {
   TrackDefinition,
   WsServerFrame,
 } from '../shared/protocol';
+import { NEW_EQUIPE_PILOTS } from './fixtures/newEquipePilots';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
 const interlagosTrack = JSON.parse(
@@ -103,6 +104,70 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the four new Equipes in the Tabuleiro pilot list as "Piloto · Equipe"', async () => {
+    const room = makeRoom({
+      pilots: NEW_EQUIPE_PILOTS,
+    });
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/info')) {
+          return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
+        }
+        if (url.endsWith('/api/v1/track')) {
+          return new Response(
+            JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify(room), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+
+    render(
+      <BoardApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    expect((await screen.findAllByText('Jim · Lutus')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Graham · Purple Cow').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Jackie · Maria Chave').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Jochen · Alpino').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('invites Pilotos to scan the QR code and pick their name and Equipe when the Lobby is empty', async () => {
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/info')) {
+          return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
+        }
+        if (url.endsWith('/api/v1/track')) {
+          return new Response(
+            JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify(makeRoom({ pilots: [] })), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+
+    render(
+      <BoardApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Escaneie o QR code ao lado para escolher seu nome e Equipe\./),
+    ).toBeInTheDocument();
+  });
+
   it('shows QR code, LAN URL, live SVG board, rules and pilots with status, and hides host controls on LAN', async () => {
     const client = new CockpitClient({
       fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
@@ -133,7 +198,8 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     await waitFor(() => {
       expect(container.querySelector('svg[data-track-id="interlagos-f1"]')).not.toBeNull();
     });
-    expect(screen.getAllByText('Ayrton').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Ayrton · Renoude').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Alain · Ferraro').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Conectado')).toBeInTheDocument();
     expect(screen.getByText('Desconectado')).toBeInTheDocument();
 
@@ -334,12 +400,12 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       />,
     );
 
-    // Yellow is already taken by Ayrton -> button disabled
-    const yellowBtn = await screen.findByRole('button', { name: /Amarelo/i });
-    expect(yellowBtn).toBeDisabled();
+    // Renoude (yellow) is already taken by Ayrton -> button disabled
+    const renoudeBtn = await screen.findByRole('button', { name: 'Renoude' });
+    expect(renoudeBtn).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Nome do Piloto/i), { target: { value: 'Rubens' } });
-    fireEvent.click(screen.getByRole('button', { name: /Verde/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jaguatirica' }));
     fireEvent.click(screen.getByRole('button', { name: /Entrar na Sala/i }));
 
     await waitFor(() => {
@@ -349,7 +415,7 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
     // Now in joined Lobby state -> can edit profile & unlink device
     const editInput = await screen.findByLabelText(/Nome do Piloto/i);
     fireEvent.change(editInput, { target: { value: 'Barrichello' } });
-    fireEvent.click(screen.getByRole('button', { name: /Azul/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Willano' }));
     fireEvent.click(screen.getByRole('button', { name: /Salvar alterações/i }));
 
     await waitFor(() => {
@@ -364,6 +430,90 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       expect(deleteSpy).toHaveBeenCalledWith('tok-pilot-2-abcdef123456');
     });
     expect(localStorage.getItem('cockpit.pilotSession.v1')).toBeNull();
+  });
+
+  function renderJoinPicker(pilots: RoomSnapshot['pilots']) {
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(
+        async () => new Response(JSON.stringify(makeRoom({ pilots })), { status: 200 }),
+      ) as unknown as typeof fetch,
+    });
+    render(
+      <ControllerApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+  }
+
+  it('lists the Equipes by name in canonical order and pre-selects Ferraro in an empty Lobby', async () => {
+    renderJoinPicker([]);
+
+    const picker = await screen.findByRole('group', { name: 'Equipe' });
+    const buttons = within(picker).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Ferraro',
+      'Willano',
+      'Renoude',
+      'Mequiloren',
+      'Lutus',
+      'Raza',
+      'Purple Cow',
+      'Maria Chave',
+      'Alpino',
+      'Jaguatirica',
+    ]);
+    await waitFor(() => {
+      expect(within(picker).getByRole('button', { name: 'Ferraro' })).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  it('pre-selects the first free Equipe and disables taken ones', async () => {
+    renderJoinPicker([
+      { id: 'pilot-1', name: 'Ayrton', color: 'red', connected: true, seatClaimed: true },
+      { id: 'pilot-2', name: 'Alain', color: 'blue', connected: true, seatClaimed: true },
+    ]);
+
+    const picker = await screen.findByRole('group', { name: 'Equipe' });
+    await waitFor(() => {
+      expect(within(picker).getByRole('button', { name: 'Renoude' })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(within(picker).getByRole('button', { name: 'Ferraro' })).toBeDisabled();
+    expect(within(picker).getByRole('button', { name: 'Willano' })).toBeDisabled();
+    expect(within(picker).getByRole('button', { name: 'Mequiloren' })).toBeEnabled();
+  });
+
+  it('pre-selects Lutus when the four Equipes before it are taken, and disables taken new Equipes', async () => {
+    renderJoinPicker([
+      { id: 'pilot-1', name: 'Ayrton', color: 'red', connected: true, seatClaimed: true },
+      { id: 'pilot-2', name: 'Alain', color: 'blue', connected: true, seatClaimed: true },
+      { id: 'pilot-3', name: 'Nelson', color: 'yellow', connected: true, seatClaimed: true },
+      { id: 'pilot-4', name: 'Nigel', color: 'orange', connected: true, seatClaimed: true },
+      { id: 'pilot-5', name: 'Graham', color: 'purple', connected: true, seatClaimed: true },
+    ]);
+
+    const picker = await screen.findByRole('group', { name: 'Equipe' });
+    await waitFor(() => {
+      expect(within(picker).getByRole('button', { name: 'Lutus' })).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(within(picker).getByRole('button', { name: 'Purple Cow' })).toBeDisabled();
+    expect(within(picker).getByRole('button', { name: 'Maria Chave' })).toBeEnabled();
+    expect(within(picker).getByRole('button', { name: 'Alpino' })).toBeEnabled();
+    // Painel lists the Sala's Pilotos as "Piloto · Equipe", new Equipes included.
+    expect(screen.getByText('Graham · Purple Cow')).toBeInTheDocument();
+  });
+
+  it('shows the new Equipes on the Painel pilot list', async () => {
+    renderJoinPicker([
+      { id: 'pilot-1', name: 'Jim', color: 'black', connected: true, seatClaimed: true },
+      { id: 'pilot-2', name: 'Jackie', color: 'pink', connected: true, seatClaimed: true },
+      { id: 'pilot-3', name: 'Jochen', color: 'brown', connected: true, seatClaimed: true },
+    ]);
+
+    expect(await screen.findByText('Jim · Lutus')).toBeInTheDocument();
+    expect(screen.getByText('Jackie · Maria Chave')).toBeInTheDocument();
+    expect(screen.getByText('Jochen · Alpino')).toBeInTheDocument();
   });
 
   it('auto-reconnects using saved localStorage token via WS post-connect auth', async () => {

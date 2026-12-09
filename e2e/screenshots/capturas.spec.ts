@@ -32,12 +32,12 @@ const MOBILE = { width: 390, height: 844 };
 const RACE_FIXTURE = 'corrida-interlagos.save.json';
 const PIT_STOP_FIXTURE = 'pit-stop-interlagos.save.json';
 
-// Color button labels on the Painel de Controle join screen.
-const COLOR_LABELS: Record<string, string> = {
-  red: 'Vermelho',
-  yellow: 'Amarelo',
-  blue: 'Azul',
-  green: 'Verde',
+// Equipe button labels on the Painel de Controle join screen, by car color id.
+const EQUIPE_LABELS: Record<string, string> = {
+  red: 'Ferraro',
+  yellow: 'Renoude',
+  blue: 'Willano',
+  black: 'Lutus',
 };
 
 interface SaveCar {
@@ -54,7 +54,11 @@ function readFixture(fixtureName: string): Record<string, unknown> {
 /** The Pilotos of the Arquivo de Partida fixtures, in grid order, as they join the Lobby. */
 const PILOTS = [...(readFixture(RACE_FIXTURE).state as { cars: SaveCar[] }).cars]
   .sort((a, b) => a.gridPosition - b.gridPosition)
-  .map((car) => ({ id: car.pilotId, name: car.name, colorLabel: COLOR_LABELS[car.color] }));
+  .map((car) => ({ id: car.pilotId, name: car.name, equipeLabel: EQUIPE_LABELS[car.color] }));
+
+/** "Piloto · Equipe" as shown in pilot lists and standings (e.g. "Rubens · Lutus"). */
+const pilotEquipe = (pilot: { name: string; equipeLabel: string }) =>
+  `${pilot.name} · ${pilot.equipeLabel}`;
 
 /** Builds a complete Arquivo de Partida: hand-written state + the official Interlagos Pista embedded. */
 function buildSaveFile(fixtureName: string): string {
@@ -165,19 +169,19 @@ test.describe('Capturas da landing page — binário Go real', () => {
       await board.goto(`${srv.baseUrl}/`);
       await expect(board.getByText('Sincronizado').first()).toBeVisible();
 
-      // 1. Lobby: 4 Pilotos join from their phones with exclusive colors.
+      // 1. Lobby: 4 Pilotos join from their phones with exclusive Equipes (incl. Lutus, a new Equipe).
       const pilotPages: Record<string, Page> = {};
       for (const [i, pilot] of PILOTS.entries()) {
         const page = await pilotCtxs[i].newPage();
         await page.goto(`${srv.baseUrl}/play`);
         await page.getByPlaceholder('Ex.: Ayrton').fill(pilot.name);
-        await page.getByRole('button', { name: pilot.colorLabel }).click();
+        await page.getByRole('button', { name: pilot.equipeLabel }).click();
         await page.getByRole('button', { name: 'Entrar na Sala' }).click();
         await expect(page.getByText('Seu carro no Lobby')).toBeVisible();
         pilotPages[pilot.id] = page;
       }
       for (const pilot of PILOTS) {
-        await expect(board.getByText(pilot.name).first()).toBeVisible();
+        await expect(board.getByText(pilotEquipe(pilot)).first()).toBeVisible();
       }
       await expect(board.getByText('Conectado', { exact: true })).toHaveCount(PILOTS.length);
       await expect(board.getByText(`http://${ADVERTISE_IP}:${PORT}/play`).first()).toBeVisible();
@@ -198,6 +202,9 @@ test.describe('Capturas da landing page — binário Go real', () => {
         'true',
       );
       await expect(board.locator('[data-banner-tone]')).toHaveCount(0);
+      for (const pilot of PILOTS) {
+        await expect(board.getByText(pilotEquipe(pilot)).first()).toBeVisible();
+      }
       const active = pilotPages['piloto-ayrton'];
 
       // Pick gear + direction (without sliding): live ghost preview on the Tabuleiro.
