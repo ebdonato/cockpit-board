@@ -2,7 +2,7 @@
 
 > **Propósito deste documento.** Especificação textual completa das regras do jogo de tabuleiro *Cockpit* (Grow), escrita para ser lida por pessoas **e** usada como fonte de verdade por agentes de IA/LLMs que irão implementar uma versão digital do jogo.
 >
-> **Fonte:** manual original escaneado (`docs/cockpit_regras.pdf`, 10 páginas + foto do painel). O site ilustrado com as figuras está em `site/index.html`.
+> **Fonte:** manual original escaneado (`docs/cockpit_regras.pdf`, 10 páginas + foto do painel). O site ilustrado com as figuras está em `site/regras.html`.
 >
 > **Convenções usadas aqui:**
 > - **[MANUAL]** — regra explicitamente escrita no manual.

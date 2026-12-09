@@ -170,6 +170,18 @@ bunx playwright test
 # COCKPIT_BINARY="$(pwd)/../cockpit" bunx playwright test
 ```
 
+A mesma execução inclui `tests/landing-page.spec.ts`, que não precisa do binário: sobe um servidor HTTP estático efêmero com `site/` em `/` e em `/cockpit-board/` (subcaminho do GitHub Pages) e valida a landing page e o manual de regras em navegador real. Para rodar só ela: `bunx playwright test tests/landing-page.spec.ts`.
+
+### Landing page estática (`site/`)
+
+Site zero-build em PT-BR publicado no GitHub Pages: `site/index.html` (landing page, com `css/` e `js/` próprios) e `site/regras.html` (transcrição do manual físico da Grow, com as figuras em `site/img/`). Todos os caminhos são relativos. Para visualizar localmente, sirva a pasta com qualquer servidor estático:
+
+```bash
+cd site
+python -m http.server 8000   # ou: bunx serve .
+# abra http://localhost:8000/
+```
+
 ### Capturas da landing page (sob demanda)
 
 Regera as 5 capturas PNG reais usadas pelo site estático em `site/img/capturas/` executando o binário compilado (diretório de dados temporário, sem abrir navegador). Não faz parte de `bunx playwright test` nem do CI — rode sempre que a interface mudar e versione os PNGs resultantes.
@@ -193,3 +205,4 @@ bun run screenshots
 - [docs/adr/](docs/adr/) — Architecture Decision Records (`0001`–`0004`: stack Go/React, formato aberto de **Pista**, protocolo HTTP/WS + pacotes de UI e **Arquivo de Partida**)
 - [schemas/v1/](schemas/v1/) — Contratos canônicos JSON Schema Draft 2020-12 (`track`, `protocol`, `ui`, `save`)
 - [packaging/LEIA-ME.txt](packaging/LEIA-ME.txt) — Guia ultracurto distribuído nos pacotes de release
+- [site/](site/) — Landing page do Cockpit Digital e transcrição do manual da Grow (`site/regras.html`), publicadas no GitHub Pages

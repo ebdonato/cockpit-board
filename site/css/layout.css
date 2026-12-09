@@ -1,0 +1,427 @@
+/* layout.css: barra fixa, hero, seções e rodapé. */
+
+/* ---------- (1) Barra de navegação fixa ---------- */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(16, 37, 55, 0.96), rgba(10, 25, 38, 0.96));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px -16px rgba(0, 0, 0, 0.9);
+}
+
+.site-header__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--nav-h);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-strong);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.brand:hover {
+  color: var(--text-strong);
+}
+
+.brand__icon {
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+}
+
+.brand__badge {
+  padding: 2px 10px 3px;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--indigo-top), var(--indigo-bottom));
+  font-size: 0.95rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.brand__name {
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--sky-soft);
+}
+
+.site-nav__list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  color: #cbd5e1;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.site-nav a:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--text-strong);
+}
+
+.site-nav__sep {
+  width: 1px;
+  height: 22px;
+  margin-inline: 8px;
+  background: var(--line-strong);
+}
+
+.site-nav a.site-nav__github {
+  margin-left: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(8, 47, 73, 0.6);
+  color: #e0f2fe;
+}
+
+.site-nav a.site-nav__github:hover {
+  border-color: var(--sky);
+  background: rgba(14, 116, 144, 0.45);
+}
+
+@media (max-width: 880px) {
+  :root {
+    --nav-h: 104px;
+  }
+
+  .site-header__inner {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding-top: 10px;
+  }
+
+  /* GitHub sobe para a linha da marca; a linha de âncoras rola na horizontal se faltar espaço. */
+  .site-nav__list > li:last-child {
+    position: absolute;
+    top: 10px;
+    right: 18px;
+  }
+
+  .site-nav__sep {
+    display: none;
+  }
+
+  .site-nav {
+    margin-inline: -18px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .site-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .site-nav__list {
+    padding: 4px 12px 8px;
+    width: max-content;
+  }
+
+  .site-nav a {
+    padding: 7px 8px;
+    font-size: 0.9rem;
+  }
+
+  .site-nav a.site-nav__github {
+    margin: 0;
+    padding: 7px 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .site-nav a {
+    padding-inline: 6px;
+    font-size: 0.86rem;
+  }
+
+  .site-nav a.site-nav__github span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- (2) Hero ---------- */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 72px 0 104px;
+  background:
+    radial-gradient(60% 70% at 78% 45%, rgba(56, 189, 248, 0.16), transparent 70%),
+    radial-gradient(40% 50% at 10% 0%, rgba(250, 204, 21, 0.07), transparent 70%);
+}
+
+.hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 56px;
+}
+
+.hero__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 22px;
+}
+
+.hero__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2em 0.3em;
+  font-size: clamp(2.6rem, 5vw, 4rem);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.hero__badge {
+  padding: 0.04em 0.32em 0.08em;
+  border: 2px solid #94a3b8;
+  border-radius: 0.18em;
+  background: linear-gradient(180deg, var(--indigo-top), var(--indigo-bottom));
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.15), 0 10px 30px -10px rgba(49, 46, 129, 0.9);
+}
+
+.hero__title-rest {
+  font-style: italic;
+  background: linear-gradient(180deg, #fef08a, var(--gold-deep));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero__lead {
+  max-width: 34em;
+  font-size: 1.15rem;
+  color: #cbd5e1;
+}
+
+.hero__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.hero__note {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.hero__stage {
+  position: relative;
+  padding: 18px 13% 56px 0;
+}
+
+@media (max-width: 980px) {
+  .hero {
+    padding: 48px 0 72px;
+  }
+
+  .hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .hero__stage {
+    max-width: 640px;
+    width: 100%;
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero .eyebrow {
+    font-size: 0.66rem;
+    letter-spacing: 0.02em;
+  }
+
+  .hero__actions {
+    width: 100%;
+  }
+
+  .hero__actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .hero__stage {
+    padding-right: 12%;
+  }
+}
+
+/* ---------- Faixa quadriculada (Linha de Chegada) ---------- */
+
+.checkers {
+  height: 16px;
+  background: conic-gradient(#0b0f14 25%, #f1f5f9 0 50%, #0b0f14 0 75%, #f1f5f9 0) 0 0 / 16px 16px;
+  opacity: 0.92;
+}
+
+.checkers--thin {
+  height: 8px;
+  background-size: 8px 8px;
+  opacity: 0.6;
+}
+
+/* ---------- Seções ---------- */
+
+.section {
+  padding: 96px 0;
+}
+
+.section--panel {
+  background-color: var(--painel);
+  background-image:
+    linear-gradient(180deg, rgba(10, 31, 46, 0.55), transparent 30%, transparent 70%, rgba(10, 31, 46, 0.55)),
+    radial-gradient(var(--painel-dot) 1px, transparent 1px);
+  background-size: auto, 10px 10px;
+}
+
+.section--deep {
+  border-block: 1px solid var(--line);
+  background-color: var(--mesa-deep);
+  background-image:
+    radial-gradient(50% 60% at 50% 0%, rgba(56, 189, 248, 0.08), transparent 70%),
+    repeating-linear-gradient(90deg, var(--mesa-grid) 0 1px, transparent 1px 8px);
+}
+
+.section__header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+  margin-bottom: 48px;
+}
+
+.section__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sky);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.section__kicker::before {
+  content: "";
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--red-bright), var(--gold));
+}
+
+.section h2 {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+.section__intro {
+  color: #cbd5e1;
+  font-size: 1.1rem;
+}
+
+@media (max-width: 640px) {
+  .section {
+    padding: 72px 0;
+  }
+
+  .section__header {
+    margin-bottom: 36px;
+  }
+}
+
+/* ---------- (7) Rodapé ---------- */
+
+.site-footer {
+  background: var(--mesa-deep);
+  border-top: 1px solid var(--line);
+}
+
+.site-footer__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 32px 48px;
+  padding-block: 48px 40px;
+}
+
+.site-footer__brand {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--text-muted);
+}
+
+.site-footer__nav ul {
+  display: grid;
+  gap: 10px;
+}
+
+.site-footer__nav a {
+  color: #cbd5e1;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.site-footer__nav a:hover {
+  color: var(--gold);
+  text-decoration: underline;
+}
+
+.site-footer__legal {
+  grid-column: 1 / -1;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 720px) {
+  .site-footer__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
