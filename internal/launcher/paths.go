@@ -88,3 +88,13 @@ func (p Paths) EffectiveAutosaveDir(st save.AutosaveStatus) string {
 	}
 	return p.BaseDir
 }
+
+// EffectiveTracksDir returns tracks/ under the active data directory (falling back to FallbackDir when BaseDir is read-only, US #12).
+func (p Paths) EffectiveTracksDir(st save.AutosaveStatus) string {
+	return filepath.Join(p.EffectiveAutosaveDir(st), "tracks")
+}
+
+// EffectiveUIsDir returns uis/ under the active data directory (falling back to FallbackDir when BaseDir is read-only, US #12).
+func (p Paths) EffectiveUIsDir(st save.AutosaveStatus) string {
+	return filepath.Join(p.EffectiveAutosaveDir(st), "uis")
+}

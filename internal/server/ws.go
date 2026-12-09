@@ -344,6 +344,16 @@ func (s *Server) unregisterClient(c *wsClient) {
 	s.clientsMu.Unlock()
 }
 
+func (s *Server) snapshotClients() []*wsClient {
+	s.clientsMu.RLock()
+	clients := make([]*wsClient, 0, len(s.clients))
+	for c := range s.clients {
+		clients = append(clients, c)
+	}
+	s.clientsMu.RUnlock()
+	return clients
+}
+
 // BeginShutdown broadcasts { "type": "shutdown", "message": ... } to all connected WebSocket clients
 // and closes every connection cleanly with status 1001 Going Away, waiting briefly for frames to flush.
 func (s *Server) BeginShutdown(message string) {
@@ -358,13 +368,7 @@ func (s *Server) BeginShutdown(message string) {
 		return
 	}
 
-	s.clientsMu.RLock()
-	clients := make([]*wsClient, 0, len(s.clients))
-	for c := range s.clients {
-		clients = append(clients, c)
-	}
-	s.clientsMu.RUnlock()
-
+	clients := s.snapshotClients()
 	for _, c := range clients {
 		c.triggerShutdown(payload)
 	}
@@ -381,12 +385,7 @@ func (s *Server) BeginShutdown(message string) {
 }
 
 func (s *Server) handleRoomNotification(n room.Notification) {
-	s.clientsMu.RLock()
-	clients := make([]*wsClient, 0, len(s.clients))
-	for c := range s.clients {
-		clients = append(clients, c)
-	}
-	s.clientsMu.RUnlock()
+	clients := s.snapshotClients()
 
 	if n.SessionInvalidated != nil {
 		revoked := make(map[string]struct{}, len(n.SessionInvalidated.Tokens))

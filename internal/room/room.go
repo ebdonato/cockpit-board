@@ -204,6 +204,26 @@ func (r *Room) StartRace() (Snapshot, error) {
 	return snap, nil
 }
 
+// ValidateExpectedSeq checks an optional optimistic concurrency sequence number (Spec §5).
+// Returns 409 STALE_STATE when expectedSeq is non-nil and does not match the current room seq.
+func (r *Room) ValidateExpectedSeq(expectedSeq *int) error {
+	if expectedSeq == nil {
+		return nil
+	}
+	r.mu.Lock()
+	currentSeq := r.seq
+	r.mu.Unlock()
+	if *expectedSeq != currentSeq {
+		return &DomainError{
+			HTTPStatus: http.StatusConflict,
+			Code:       "STALE_STATE",
+			Message:    "O estado da Sala foi atualizado por outra ação. Sincronize e tente novamente.",
+			Details:    map[string]any{"currentSeq": currentSeq, "expectedSeq": *expectedSeq},
+		}
+	}
+	return nil
+}
+
 // ExecutePilotAction validates expectedSeq (409 STALE_STATE on mismatch), applies the pilot command,
 // clears active intents, advances seq, and broadcasts state_update.
 func (r *Room) ExecutePilotAction(token string, expectedSeq int, action engine.ActionInput) (ActionResult, error) {
@@ -465,21 +485,15 @@ func (r *Room) PauseRace() (Snapshot, error) {
 	return snap, nil
 }
 
-// ResumeRace resumes a paused race (or releases Retomada de Assentos once all active seats are claimed).
+// ResumeRace resumes a paused race (or releases Retomada de Assentos once all active seats are claimed, US #60).
 func (r *Room) ResumeRace() (Snapshot, error) {
-	return r.ResumeRaceWithForce(false)
-}
-
-// ResumeRaceWithForce resumes a paused race or releases Retomada de Assentos.
-// When force is false during PhaseSeatClaim, all active cars (not finished/abandoned) must be claimed first.
-func (r *Room) ResumeRaceWithForce(force bool) (Snapshot, error) {
 	r.mu.Lock()
 	if r.race == nil || (r.phase != PhasePaused && r.phase != PhaseSeatClaim) {
 		r.mu.Unlock()
 		return Snapshot{}, newDomainError(http.StatusConflict, "RACE_NOT_PAUSED", "A corrida não está pausada no momento.")
 	}
 
-	if r.phase == PhaseSeatClaim && !force {
+	if r.phase == PhaseSeatClaim {
 		unclaimed := make([]string, 0, len(r.pilots))
 		for _, p := range r.pilots {
 			car := r.race.CarByPilotID(p.id)
@@ -1051,6 +1065,7 @@ func (r *Room) LeavePilot(token string) error {
 	}
 
 	pilotID := p.id
+	revokedToken := p.token
 	if r.phase == PhaseLobby {
 		r.removePilotLocked(p)
 		r.seq++
@@ -1060,6 +1075,15 @@ func (r *Room) LeavePilot(token string) error {
 		subs := r.copySubsLocked()
 		r.mu.Unlock()
 
+		if revokedToken != "" {
+			dispatch(subs, Notification{
+				SessionInvalidated: &SessionInvalidatedNotification{
+					Tokens:  []string{revokedToken},
+					Code:    "PILOT_LEFT",
+					Message: "Você saiu da Sala ou desvinculou este aparelho.",
+				},
+			})
+		}
 		dispatch(subs, Notification{
 			StateUpdate: &StateUpdateNotification{
 				Seq:    snap.Seq,
@@ -1088,6 +1112,15 @@ func (r *Room) LeavePilot(token string) error {
 	subs := r.copySubsLocked()
 	r.mu.Unlock()
 
+	if revokedToken != "" {
+		dispatch(subs, Notification{
+			SessionInvalidated: &SessionInvalidatedNotification{
+				Tokens:  []string{revokedToken},
+				Code:    "PILOT_LEFT",
+				Message: "Você saiu da Sala ou desvinculou este aparelho.",
+			},
+		})
+	}
 	dispatch(subs, Notification{
 		StateUpdate: &StateUpdateNotification{
 			Seq:    snap.Seq,

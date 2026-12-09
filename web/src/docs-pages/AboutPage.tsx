@@ -131,7 +131,7 @@ export function AboutPage() {
             <h3 className="font-bold text-white">2. Turno de Pilotagem e Direção</h3>
             <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-300">
               <li>
-                Em cada turno, escolha marcha adjacente (<strong>±1</strong>) respeitando a <strong>Velocidade Limite (VL)</strong>. Se a <strong>VL</strong> cair abaixo da marcha atual entre turnos, a marcha máxima reduz diretamente para a <strong>VL</strong>.
+                Em cada turno, escolha marcha adjacente (<strong>±1</strong>) respeitando a <strong>Velocidade Limite (VL)</strong>. Se a <strong>VL</strong> cair abaixo da marcha atual entre turnos, a maior marcha permitida reduz diretamente para a <strong>VL</strong>.
               </li>
               <li>
                 O deslocamento ocorre em linha reta (número de <strong>Casas</strong> igual à marcha, ou <strong>-1 Casa</strong> com uso deliberado dos freios), podendo virar <strong>0° / ±60°</strong> (ou <strong>±120°</strong> se habilitado na <strong>Sala</strong>; <strong>180°</strong> é sempre proibido).
@@ -167,7 +167,7 @@ export function AboutPage() {
                 A contagem de voltas usa 3 setores anti-ré para evitar contagem falsa ao oscilar sobre a <strong>Linha de Chegada</strong>.
               </li>
               <li>
-                Classificação oficial: mais voltas completas → maior avanço na volta atual → posição original no grid. Carros em <strong>Abandono</strong> ocupam as últimas colocações em ordem inversa de eliminação.
+                Classificação oficial: mais voltas completas → maior avanço na volta atual → posição original no grid. Carros em <strong>Abandono</strong> ocupam as últimas colocações em ordem inversa de <strong>Abandono</strong>.
               </li>
             </ul>
           </article>

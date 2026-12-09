@@ -176,9 +176,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/room", withOpenCORS(s.handleRoom))
 	s.mux.HandleFunc("/api/v1/track", withOpenCORS(s.handleTrack))
 	s.mux.HandleFunc("/api/v1/events", withOpenCORS(s.handleEvents))
-	s.mux.HandleFunc("/api/v1/tracks", withOpenCORS(s.handleTracksList))
-	s.mux.HandleFunc("/api/v1/tracks/validate", withOpenCORS(s.handleTracksValidate))
-	s.mux.HandleFunc("/api/v1/tracks/{id}", withOpenCORS(s.handleTrackByID))
 
 	// Pilot session, profile, intent & action routes (CORS open, Bearer auth)
 	s.mux.HandleFunc("/api/v1/session/join", withOpenCORS(s.handleSessionJoin))
@@ -394,17 +391,81 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type optionalExpectedSeqBody struct {
+	ExpectedSeq *int `json:"expectedSeq,omitempty"`
+}
+
+type hostSettingsRequest struct {
+	room.SettingsPatch
+	ExpectedSeq *int `json:"expectedSeq,omitempty"`
+}
+
+func parseOptionalExpectedSeqBody(w http.ResponseWriter, r *http.Request) (*int, bool) {
+	if r.Body == nil {
+		return nil, true
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 4096))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Não foi possível ler o corpo da requisição.", nil)
+		return nil, false
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return nil, true
+	}
+	var body optionalExpectedSeqBody
+	if err := decodeStrictJSON(strings.NewReader(string(raw)), &body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido no comando do Anfitrião.", nil)
+		return nil, false
+	}
+	if body.ExpectedSeq != nil && *body.ExpectedSeq < 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_EXPECTED_SEQ", "O campo expectedSeq deve ser um inteiro maior ou igual a zero.", nil)
+		return nil, false
+	}
+	return body.ExpectedSeq, true
+}
+
+func parseOptionalExpectedSeqQuery(w http.ResponseWriter, r *http.Request) (*int, bool) {
+	q := strings.TrimSpace(r.URL.Query().Get("expectedSeq"))
+	if q == "" {
+		return nil, true
+	}
+	n, err := strconv.Atoi(q)
+	if err != nil || n < 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_EXPECTED_SEQ", "O parâmetro expectedSeq deve ser um inteiro maior ou igual a zero.", nil)
+		return nil, false
+	}
+	return &n, true
+}
+
+func (s *Server) checkOptionalExpectedSeq(w http.ResponseWriter, expectedSeq *int) bool {
+	if expectedSeq == nil {
+		return true
+	}
+	if *expectedSeq < 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_EXPECTED_SEQ", "O campo expectedSeq deve ser um inteiro maior ou igual a zero.", nil)
+		return false
+	}
+	if err := s.room.ValidateExpectedSeq(expectedSeq); err != nil {
+		writeDomainError(w, err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleHostSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
-	var patch room.SettingsPatch
-	if err := decodeStrictJSON(r.Body, &patch); err != nil {
+	var req hostSettingsRequest
+	if err := decodeStrictJSON(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao alterar configurações da Sala.", nil)
 		return
 	}
-	updated, err := s.room.UpdateSettings(patch)
+	if !s.checkOptionalExpectedSeq(w, req.ExpectedSeq) {
+		return
+	}
+	updated, err := s.room.UpdateSettings(req.SettingsPatch)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -415,6 +476,10 @@ func (s *Server) handleHostSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHostPilotDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	pilotID := r.PathValue("pilotId")
@@ -428,6 +493,10 @@ func (s *Server) handleHostPilotDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHostPilotTransfer(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	pilotID := r.PathValue("pilotId")
@@ -445,6 +514,10 @@ func (s *Server) handleHostPilotAbandon(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	pilotID := r.PathValue("pilotId")
 	res, err := s.room.AbandonPilot(pilotID)
 	if err != nil {
@@ -457,6 +530,10 @@ func (s *Server) handleHostPilotAbandon(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleHostFinishEarly(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	res, err := s.room.FinishRaceEarly()
@@ -472,6 +549,10 @@ func (s *Server) handleHostCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	res, err := s.room.CancelRace()
 	if err != nil {
 		writeDomainError(w, err)
@@ -483,6 +564,10 @@ func (s *Server) handleHostCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHostNewRace(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	res, err := s.room.NewRaceSameGroup()
@@ -498,6 +583,10 @@ func (s *Server) handleHostReset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	res, err := s.room.ResetRoom()
 	if err != nil {
 		writeDomainError(w, err)
@@ -511,6 +600,10 @@ func (s *Server) handleHostStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	snap, err := s.room.StartRace()
 	if err != nil {
 		writeDomainError(w, err)
@@ -522,6 +615,10 @@ func (s *Server) handleHostStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHostPause(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	snap, err := s.room.PauseRace()
@@ -545,6 +642,10 @@ func (s *Server) handleHostUndo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	res, err := s.room.Undo()
 	if err != nil {
 		writeDomainError(w, err)
@@ -558,19 +659,11 @@ func (s *Server) handleHostResume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
-	force := false
-	if r.Body != nil {
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
-		if len(strings.TrimSpace(string(raw))) > 0 {
-			var req hostResumeRequest
-			if err := decodeStrictJSON(strings.NewReader(string(raw)), &req); err != nil {
-				writeError(w, http.StatusBadRequest, "INVALID_JSON", "Corpo JSON inválido ao retomar a corrida.", nil)
-				return
-			}
-			force = req.Force
-		}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
 	}
-	snap, err := s.room.ResumeRaceWithForce(force)
+	snap, err := s.room.ResumeRace()
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -720,6 +813,12 @@ func (s *Server) handleWeb(w http.ResponseWriter, r *http.Request) {
 
 	// Serve official embedded static assets FIRST so /host, /about, /guide, /create bundles can NEVER be shadowed.
 	cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if cleanPath == "host" || cleanPath == "host.html" || strings.HasPrefix(cleanPath, "host/") || (strings.HasPrefix(cleanPath, "host") && strings.HasSuffix(cleanPath, ".html")) {
+		if status, code, msg, ok := validateHostAccess(r); !ok {
+			writeError(w, status, code, msg, nil)
+			return
+		}
+	}
 	if cleanPath != "" && cleanPath != "." {
 		if f, err := s.webFS.Open(cleanPath); err == nil {
 			_ = f.Close()

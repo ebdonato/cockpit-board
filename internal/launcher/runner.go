@@ -190,6 +190,8 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 	asStatus := autosaveStore.Inspect()
 	r.SetAutosave(autosaveStore)
 	effectiveDir := paths.EffectiveAutosaveDir(asStatus)
+	effectiveTracksDir := paths.EffectiveTracksDir(asStatus)
+	effectiveUIsDir := paths.EffectiveUIsDir(asStatus)
 
 	netMgr := NewNetworkManager(bindRes.Port, cfg.AdvertiseIP, deps.Interfaces)
 	netStatus := netMgr.Status()
@@ -212,8 +214,8 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 		DataDir:          paths.BaseDir,
 		EffectiveDataDir: effectiveDir,
 		OnShutdown:       requestShutdown,
-		TracksDir:        paths.TracksDir,
-		UIsDir:           paths.UIsDir,
+		TracksDir:        effectiveTracksDir,
+		UIsDir:           effectiveUIsDir,
 	})
 	defer srv.Close()
 
@@ -378,7 +380,7 @@ func printStartupBanner(
 	}
 
 	if verbose {
-		fmt.Fprintf(stdout, "[verbose] tracks/: %s | uis/: %s | candidatos IPv4: %d\n", paths.TracksDir, paths.UIsDir, len(netStatus.Candidates))
+		fmt.Fprintf(stdout, "[verbose] tracks/: %s | uis/: %s | candidatos IPv4: %d\n", paths.EffectiveTracksDir(asStatus), paths.EffectiveUIsDir(asStatus), len(netStatus.Candidates))
 	}
 	fmt.Fprintln(stdout, "Pressione Ctrl+C para encerrar a Sala com segurança.")
 }

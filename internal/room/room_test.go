@@ -253,3 +253,60 @@ func TestPresenceGracePeriodMultiSocketAndNoSeqIncrement(t *testing.T) {
 		t.Fatalf("expected exactly [true, false] presence events, got %+v", presences)
 	}
 }
+
+func TestLeavePilotEmitsSessionInvalidatedInLobbyAndRace(t *testing.T) {
+	r := room.New(mustDefaultTrack(t), newFakeClock())
+
+	var mu sync.Mutex
+	var invalidated []*room.SessionInvalidatedNotification
+	r.Subscribe(func(n room.Notification) {
+		if n.SessionInvalidated != nil {
+			mu.Lock()
+			invalidated = append(invalidated, n.SessionInvalidated)
+			mu.Unlock()
+		}
+	})
+
+	// 1. LeavePilot in Lobby emits SessionInvalidated with revoked token
+	p1, err := r.JoinPilot("Ayrton", "yellow")
+	if err != nil {
+		t.Fatalf("join p1: %v", err)
+	}
+	if err := r.LeavePilot(p1.Token); err != nil {
+		t.Fatalf("LeavePilot lobby: %v", err)
+	}
+
+	mu.Lock()
+	gotLobby := len(invalidated)
+	var lobbyTok string
+	if gotLobby > 0 && len(invalidated[0].Tokens) > 0 {
+		lobbyTok = invalidated[0].Tokens[0]
+	}
+	mu.Unlock()
+	if gotLobby != 1 || lobbyTok != p1.Token {
+		t.Fatalf("expected SessionInvalidated for lobby LeavePilot token=%q, got count=%d tok=%q", p1.Token, gotLobby, lobbyTok)
+	}
+
+	// 2. LeavePilot outside Lobby (in Starting/Racing) also emits SessionInvalidated
+	p2, err := r.JoinPilot("Alain", "red")
+	if err != nil {
+		t.Fatalf("join p2: %v", err)
+	}
+	if _, err := r.StartRace(); err != nil {
+		t.Fatalf("StartRace: %v", err)
+	}
+	if err := r.LeavePilot(p2.Token); err != nil {
+		t.Fatalf("LeavePilot race: %v", err)
+	}
+
+	mu.Lock()
+	gotRace := len(invalidated)
+	var raceTok string
+	if gotRace > 1 && len(invalidated[1].Tokens) > 0 {
+		raceTok = invalidated[1].Tokens[0]
+	}
+	mu.Unlock()
+	if gotRace != 2 || raceTok != p2.Token {
+		t.Fatalf("expected SessionInvalidated for race LeavePilot token=%q, got count=%d tok=%q", p2.Token, gotRace, raceTok)
+	}
+}

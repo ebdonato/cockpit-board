@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiError, CockpitClient } from '../shared/client';
-import type { TrackValidateResponse } from '../shared/protocol';
 import { DocsShell } from './DocsShell';
 
 export interface CreatePageProps {
@@ -60,54 +59,29 @@ function triggerBrowserDownload(filename: string, content: string) {
 export function CreatePage({ client: providedClient, onDownloadTemplate }: CreatePageProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
 
-  const [draftJson, setDraftJson] = useState('');
-  const [validating, setValidating] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [validationResult, setValidationResult] = useState<TrackValidateResponse | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function handleDownloadInterlagos() {
+  async function handleDownloadTrackTemplate() {
     setDownloading(true);
     setActionError(null);
     try {
-      const resp = await client.fetchTrackById('interlagos-f1');
+      const resp = await client.fetchTrack();
+      const filename = `${resp.track.id || 'interlagos'}.track.json`;
       const pretty = JSON.stringify(resp.track, null, 2) + '\n';
       if (onDownloadTemplate) {
-        onDownloadTemplate('interlagos.track.json', pretty);
+        onDownloadTemplate(filename, pretty);
       } else {
-        triggerBrowserDownload('interlagos.track.json', pretty);
+        triggerBrowserDownload(filename, pretty);
       }
     } catch (err) {
       setActionError(
         err instanceof ApiError
           ? err.message
-          : 'Não foi possível baixar o modelo de Interlagos deste servidor.',
+          : 'Não foi possível baixar o JSON da Pista deste servidor.',
       );
     } finally {
       setDownloading(false);
-    }
-  }
-
-  async function handleValidateTrack(raw: string) {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      setValidationResult(null);
-      setActionError('Cole o JSON da Pista ou carregue um arquivo *.track.json para validar.');
-      return;
-    }
-    setValidating(true);
-    setActionError(null);
-    setValidationResult(null);
-    try {
-      const res = await client.validateTrackDraft(trimmed);
-      setValidationResult(res);
-    } catch (err) {
-      setActionError(
-        err instanceof ApiError ? err.message : 'Falha ao validar a Pista no servidor local.',
-      );
-    } finally {
-      setValidating(false);
     }
   }
 
@@ -142,19 +116,25 @@ export function CreatePage({ client: providedClient, onDownloadTemplate }: Creat
         </ul>
       </section>
 
-      {/* 2. Formato de Pista + Download Interlagos + Validador interativo */}
+      {/* 2. Formato de Pista + Download modelo JSON */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-black text-sky-300">Formato de Pista (*.track.json)</h2>
           <button
             type="button"
             disabled={downloading}
-            onClick={() => void handleDownloadInterlagos()}
+            onClick={() => void handleDownloadTrackTemplate()}
             className="rounded-lg bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
           >
-            {downloading ? 'Baixando modelo...' : '⬇ Baixar modelo Interlagos (interlagos.track.json)'}
+            {downloading ? 'Baixando modelo...' : '⬇ Baixar JSON da Pista (Interlagos / ativa)'}
           </button>
         </div>
+
+        {actionError && (
+          <div role="alert" className="rounded-lg border border-red-500/60 bg-red-950/60 px-3 py-2 text-xs text-red-200">
+            {actionError}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
           <div className="rounded-xl border border-slate-700 bg-[#091826]/85 p-4 space-y-1.5">
@@ -190,91 +170,12 @@ export function CreatePage({ client: providedClient, onDownloadTemplate }: Creat
           </div>
         </div>
 
-        {/* Validador interativo via POST /api/v1/tracks/validate */}
-        <div className="rounded-xl border border-sky-500/40 bg-[#091826]/90 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-black text-white">Validador Interativo de Pista</h3>
-            <label className="text-xs text-sky-300 cursor-pointer hover:underline">
-              <span>Carregar arquivo *.track.json</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,.track.json,application/json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  void file.text().then((text) => {
-                    setDraftJson(text);
-                    void handleValidateTrack(text);
-                  });
-                  if (fileInputRef.current) fileInputRef.current.value = '';
-                }}
-                className="sr-only"
-              />
-            </label>
-          </div>
-          <label className="block text-xs text-slate-300">
-            <span className="sr-only">JSON da Pista para validação</span>
-            <textarea
-              aria-label="JSON da Pista para validação"
-              rows={6}
-              value={draftJson}
-              onChange={(e) => setDraftJson(e.target.value)}
-              placeholder='Cole aqui o conteúdo de um arquivo *.track.json e clique em "Validar Pista"...'
-              className="font-mono-tabular w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={validating}
-              onClick={() => void handleValidateTrack(draftJson)}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-black text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {validating ? 'Validando...' : 'Validar Pista'}
-            </button>
-            <span className="text-[11px] text-slate-400">
-              Executa validação de JSON Schema + topologia BFS no servidor local sem alterar a Sala ativa.
-            </span>
-          </div>
-
-          {actionError && (
-            <div role="alert" className="rounded-lg border border-red-500/60 bg-red-950/60 px-3 py-2 text-xs text-red-200">
-              {actionError}
-            </div>
-          )}
-
-          {validationResult && validationResult.valid && validationResult.track && (
-            <div role="status" className="rounded-lg border border-emerald-500/60 bg-emerald-950/50 px-3 py-2.5 text-xs text-emerald-100">
-              <p className="font-bold text-emerald-300">
-                Pista válida: {validationResult.track.name} ({validationResult.track.id})
-              </p>
-              <p className="font-mono-tabular mt-1 text-[11px]">
-                Orientação: {validationResult.track.orientation} · Casas: {validationResult.track.cellCount} · Boxes:{' '}
-                {validationResult.track.pitCount} · Manchas de Óleo: {validationResult.track.oilCount} · Voltas padrão:{' '}
-                {validationResult.track.defaultLaps}
-              </p>
-            </div>
-          )}
-
-          {validationResult && !validationResult.valid && (
-            <div role="alert" className="rounded-lg border border-amber-500/60 bg-amber-950/50 px-3 py-2.5 text-xs text-amber-100">
-              <p className="font-bold text-amber-300">
-                Foram encontrados {(validationResult.errors ?? []).length} erro(s) de validação:
-              </p>
-              <ul className="mt-1 list-disc space-y-1 pl-4">
-                {(validationResult.errors ?? []).map((ve, idx) => (
-                  <li key={`${ve.code}-${idx}`}>
-                    <span className="font-mono-tabular font-bold">[{ve.code}]</span>{' '}
-                    {ve.coord ? `(${ve.coord.q}, ${ve.coord.r}) ` : ''}
-                    {ve.element ? `${ve.element}: ` : ''}
-                    {ve.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+        <p className="text-xs text-slate-300">
+          Para testar uma nova <strong>Pista</strong>, coloque o arquivo{' '}
+          <code className="font-mono-tabular text-sky-200">*.track.json</code> na pasta{' '}
+          <code className="font-mono-tabular text-sky-200">tracks/</code> ao lado do executável ou faça o envio pela tela do{' '}
+          <strong>Anfitrião</strong> (<code className="font-mono-tabular text-sky-200">/host</code>), que exibe todos os erros de schema e topologia BFS em português.
+        </p>
       </section>
 
       {/* 3. Protocolo Aberto HTTP + WS */}

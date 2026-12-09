@@ -90,27 +90,15 @@ func TestHostTracksDiscoverySelectAndPublicRoutes(t *testing.T) {
 		t.Fatalf("LAN GET /api/v1/host/tracks got %d, want 403", lanRec.Code)
 	}
 
-	// 3. Public GET /api/v1/tracks & GET /api/v1/tracks/{id} work with open CORS
-	pubReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.25:8080/api/v1/tracks", nil)
-	pubReq.RemoteAddr = "192.168.1.99:50101"
-	pubRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(pubRec, pubReq)
-	if pubRec.Code != http.StatusOK || pubRec.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Fatalf("GET /api/v1/tracks got %d, CORS=%q", pubRec.Code, pubRec.Header().Get("Access-Control-Allow-Origin"))
-	}
-
-	getByIDReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.25:8080/api/v1/tracks/monza-pointy-custom", nil)
-	getByIDRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(getByIDRec, getByIDReq)
-	if getByIDRec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/tracks/monza-pointy-custom got %d: %s", getByIDRec.Code, getByIDRec.Body.String())
-	}
-
-	notFoundReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.25:8080/api/v1/tracks/inexistente", nil)
-	notFoundRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(notFoundRec, notFoundReq)
-	if notFoundRec.Code != http.StatusNotFound {
-		t.Fatalf("GET unknown track got %d, want 404", notFoundRec.Code)
+	// 3. Unrequested public routes /api/v1/tracks and /api/v1/tracks/{id} are NOT exposed (Spec §5 only exposes GET /api/v1/track).
+	for _, p := range []string{"/api/v1/tracks", "/api/v1/tracks/monza-pointy-custom"} {
+		pubReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.25:8080"+p, nil)
+		pubReq.RemoteAddr = "192.168.1.99:50101"
+		pubRec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(pubRec, pubReq)
+		if pubRec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s expected 404 (not in Spec §5), got %d", p, pubRec.Code)
+		}
 	}
 
 	// 4. Host selects Monza in Lobby -> room snapshot & GET /api/v1/track update

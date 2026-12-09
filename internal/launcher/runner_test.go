@@ -372,6 +372,29 @@ func TestRunnerHostShutdownEndpointAndReadOnlyFallbackSurfaceEffectiveDir(t *tes
 		t.Fatalf("write blocker: %v", err)
 	}
 	fallbackDir := filepath.Join(t.TempDir(), "user-fallback-dir")
+	// Populate custom track and UI pack inside fallbackDir/tracks and fallbackDir/uis (US #12).
+	fallbackTracksDir := filepath.Join(fallbackDir, "tracks")
+	if err := os.MkdirAll(fallbackTracksDir, 0o755); err != nil {
+		t.Fatalf("mkdir fallback tracks: %v", err)
+	}
+	minimalOvalRaw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "contracts", "track", "valid", "minimal-oval.json"))
+	if err != nil {
+		t.Fatalf("read minimal-oval.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fallbackTracksDir, "minimal-oval.track.json"), minimalOvalRaw, 0o644); err != nil {
+		t.Fatalf("write fallback track: %v", err)
+	}
+	fallbackUIDir := filepath.Join(fallbackDir, "uis", "fallback-theme")
+	if err := os.MkdirAll(fallbackUIDir, 0o755); err != nil {
+		t.Fatalf("mkdir fallback ui: %v", err)
+	}
+	uiManifest := `{"schemaVersion":1,"id":"fallback-theme","name":"Tema Fallback","version":"1.0.0","protocolVersion":1,"slots":{"board":{"entry":"board.html"}}}`
+	if err := os.WriteFile(filepath.Join(fallbackUIDir, "ui.json"), []byte(uiManifest), 0o644); err != nil {
+		t.Fatalf("write fallback ui.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fallbackUIDir, "board.html"), []byte("<!doctype html><html><body>Fallback Board</body></html>"), 0o644); err != nil {
+		t.Fatalf("write fallback board.html: %v", err)
+	}
 	pl := newRunnerPipeListener(8080)
 
 	ready := make(chan struct{}, 1)
@@ -435,6 +458,34 @@ func TestRunnerHostShutdownEndpointAndReadOnlyFallbackSurfaceEffectiveDir(t *tes
 	}
 	if !parsed.UsingFallbackDir || parsed.EffectiveDataDir != fallbackDir || parsed.ActiveIP != "192.168.1.50" {
 		t.Fatalf("unexpected fallback network response: %+v", parsed)
+	}
+
+	// Verify custom track in fallbackDir/tracks/ is discovered via GET /api/v1/host/tracks (US #12).
+	tracksResp, err := httpClient.Get("http://localhost:8080/api/v1/host/tracks")
+	if err != nil {
+		t.Fatalf("GET /api/v1/host/tracks: %v", err)
+	}
+	tracksBody, _ := io.ReadAll(tracksResp.Body)
+	_ = tracksResp.Body.Close()
+	if tracksResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on host/tracks, got %d: %s", tracksResp.StatusCode, string(tracksBody))
+	}
+	if !strings.Contains(string(tracksBody), `"oval-teste"`) {
+		t.Fatalf("expected fallback track oval-teste to be discovered, got: %s", string(tracksBody))
+	}
+
+	// Verify custom UI pack in fallbackDir/uis/ is discovered via GET /api/v1/host/uis (US #12).
+	uisResp, err := httpClient.Get("http://localhost:8080/api/v1/host/uis")
+	if err != nil {
+		t.Fatalf("GET /api/v1/host/uis: %v", err)
+	}
+	uisBody, _ := io.ReadAll(uisResp.Body)
+	_ = uisResp.Body.Close()
+	if uisResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on host/uis, got %d: %s", uisResp.StatusCode, string(uisBody))
+	}
+	if !strings.Contains(string(uisBody), `"fallback-theme"`) {
+		t.Fatalf("expected fallback UI pack fallback-theme to be discovered, got: %s", string(uisBody))
 	}
 
 	// Trigger graceful shutdown via POST /api/v1/host/shutdown.

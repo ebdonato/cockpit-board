@@ -12,10 +12,6 @@ type sessionClaimRequest struct {
 	PilotID string `json:"pilotId"`
 }
 
-type hostResumeRequest struct {
-	Force bool `json:"force"`
-}
-
 func (s *Server) handleSessionClaim(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
@@ -56,6 +52,10 @@ func (s *Server) handleHostSaveLoad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
 		return
 	}
+	expectedSeq, ok := parseOptionalExpectedSeqQuery(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+		return
+	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, save.MaxFileSizeBytes+1))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "READ_ERROR", "Não foi possível ler o Arquivo de Partida enviado.", nil)
@@ -78,6 +78,10 @@ func (s *Server) handleHostAutosave(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, s.room.AutosaveStatus())
 	case http.MethodDelete:
+		expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+		if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
+			return
+		}
 		st, err := s.room.DiscardAutosave()
 		if err != nil {
 			writeDomainError(w, err)
@@ -92,6 +96,10 @@ func (s *Server) handleHostAutosave(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHostAutosaveResume(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Método HTTP não permitido nesta rota.", nil)
+		return
+	}
+	expectedSeq, ok := parseOptionalExpectedSeqBody(w, r)
+	if !ok || !s.checkOptionalExpectedSeq(w, expectedSeq) {
 		return
 	}
 	res, err := s.room.ResumeAutosave()

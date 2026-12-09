@@ -813,6 +813,8 @@ func TestAllHostRoutesRejectLANBadHostAndBadOrigin(t *testing.T) {
 		{http.MethodPost, "/api/v1/host/tracks/select"},
 		{http.MethodPost, "/api/v1/host/tracks/upload"},
 		{http.MethodGet, "/host"},
+		{http.MethodGet, "/host/"},
+		{http.MethodGet, "/host.html"},
 	}
 
 	vectors := []struct {
@@ -846,5 +848,136 @@ func TestAllHostRoutesRejectLANBadHostAndBadOrigin(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestHostCommandsOptionalExpectedSeq(t *testing.T) {
+	srv, r, v := newDeterministicTestStack(t, 77)
+	ts := startInMemoryServer(t, srv.Handler())
+
+	doHostJSON := func(method, path, body string) (int, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req, err := http.NewRequest(method, ts.URL+path, reader)
+		if err != nil {
+			t.Fatalf("new req %s %s: %v", method, path, err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := ts.Client.Do(req)
+		if err != nil {
+			t.Fatalf("do %s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+
+	assertStale := func(label string, code int, body []byte) {
+		t.Helper()
+		if code != http.StatusConflict {
+			t.Fatalf("%s: expected 409 Conflict, got %d: %s", label, code, body)
+		}
+		if err := v.ValidateProtocolDef("ErrorEnvelope", body); err != nil {
+			t.Fatalf("%s: invalid ErrorEnvelope: %v", label, err)
+		}
+		if !strings.Contains(string(body), `"STALE_STATE"`) {
+			t.Fatalf("%s: expected STALE_STATE code, got %s", label, body)
+		}
+	}
+
+	// Join 2 pilots so seq > 0.
+	p1, err := r.JoinPilot("Ayrton", "yellow")
+	if err != nil {
+		t.Fatalf("join p1: %v", err)
+	}
+	p2, err := r.JoinPilot("Alain", "red")
+	if err != nil {
+		t.Fatalf("join p2: %v", err)
+	}
+
+	curSeq := r.Snapshot().Seq
+	staleBody := fmt.Sprintf(`{"expectedSeq":%d}`, curSeq+99)
+	matchBody := fmt.Sprintf(`{"expectedSeq":%d}`, curSeq)
+
+	// 1. PATCH /api/v1/host/settings: stale -> 409, matching -> 200, omitted -> 200
+	code, body := doHostJSON(http.MethodPatch, "/api/v1/host/settings", fmt.Sprintf(`{"totalLaps":5,"expectedSeq":%d}`, curSeq+99))
+	assertStale("settings stale", code, body)
+
+	code, body = doHostJSON(http.MethodPatch, "/api/v1/host/settings", fmt.Sprintf(`{"totalLaps":5,"expectedSeq":%d}`, curSeq))
+	if code != http.StatusOK {
+		t.Fatalf("settings matching expectedSeq: expected 200, got %d: %s", code, body)
+	}
+
+	// 2. POST /api/v1/host/tracks/select: stale -> 409, matching -> 200
+	curSeq = r.Snapshot().Seq
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/tracks/select", fmt.Sprintf(`{"trackId":"interlagos-f1","expectedSeq":%d}`, curSeq+50))
+	assertStale("tracks/select stale", code, body)
+
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/tracks/select", fmt.Sprintf(`{"trackId":"interlagos-f1","expectedSeq":%d}`, curSeq))
+	if code != http.StatusOK {
+		t.Fatalf("tracks/select matching expectedSeq: expected 200, got %d: %s", code, body)
+	}
+
+	// 3. Stale expectedSeq on Lobby/upload/autosave/pilot host routes
+	curSeq = r.Snapshot().Seq
+	staleBody = fmt.Sprintf(`{"expectedSeq":%d}`, curSeq+99)
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/v1/host/start", staleBody},
+		{http.MethodDelete, "/api/v1/host/pilots/" + p2.PilotID, staleBody},
+		{http.MethodPost, "/api/v1/host/pilots/" + p1.PilotID + "/transfer", staleBody},
+		{http.MethodPost, "/api/v1/host/reset", staleBody},
+		{http.MethodPost, "/api/v1/host/autosave/resume", staleBody},
+		{http.MethodDelete, "/api/v1/host/autosave", staleBody},
+		{http.MethodPost, fmt.Sprintf("/api/v1/host/save/load?expectedSeq=%d", curSeq+99), `{}`},
+		{http.MethodPost, fmt.Sprintf("/api/v1/host/tracks/upload?expectedSeq=%d", curSeq+99), `{}`},
+	} {
+		code, body = doHostJSON(tc.method, tc.path, tc.body)
+		assertStale(tc.method+" "+tc.path, code, body)
+	}
+
+	// 4. Start with matching expectedSeq -> 200
+	matchBody = fmt.Sprintf(`{"expectedSeq":%d}`, r.Snapshot().Seq)
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/start", matchBody)
+	if code != http.StatusOK {
+		t.Fatalf("start matching expectedSeq: expected 200, got %d: %s", code, body)
+	}
+
+	// 5. Active-race host commands with stale expectedSeq -> 409 STALE_STATE
+	curSeq = r.Snapshot().Seq
+	staleBody = fmt.Sprintf(`{"expectedSeq":%d}`, curSeq+99)
+	for _, path := range []string{
+		"/api/v1/host/pause",
+		"/api/v1/host/resume",
+		"/api/v1/host/undo",
+		"/api/v1/host/finish-early",
+		"/api/v1/host/cancel",
+		"/api/v1/host/new-race",
+		"/api/v1/host/pilots/" + p2.PilotID + "/abandon",
+	} {
+		code, body = doHostJSON(http.MethodPost, path, staleBody)
+		assertStale("POST "+path, code, body)
+	}
+
+	// 6. Pause with matching expectedSeq -> 200, resume rejects unknown {"force":true} with 400, resume with matching expectedSeq -> 200
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/pause", fmt.Sprintf(`{"expectedSeq":%d}`, r.Snapshot().Seq))
+	if code != http.StatusOK {
+		t.Fatalf("pause matching expectedSeq: expected 200, got %d: %s", code, body)
+	}
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/resume", `{"force":true}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("resume with removed force field: expected 400, got %d: %s", code, body)
+	}
+	code, body = doHostJSON(http.MethodPost, "/api/v1/host/resume", fmt.Sprintf(`{"expectedSeq":%d}`, r.Snapshot().Seq))
+	if code != http.StatusOK {
+		t.Fatalf("resume matching expectedSeq: expected 200, got %d: %s", code, body)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/ebdonato/cockpit-board/internal/engine"
-	"github.com/ebdonato/cockpit-board/internal/track"
 )
 
 // AbandonPilot declares manual Abandono for an active pilot during a race,
@@ -75,70 +74,26 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 		}
 	}
 
-	next := r.race.Clone()
-	car := next.CarByPilotID(pilotID)
-	car.Status = engine.CarStatusAbandoned
-	car.Gear = 0
-	car.GravelExitHex = nil
-	car.GravelDir = nil
-	next.AbandonOrder = append(next.AbandonOrder, pilotID)
-	car.AbandonOrder = len(next.AbandonOrder)
+	next, engEvents, err := engine.ApplyManualAbandon(r.loadedTrack, prevRace, pilotID, r.rng)
+	if err != nil {
+		r.mu.Unlock()
+		return ActionResult{}, wrapEngineError(err)
+	}
 
 	_, hadIntent := r.intents[pilotID]
 	delete(r.intents, pilotID)
 
-	events := []Event{{
-		Type:    "pilot_abandoned",
-		PilotID: pilotID,
-		Reason:  "manual",
-	}}
-
-	// Check remaining active cars.
-	activeCount := 0
-	finishedCount := 0
-	for _, c := range next.Cars {
-		switch c.Status {
-		case engine.CarStatusFinished:
-			finishedCount++
-		case engine.CarStatusAbandoned:
-		default:
-			activeCount++
-		}
-	}
-
-	if activeCount == 0 {
-		next.Phase = engine.PhaseFinished
-		if finishedCount > 0 {
-			next.FinishReason = string(FinishRuleAllFinish)
-		} else {
-			next.FinishReason = "all_abandoned"
-		}
+	events := fromEngineEvents(engEvents)
+	if next.Phase == engine.PhaseFinished {
 		r.phase = PhaseFinished
 		r.pausedFromPhase = ""
-		events = append(events, Event{
-			Type:      "race_finished",
-			Standings: engine.RankStandings(r.loadedTrack, next),
-			Reason:    next.FinishReason,
-		})
-	} else {
-		// Advance active turn / starting subphase cleanly if needed.
-		runningPhase := effectivePhase
-		if runningPhase == PhaseStarting {
-			extra := r.advanceStartingAfterAbandonLocked(next, pilotID)
-			events = append(events, extra...)
-			if next.Phase == engine.PhaseRacing {
-				if r.phase == PhasePaused || r.phase == PhaseSeatClaim {
-					r.pausedFromPhase = PhaseRacing
-					next.Phase = engine.PhasePaused
-				} else {
-					r.phase = PhaseRacing
-				}
-			}
-		} else {
-			if next.ActiveIndex >= 0 && next.ActiveIndex < len(next.TurnOrder) && next.TurnOrder[next.ActiveIndex] == pilotID {
-				advanceRacingTurnForAbandon(r.loadedTrack, next)
-			}
+	} else if r.phase == PhasePaused || r.phase == PhaseSeatClaim {
+		if next.Phase == engine.PhaseRacing {
+			r.pausedFromPhase = PhaseRacing
 		}
+		next.Phase = engine.PhasePaused
+	} else {
+		r.phase = Phase(next.Phase)
 	}
 
 	r.race = next
@@ -178,101 +133,6 @@ func (r *Room) AbandonPilot(pilotID string) (ActionResult, error) {
 		},
 	})
 	return ActionResult{Seq: snap.Seq, Room: snap, Events: events}, nil
-}
-
-func (r *Room) advanceStartingAfterAbandonLocked(next *engine.RaceState, abandonedID string) []Event {
-	removedIdx := -1
-	filtered := make([]string, 0, len(next.TurnOrder))
-	for i, id := range next.TurnOrder {
-		if id == abandonedID {
-			removedIdx = i
-			continue
-		}
-		filtered = append(filtered, id)
-	}
-	next.TurnOrder = filtered
-	if removedIdx >= 0 && removedIdx < next.ActiveIndex {
-		next.ActiveIndex--
-	}
-
-	if next.ActiveIndex < len(next.TurnOrder) {
-		return nil
-	}
-
-	// All remaining active cars finished this starting subphase!
-	if next.Subphase == engine.SubphaseTireSelection {
-		// Execute 1st Weather Routine (A-01) and enter start_rolls.
-		deck := next.Weather.InPlayDeck
-		for i := len(deck) - 1; i > 0; i-- {
-			j := r.rng.Intn(i + 1)
-			deck[i], deck[j] = deck[j], deck[i]
-		}
-		if len(deck) > 0 {
-			next.Weather.CurrentWeather = deck[0]
-		}
-		next.Weather.ActiveWeatherPoint = r.rng.Intn(6) + 1
-		next.Weather.TriggerLap = 1
-		next.Subphase = engine.SubphaseStartRolls
-		next.ActiveIndex = 0
-
-		sun, rain := next.Weather.SunCount, next.Weather.RainCount
-		wp, tl := next.Weather.ActiveWeatherPoint, next.Weather.TriggerLap
-		initial := true
-		return []Event{{
-			Type:               "weather_routine",
-			Weather:            next.Weather.CurrentWeather,
-			ActiveWeatherPoint: &wp,
-			TriggerLap:         &tl,
-			SunCount:           &sun,
-			RainCount:          &rain,
-			Initial:            &initial,
-		}}
-	}
-
-	if next.Subphase == engine.SubphaseStartRolls {
-		next.Phase = engine.PhaseRacing
-		next.Subphase = engine.SubphaseNone
-		next.Round = 1
-		next.ActiveIndex = 0
-	}
-	return nil
-}
-
-func advanceRacingTurnForAbandon(lt *track.LoadedTrack, state *engine.RaceState) {
-	isActive := func(pilotID string) bool {
-		c := state.CarByPilotID(pilotID)
-		return c != nil && c.Status != engine.CarStatusFinished && c.Status != engine.CarStatusAbandoned
-	}
-
-	// Advance within the current round (each active car plays once per round, A-04).
-	for nextIdx := state.ActiveIndex + 1; nextIdx < len(state.TurnOrder); nextIdx++ {
-		if isActive(state.TurnOrder[nextIdx]) {
-			state.ActiveIndex = nextIdx
-			return
-		}
-	}
-
-	// Round finished: advance to next round respecting Fixed or Dynamic (A-04 / A-15).
-	state.Round++
-	if state.Settings.TurnOrder == engine.TurnOrderDynamic {
-		standings := engine.RankStandings(lt, state)
-		nextOrder := make([]string, 0, len(state.Cars))
-		for _, st := range standings {
-			if isActive(st.PilotID) {
-				nextOrder = append(nextOrder, st.PilotID)
-			}
-		}
-		state.TurnOrder = nextOrder
-	} else {
-		nextOrder := make([]string, 0, len(state.Cars))
-		for _, c := range state.Cars {
-			if isActive(c.PilotID) {
-				nextOrder = append(nextOrder, c.PilotID)
-			}
-		}
-		state.TurnOrder = nextOrder
-	}
-	state.ActiveIndex = 0
 }
 
 // FinishRaceEarly ends an active race immediately, classifying all cars on track by A-15

@@ -10,23 +10,28 @@ import { getCarColorSpec } from '../shared/colors';
 import type {
   AutosaveStatus,
   CarStatus,
-  FinishRule,
   GameEvent,
   HostExtras,
   HostNetworkResponse,
   HostTracksResponse,
   HostTransferResponse,
   IntentFrame,
-  MaxTurnAngleDeg,
   RoomSettings,
   RoomSnapshot,
   ServerInfo,
   TrackDefinition,
   TrackValidationError,
-  TurnOrderMode,
   WsServerFrame,
 } from '../shared/protocol';
 import { triggerJsonDownload } from '../shared/download';
+import {
+  countActiveSeatClaims,
+  extractValidationErrors,
+  formatFinishRule,
+  formatTurnOrder,
+  mergeNetworkIntoServerInfo,
+  type PendingHostConfirm,
+} from '../shared/hostHelpers';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
 import {
   formatAbandonReason,
@@ -41,6 +46,7 @@ import {
   getOutcomeMeta,
 } from '../shared/raceMeta';
 import { TransferQrModal } from '../host/TransferQrModal';
+import { HostRibbon } from './HostRibbon';
 import {
   TrackBoardSvg,
   type BoardCarRender,
@@ -53,29 +59,6 @@ export interface BoardAppProps {
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
   onUiReload?: () => void;
-}
-
-function formatTurnOrder(mode: TurnOrderMode): string {
-  return mode === 'fixed' ? 'Fixa (ordem do grid)' : 'Dinâmica (por rodada)';
-}
-
-function formatFinishRule(rule: FinishRule): string {
-  return rule === 'all_finish'
-    ? 'Até todos terminarem ou abandonarem'
-    : 'Ao 1º colocado cruzar a Linha de Chegada';
-}
-
-function extractValidationErrors(details: unknown): TrackValidationError[] {
-  if (!details || typeof details !== 'object') return [];
-  const raw = (details as { errors?: unknown }).errors;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is TrackValidationError =>
-      typeof item === 'object' &&
-      item !== null &&
-      typeof (item as TrackValidationError).code === 'string' &&
-      typeof (item as TrackValidationError).message === 'string',
-  );
 }
 
 function mapBoardCarStatus(status: CarStatus): BoardCarStatus {
@@ -344,15 +327,7 @@ export function BoardApp({
   const [hostError, setHostError] = useState<string | null>(null);
   const [uploadErrors, setUploadErrors] = useState<TrackValidationError[]>([]);
   const [transferModal, setTransferModal] = useState<HostTransferResponse | null>(null);
-  const [ribbonConfirm, setRibbonConfirm] = useState<
-    | null
-    | { kind: 'finish_early' }
-    | { kind: 'cancel' }
-    | { kind: 'reset' }
-    | { kind: 'abandon'; pilotId: string; pilotName: string }
-    | { kind: 'load_save'; filename: string; rawJson: string }
-    | { kind: 'shutdown' }
-  >(null);
+  const [ribbonConfirm, setRibbonConfirm] = useState<PendingHostConfirm>(null);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
   const [eventBanner, setEventBanner] = useState<BannerState | null>(null);
@@ -798,17 +773,10 @@ export function BoardApp({
   }
 
   const isRaceActive = room?.phase === 'starting' || room?.phase === 'racing' || room?.phase === 'paused';
-  const activeSeatCars = useMemo(
-    () => (race ? race.cars.filter((c) => c.status !== 'finished' && c.status !== 'abandoned') : []),
-    [race],
+  const { activeSeatCars, claimedActiveSeatCount, allActiveSeatsClaimed } = useMemo(
+    () => countActiveSeatClaims(room),
+    [room],
   );
-  const claimedActiveSeatCount = useMemo(() => {
-    if (!room) return 0;
-    return activeSeatCars.filter((c) => room.pilots.find((p) => p.id === c.pilotId)?.seatClaimed)
-      .length;
-  }, [activeSeatCars, room]);
-  const allActiveSeatsClaimed =
-    activeSeatCars.length > 0 && claimedActiveSeatCount === activeSeatCars.length;
 
   return (
     <div className="vb-bg flex h-screen w-screen flex-col overflow-hidden text-slate-100">
@@ -908,635 +876,123 @@ export function BoardApp({
 
       {/* Faixa Horizontal Recolhível do Anfitrião — NUNCA existe no DOM na LAN */}
       {isHost && hostOpen && draftSettings && (
-        <section
-          aria-label="Controles do Anfitrião"
-          className="max-h-[45vh] shrink-0 overflow-y-auto border-b-2 border-sky-400/45 bg-[#0d2233] px-4 py-3"
-        >
-          <div className="mx-auto flex max-w-6xl flex-col gap-3">
-            {/* Ações rápidas durante a corrida ou pós-corrida */}
-            {room && room.phase !== 'lobby' && (
-              <div className="flex flex-col gap-2.5 border-b border-slate-700/70 pb-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  {isRaceActive && (
-                    <>
-                      {room.phase === 'paused' ? (
-                        <button
-                          type="button"
-                          disabled={hostBusy}
-                          onClick={() =>
-                            void runHostOp(async () => {
-                              const snap = await client.resumeHostRace();
-                              setRoom(snap);
-                            }, 'Corrida retomada.')
-                          }
-                          className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-500"
-                        >
-                          ▶ Retomar Corrida
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={hostBusy}
-                          onClick={() =>
-                            void runHostOp(async () => {
-                              const snap = await client.pauseHostRace();
-                              setRoom(snap);
-                            }, 'Corrida Pausada.')
-                          }
-                          className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-black text-white hover:bg-amber-500"
-                        >
-                          ⏸️ Pausar Corrida
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        disabled={hostBusy || !hostExtras.canUndo}
-                        onClick={() =>
-                          void runHostOp(async () => {
-                            const res = await client.undoHostAction();
-                            setRoom(res.room);
-                            const nextBanner = buildEventBanner(res.events, res.room);
-                            if (nextBanner) setEventBanner(nextBanner);
-                            const st = await client.fetchHostStatus().catch(() => null);
-                            if (st) setHostExtras(st);
-                          }, 'Desfazer aplicado.')
-                        }
-                        className="rounded-md border border-amber-400/60 bg-amber-950/60 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-900/70 disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        ↩️ Desfazer ({hostExtras.undoDepth})
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={hostBusy}
-                        onClick={() => setRibbonConfirm({ kind: 'finish_early' })}
-                        className="rounded-md border border-sky-400/50 bg-sky-950/60 px-2.5 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-900/70"
-                      >
-                        Encerrar antecipadamente
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={hostBusy}
-                        onClick={() => setRibbonConfirm({ kind: 'cancel' })}
-                        className="rounded-md border border-red-500/50 bg-red-950/60 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900/70"
-                      >
-                        Cancelar para o Lobby
-                      </button>
-                    </>
-                  )}
-
-                  {room.phase === 'finished' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={hostBusy}
-                        onClick={() =>
-                          void runHostOp(async () => {
-                            const res = await client.newHostRaceSameGroup();
-                            setRoom(res.room);
-                            setHostExtras({ canUndo: false, undoDepth: 0 });
-                          }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
-                        }
-                        className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-500"
-                      >
-                        Nova Corrida (mesmo grupo)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={hostBusy}
-                        onClick={() => setRibbonConfirm({ kind: 'reset' })}
-                        className="rounded-md border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900/70"
-                      >
-                        Resetar Sala
-                      </button>
-                    </>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={hostBusy}
-                    onClick={() => void handleExportSave()}
-                    className="rounded-md border border-sky-400/60 bg-sky-950/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-900"
-                  >
-                    💾 Exportar Arquivo de Partida
-                  </button>
-
-                  <label className="inline-flex cursor-pointer items-center rounded-md border border-slate-500 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-100 hover:bg-slate-700">
-                    <span>📂 Carregar Arquivo de Partida</span>
-                    <input
-                      ref={saveFileInputRef}
-                      type="file"
-                      accept=".json,.save.json,application/json"
-                      aria-label="Carregar Arquivo de Partida"
-                      disabled={hostBusy}
-                      onChange={(e) => void handleSelectSaveFile(e)}
-                      className="sr-only"
-                    />
-                  </label>
-
-                  <a
-                    href="/host"
-                    className="ml-auto text-xs font-semibold text-sky-300 underline hover:text-sky-200"
-                  >
-                    Abrir tela dedicada do Anfitrião
-                  </a>
-                  <button
-                    type="button"
-                    disabled={hostBusy || Boolean(shutdownMsg)}
-                    onClick={() => setRibbonConfirm({ kind: 'shutdown' })}
-                    className="rounded-md border border-red-500/60 bg-red-950/70 px-2.5 py-1.5 text-xs font-bold text-red-200 hover:bg-red-900/80"
-                  >
-                    ⏻ Encerrar aplicativo
-                  </button>
-                </div>
-
-                {ribbonConfirm && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/70 bg-amber-950/75 px-3 py-2 text-xs text-amber-100">
-                    <span className="font-bold">
-                      {ribbonConfirm.kind === 'finish_early' && 'Confirmar encerramento antecipado (A-15)?'}
-                      {ribbonConfirm.kind === 'cancel' && 'Confirmar cancelamento e retorno ao Lobby?'}
-                      {ribbonConfirm.kind === 'reset' && 'Confirmar reset total da Sala (desconecta todos)?'}
-                      {ribbonConfirm.kind === 'abandon' &&
-                        `Declarar Abandono manual para ${ribbonConfirm.pilotName}?`}
-                      {ribbonConfirm.kind === 'load_save' &&
-                        `Substituir a corrida ativa carregando "${ribbonConfirm.filename}"? Todos os celulares irão para Retomada de Assentos.`}
-                      {ribbonConfirm.kind === 'shutdown' &&
-                        (isRaceActive || room?.phase === 'seat_claim'
-                          ? 'Encerrar o Cockpit Digital agora? O auto-save atômico será concluído automaticamente e todas as telas serão avisadas. Você também pode exportar o Arquivo de Partida antes.'
-                          : 'Encerrar o Cockpit Digital? Todas as telas conectadas serão avisadas.')}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {ribbonConfirm.kind === 'shutdown' && (isRaceActive || room?.phase === 'seat_claim') && (
-                        <button
-                          type="button"
-                          disabled={hostBusy}
-                          onClick={() => void handleExportSave()}
-                          className="rounded border border-sky-400/70 bg-sky-900/80 px-2.5 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-800"
-                        >
-                          💾 Exportar Arquivo de Partida
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setRibbonConfirm(null)}
-                        className="rounded border border-slate-500 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200"
-                      >
-                        Voltar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={hostBusy}
-                        onClick={() => {
-                          const c = ribbonConfirm;
-                          setRibbonConfirm(null);
-                          if (c.kind === 'finish_early') {
-                            void runHostOp(async () => {
-                              const res = await client.finishHostRaceEarly();
-                              setRoom(res.room);
-                            }, 'Corrida encerrada antecipadamente.');
-                          } else if (c.kind === 'cancel') {
-                            void runHostOp(async () => {
-                              const res = await client.cancelHostRace();
-                              setRoom(res.room);
-                              setHostExtras({ canUndo: false, undoDepth: 0 });
-                            }, 'Corrida cancelada.');
-                          } else if (c.kind === 'reset') {
-                            void runHostOp(async () => {
-                              const res = await client.resetHostRoom();
-                              setRoom(res.room);
-                              setHostExtras({ canUndo: false, undoDepth: 0 });
-                            }, 'Sala resetada.');
-                          } else if (c.kind === 'abandon') {
-                            void runHostOp(async () => {
-                              const res = await client.abandonHostPilot(c.pilotId);
-                              setRoom(res.room);
-                            }, `Abandono manual declarado para ${c.pilotName}.`);
-                          } else if (c.kind === 'load_save') {
-                            void performLoadSave(c.rawJson);
-                          } else if (c.kind === 'shutdown') {
-                            void runHostOp(async () => {
-                              const res = await client.shutdownHostApp();
-                              setShutdownMsg(res.message);
-                            });
-                          }
-                        }}
-                        className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-red-500"
-                      >
-                        {ribbonConfirm.kind === 'load_save'
-                          ? 'Confirmar Carregamento'
-                          : ribbonConfirm.kind === 'shutdown'
-                            ? 'Confirmar Encerramento'
-                            : 'Confirmar'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Ações por Piloto (Transferir QR / Abandono manual) */}
-                {isRaceActive && room.pilots.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {room.pilots.map((pilot) => {
-                      const spec = getCarColorSpec(pilot.color);
-                      const car = race?.cars.find((c) => c.pilotId === pilot.id);
-                      const activeCar =
-                        car !== undefined && car.status !== 'abandoned' && car.status !== 'finished';
-                      return (
-                        <div
-                          key={pilot.id}
-                          className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#13283a] px-2 py-1 text-[11px]"
-                        >
-                          <span
-                            className="h-2.5 w-2.5 rounded-full border border-white/80"
-                            style={{ backgroundColor: spec.hex }}
-                          />
-                          <span className="font-bold text-white">{pilot.name}</span>
-                          <button
-                            type="button"
-                            disabled={hostBusy}
-                            onClick={() =>
-                              void runHostOp(async () => {
-                                const tr = await client.createHostPilotTransfer(pilot.id);
-                                setTransferModal(tr);
-                              })
-                            }
-                            className="rounded border border-sky-400/50 bg-sky-950/70 px-1.5 py-0.5 text-[10px] font-bold text-sky-100 hover:bg-sky-900"
-                          >
-                            Transferir
-                          </button>
-                          {activeCar && (
-                            <button
-                              type="button"
-                              disabled={hostBusy}
-                              onClick={() =>
-                                setRibbonConfirm({
-                                  kind: 'abandon',
-                                  pilotId: pilot.id,
-                                  pilotName: pilot.name,
-                                })
-                              }
-                              className="rounded border border-red-500/50 bg-red-950/60 px-1.5 py-0.5 text-[10px] font-bold text-red-200 hover:bg-red-900/70"
-                            >
-                              Abandono
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Linha 1: Seleção e Upload de Pista (*.track.json) — visível no Lobby */}
-            {(!room || room.phase === 'lobby') && (
-            <>
-            <div className="flex flex-wrap items-end gap-3 border-b border-slate-700/70 pb-3">
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Selecionar Pista</span>
-                <select
-                  aria-label="Selecionar Pista"
-                  disabled={hostBusy || room?.phase !== 'lobby'}
-                  value={room?.trackId ?? hostTracks?.activeTrackId ?? 'interlagos-f1'}
-                  onChange={(e) => void handleSelectTrack(e.target.value)}
-                  className="min-w-[230px] rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white disabled:opacity-50"
-                >
-                  {(hostTracks?.tracks ?? []).length > 0 ? (
-                    hostTracks?.tracks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.orientation} · {t.cellCount} Casas)
-                      </option>
-                    ))
-                  ) : (
-                    <option value={room?.trackId ?? 'interlagos-f1'}>
-                      {room?.trackName ?? 'Interlagos (Grow F-1)'}
-                    </option>
-                  )}
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">
-                  Enviar arquivo de Pista (*.track.json)
-                </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,.track.json,application/json"
-                  aria-label="Enviar arquivo de Pista"
-                  disabled={hostBusy}
-                  onChange={(e) => void handleUploadTrackFile(e)}
-                  className="block w-64 cursor-pointer rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-slate-200 file:mr-2 file:rounded file:border-0 file:bg-sky-700 file:px-2 file:py-0.5 file:text-xs file:font-bold file:text-white hover:file:bg-sky-600"
-                />
-              </label>
-
-              <button
-                type="button"
-                disabled={hostBusy}
-                onClick={() => void loadHostTracks()}
-                className="rounded border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                Atualizar pasta tracks/
-              </button>
-
-              <label className="inline-flex cursor-pointer items-center rounded border border-sky-400/60 bg-sky-950/70 px-2.5 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-900">
-                <span>📂 Carregar Arquivo de Partida</span>
-                <input
-                  ref={saveFileInputRef}
-                  type="file"
-                  accept=".json,.save.json,application/json"
-                  aria-label="Carregar Arquivo de Partida"
-                  disabled={hostBusy}
-                  onChange={(e) => void handleSelectSaveFile(e)}
-                  className="sr-only"
-                />
-              </label>
-
-              <a
-                href="/host"
-                className="ml-auto text-xs font-semibold text-sky-300 underline hover:text-sky-200"
-              >
-                Abrir tela dedicada do Anfitrião
-              </a>
-            </div>
-
-            {/* Diagnósticos de arquivos inválidos descobertos em tracks/ */}
-            {hostTracks && hostTracks.invalidTracks.length > 0 && (
-              <div
-                role="status"
-                className="rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs text-amber-100"
-              >
-                <p className="font-bold text-amber-300">
-                  Arquivos de Pista inválidos ignorados em tracks/ ({hostTracks.invalidTracks.length}):
-                </p>
-                <ul className="mt-1 space-y-1">
-                  {hostTracks.invalidTracks.map((diag) => (
-                    <li key={diag.fileName}>
-                      <span className="font-mono-tabular font-bold">{diag.fileName}</span>:{' '}
-                      {diag.errors.map((ve) => `[${ve.code}] ${ve.message}`).join(' · ')}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Linha 2: 5 Configurações Oficiais da Sala */}
-            <form onSubmit={handleApplySettings} className="flex flex-wrap items-end gap-4">
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Total de voltas</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={draftSettings.totalLaps}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      totalLaps: Number(e.target.value) || 1,
-                    })
-                  }
-                  className="font-mono-tabular w-20 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">
-                  Baralho climático (Sol / Chuva = 12)
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={12}
-                    aria-label="Cartas de Sol"
-                    value={draftSettings.weatherDeck.sun}
-                    onChange={(e) => {
-                      const sun = Number(e.target.value);
-                      setDraftSettings({
-                        ...draftSettings,
-                        weatherDeck: { sun, rain: 12 - sun },
-                      });
-                    }}
-                    className="w-28 accent-amber-400"
-                  />
-                  <span className="font-mono-tabular text-xs text-amber-200">
-                    {draftSettings.weatherDeck.sun} Sol / {draftSettings.weatherDeck.rain} Chuva
-                  </span>
-                </div>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Ângulo máximo de curva</span>
-                <select
-                  value={draftSettings.maxTurnAngleDeg}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      maxTurnAngleDeg: Number(e.target.value) as MaxTurnAngleDeg,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white"
-                >
-                  <option value={60}>0°, ±60° (Padrão)</option>
-                  <option value={120}>0°, ±60°, ±120°</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Ordem de turnos</span>
-                <select
-                  value={draftSettings.turnOrder}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      turnOrder: e.target.value as TurnOrderMode,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white"
-                >
-                  <option value="fixed">Fixa (ordem do grid)</option>
-                  <option value="dynamic">Dinâmica (por rodada)</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1 text-xs text-slate-200">
-                <span className="font-semibold text-sky-200">Encerramento</span>
-                <select
-                  value={draftSettings.finishRule}
-                  onChange={(e) =>
-                    setDraftSettings({
-                      ...draftSettings,
-                      finishRule: e.target.value as FinishRule,
-                    })
-                  }
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-white"
-                >
-                  <option value="all_finish">Até todos terminarem ou abandonarem</option>
-                  <option value="first_crosses">Ao 1º colocado cruzar</option>
-                </select>
-              </label>
-
-              <button
-                type="submit"
-                disabled={hostBusy}
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                Aplicar configurações
-              </button>
-            </form>
-            </>
-            )}
-
-            {/* Barra compacta de Rede Local (LAN), Diretório de Dados e Encerramento (exclusiva localhost) */}
-            {networkInfo && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/70 pt-2 text-[11px] text-slate-300">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sky-200">LAN:</span>
-                  <select
-                    aria-label="Selecionar IP da LAN no Tabuleiro"
-                    disabled={hostBusy || Boolean(shutdownMsg)}
-                    value={networkInfo.manualOverride ? networkInfo.activeIp : 'auto'}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      void runHostOp(async () => {
-                        const updated = await client.selectHostNetwork(
-                          val === 'auto' ? { auto: true } : { ip: val },
-                        );
-                        setNetworkInfo(updated);
-                        setInfo((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                activeIp: updated.activeIp,
-                                playUrl: updated.playUrl,
-                                lanUrls: updated.lanUrls,
-                                offline: updated.offline,
-                              }
-                            : curr,
-                        );
-                      }, 'IP do QR code atualizado.');
-                    }}
-                    className="rounded border border-slate-600 bg-slate-900 px-2 py-0.5 text-[11px] text-white"
-                  >
-                    <option value="auto">Automático ({networkInfo.activeIp || 'offline'})</option>
-                    {(networkInfo.candidates ?? []).map((cand) => (
-                      <option key={`${cand.ip}-${cand.interfaceName}`} value={cand.ip}>
-                        {cand.ip} ({cand.interfaceName})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={hostBusy || Boolean(shutdownMsg)}
-                    onClick={() =>
-                      void runHostOp(async () => {
-                        const updated = await client.refreshHostNetwork();
-                        setNetworkInfo(updated);
-                        setInfo((curr) =>
-                          curr
-                            ? {
-                                ...curr,
-                                activeIp: updated.activeIp,
-                                playUrl: updated.playUrl,
-                                lanUrls: updated.lanUrls,
-                                offline: updated.offline,
-                              }
-                            : curr,
-                        );
-                      }, 'IPs atualizados.')
-                    }
-                    className="rounded border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[11px] font-bold text-sky-100 hover:bg-sky-900"
-                  >
-                    Atualizar IPs
-                  </button>
-                  {networkInfo.vpnDetected && (
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-200">
-                      ⚠️ VPN ativa
-                    </span>
-                  )}
-                  {networkInfo.effectiveDataDir && (
-                    <span className="font-mono-tabular text-[10px] text-slate-400">
-                      Dados: {networkInfo.effectiveDataDir}
-                    </span>
-                  )}
-                </div>
-                {(!room || room.phase === 'lobby') && (
-                  <button
-                    type="button"
-                    disabled={hostBusy || Boolean(shutdownMsg)}
-                    onClick={() =>
-                      void runHostOp(async () => {
-                        const res = await client.shutdownHostApp();
-                        setShutdownMsg(res.message);
-                      })
-                    }
-                    className="rounded border border-red-500/60 bg-red-950/70 px-2.5 py-1 text-[11px] font-bold text-red-200 hover:bg-red-900/80"
-                  >
-                    ⏻ Encerrar aplicativo
-                  </button>
-                )}
-              </div>
-            )}
-
-            {hostError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-red-500/60 bg-red-950/60 px-3 py-2 text-xs text-red-100"
-              >
-                <p className="font-bold text-red-200">{hostError}</p>
-                {uploadErrors.length > 0 && (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                    {uploadErrors.map((ve, idx) => (
-                      <li key={`${ve.code}-${idx}`}>
-                        <span className="font-mono-tabular font-bold">[{ve.code}]</span>{' '}
-                        {ve.coord ? `(${ve.coord.q}, ${ve.coord.r}) ` : ''}
-                        {ve.element ? `${ve.element}: ` : ''}
-                        {ve.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            {integrityWarning && (
-              <div
-                role="status"
-                className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/60 bg-amber-950/60 px-3 py-2 text-xs text-amber-100"
-              >
-                <span>⚠️ {integrityWarning}</span>
-                <button
-                  type="button"
-                  onClick={() => setIntegrityWarning(null)}
-                  className="rounded px-1.5 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-900"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-            {autosaveStatus?.storageDegraded && autosaveStatus.storageWarning && (
-              <p className="text-xs font-semibold text-amber-300">⚠️ {autosaveStatus.storageWarning}</p>
-            )}
-            {hostFeedback && (
-              <p className="text-xs font-semibold text-emerald-300">{hostFeedback}</p>
-            )}
-
-            <nav
-              aria-label="Referência rápida do Anfitrião"
-              className="flex flex-wrap items-center gap-4 border-t border-slate-700/60 pt-2 text-[11px] text-slate-400"
-            >
-              <a href="/about" className="hover:text-sky-300">
-                Regras F-1 & Glossário
-              </a>
-              <a href="/guide" className="hover:text-sky-300">
-                Guia da Sala
-              </a>
-              <a href="/create" className="hover:text-sky-300">
-                Criar Pistas e Interfaces
-              </a>
-            </nav>
-          </div>
-        </section>
+        <HostRibbon
+          room={room}
+          draftSettings={draftSettings}
+          hostTracks={hostTracks}
+          hostExtras={hostExtras}
+          autosaveStatus={autosaveStatus}
+          networkInfo={networkInfo}
+          integrityWarning={integrityWarning}
+          hostBusy={hostBusy}
+          hostFeedback={hostFeedback}
+          hostError={hostError}
+          uploadErrors={uploadErrors}
+          ribbonConfirm={ribbonConfirm}
+          shutdownMsg={shutdownMsg}
+          isRaceActive={isRaceActive}
+          fileInputRef={fileInputRef}
+          saveFileInputRef={saveFileInputRef}
+          onDraftSettingsChange={setDraftSettings}
+          onApplySettings={(e) => void handleApplySettings(e)}
+          onSelectTrack={(id) => void handleSelectTrack(id)}
+          onUploadTrackFile={(e) => void handleUploadTrackFile(e)}
+          onRefreshTracks={() => void loadHostTracks()}
+          onPauseRace={() =>
+            void runHostOp(async () => {
+              const snap = await client.pauseHostRace();
+              setRoom(snap);
+            }, 'Corrida Pausada.')
+          }
+          onResumeRace={() =>
+            void runHostOp(async () => {
+              const snap = await client.resumeHostRace();
+              setRoom(snap);
+            }, 'Corrida retomada.')
+          }
+          onUndo={() =>
+            void runHostOp(async () => {
+              const res = await client.undoHostAction();
+              setRoom(res.room);
+              const nextBanner = buildEventBanner(res.events, res.room);
+              if (nextBanner) setEventBanner(nextBanner);
+              const st = await client.fetchHostStatus().catch(() => null);
+              if (st) setHostExtras(st);
+            }, 'Desfazer aplicado.')
+          }
+          onNewRaceSameGroup={() =>
+            void runHostOp(async () => {
+              const res = await client.newHostRaceSameGroup();
+              setRoom(res.room);
+              setHostExtras({ canUndo: false, undoDepth: 0 });
+            }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
+          }
+          onExportSave={() => void handleExportSave()}
+          onSelectSaveFile={(e) => void handleSelectSaveFile(e)}
+          onCreatePilotTransfer={(pilotId) =>
+            void runHostOp(async () => {
+              const tr = await client.createHostPilotTransfer(pilotId);
+              setTransferModal(tr);
+            })
+          }
+          onSetRibbonConfirm={setRibbonConfirm}
+          onConfirmRibbonAction={(c) => {
+            setRibbonConfirm(null);
+            if (c.kind === 'finish_early') {
+              void runHostOp(async () => {
+                const res = await client.finishHostRaceEarly();
+                setRoom(res.room);
+              }, 'Corrida encerrada antecipadamente.');
+            } else if (c.kind === 'cancel') {
+              void runHostOp(async () => {
+                const res = await client.cancelHostRace();
+                setRoom(res.room);
+                setHostExtras({ canUndo: false, undoDepth: 0 });
+              }, 'Corrida cancelada.');
+            } else if (c.kind === 'reset') {
+              void runHostOp(async () => {
+                const res = await client.resetHostRoom();
+                setRoom(res.room);
+                setHostExtras({ canUndo: false, undoDepth: 0 });
+              }, 'Sala resetada.');
+            } else if (c.kind === 'abandon') {
+              void runHostOp(async () => {
+                const res = await client.abandonHostPilot(c.pilotId);
+                setRoom(res.room);
+              }, `Abandono manual declarado para ${c.pilotName}.`);
+            } else if (c.kind === 'load_save') {
+              void performLoadSave(c.rawJson);
+            } else if (c.kind === 'shutdown') {
+              void runHostOp(async () => {
+                const res = await client.shutdownHostApp();
+                setShutdownMsg(res.message);
+              });
+            }
+          }}
+          onSelectNetwork={(val) =>
+            void runHostOp(async () => {
+              const updated = await client.selectHostNetwork(
+                val === 'auto' ? { auto: true } : { ip: val },
+              );
+              setNetworkInfo(updated);
+              setInfo((curr) => mergeNetworkIntoServerInfo(curr, updated));
+            }, 'IP do QR code atualizado.')
+          }
+          onRefreshNetwork={() =>
+            void runHostOp(async () => {
+              const updated = await client.refreshHostNetwork();
+              setNetworkInfo(updated);
+              setInfo((curr) => mergeNetworkIntoServerInfo(curr, updated));
+            }, 'IPs atualizados.')
+          }
+          onDirectShutdown={() =>
+            void runHostOp(async () => {
+              const res = await client.shutdownHostApp();
+              setShutdownMsg(res.message);
+            })
+          }
+          onDismissIntegrityWarning={() => setIntegrityWarning(null)}
+        />
       )}
 
       {/* Palco Principal 16:9 — Tabuleiro SVG Procedural + Overlays de Fase */}

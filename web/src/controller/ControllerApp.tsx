@@ -3,9 +3,11 @@ import {
   ApiError,
   CockpitClient,
   CockpitSocket,
+  SESSION_STORAGE_KEY,
   applyPresenceUpdate,
   clearSavedSession,
   loadSavedSession,
+  parseSavedSession,
   saveSession,
   type ConnectionState,
   type SavedPilotSession,
@@ -92,6 +94,39 @@ export function ControllerApp({
 
   const socketRef = useRef<CockpitSocket | null>(null);
   const initializedFormRef = useRef(false);
+
+  // Live cross-tab session sync (Spec US #18): keep open tabs in the same browser synchronized
+  // whenever another tab joins, claims a seat, completes a transfer, or leaves/unlinks.
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== SESSION_STORAGE_KEY) return;
+      const next = event.key === null ? null : parseSavedSession(event.newValue);
+      if (!next) {
+        setSession(null);
+        setSelf(null);
+        setAvailableActions([]);
+        setSelectedGear(null);
+        setUseBrake(false);
+        setSelectedActionId(null);
+        initializedFormRef.current = false;
+        return;
+      }
+      setSession((prev) => {
+        if (prev && prev.pilotId === next.pilotId && prev.token === next.token) {
+          return prev;
+        }
+        initializedFormRef.current = false;
+        return next;
+      });
+      setSelectedGear(null);
+      setUseBrake(false);
+      setSelectedActionId(null);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   // One-time device transfer takeover (/play?transfer=<token>)
   useEffect(() => {
@@ -277,6 +312,7 @@ export function ControllerApp({
             frame.error.code === 'SESSION_TRANSFERRED' ||
             frame.error.code === 'ROOM_RESET' ||
             frame.error.code === 'PILOT_REMOVED' ||
+            frame.error.code === 'PILOT_LEFT' ||
             frame.error.code === 'SAVE_LOADED' ||
             frame.error.code === 'SEAT_RELEASED' ||
             frame.error.code === 'PILOT_ABANDONED')
