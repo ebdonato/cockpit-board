@@ -257,12 +257,21 @@ jobs:
           EOF
           )
 
+          # Tag com sufixo SemVer (ex.: v0.1.0-rc.2) vira pré-release e nunca a "latest";
+          # tag sem sufixo (ex.: v0.1.0) vira release estável e a "latest".
+          if [[ "${VERSION}" == *-* ]]; then
+            RELEASE_FLAGS=(--prerelease --latest=false)
+          else
+            RELEASE_FLAGS=(--prerelease=false --latest)
+          fi
+
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist-release/* --clobber --repo "${GITHUB_REPOSITORY}"
-            gh release edit "${TAG}" --notes "${NOTES}" --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${TAG}" --notes "${NOTES}" "${RELEASE_FLAGS[@]}" --repo "${GITHUB_REPOSITORY}"
           else
             gh release create "${TAG}" dist-release/* \
               --repo "${GITHUB_REPOSITORY}" \
               --title "Cockpit Digital ${TAG}" \
-              --notes "${NOTES}"
+              --notes "${NOTES}" \
+              "${RELEASE_FLAGS[@]}"
           fi
