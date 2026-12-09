@@ -170,7 +170,7 @@ bunx playwright test
 # COCKPIT_BINARY="$(pwd)/../cockpit" bunx playwright test
 ```
 
-A mesma execução inclui `tests/landing-page.spec.ts`, que não precisa do binário: sobe um servidor HTTP estático efêmero com `site/` em `/` e em `/cockpit-board/` (subcaminho do GitHub Pages) e valida a landing page e o manual de regras em navegador real. Para rodar só ela: `bunx playwright test tests/landing-page.spec.ts`.
+A mesma execução inclui `tests/landing-page.spec.ts`, que não precisa do binário: sobe um servidor HTTP estático efêmero com `site/` em `/` e em `/cockpit-board/` (subcaminho do GitHub Pages) e valida a landing page e o manual de regras em navegador real. A única fronteira externa, a API pública do GitHub Releases, é interceptada com `page.route` para cobrir release estável, somente pré-lançamento e falha/rate limit/lista vazia (com detecção de SO emulada). Para rodar só ela: `bunx playwright test tests/landing-page.spec.ts`.
 
 ### Landing page estática (`site/`)
 
@@ -181,6 +181,10 @@ cd site
 python -m http.server 8000   # ou: bunx serve .
 # abra http://localhost:8000/
 ```
+
+`site/js/releases.js` consulta no navegador a API pública de Releases de `ebdonato/cockpit-board`: escolhe a release estável mais recente (ignorando rascunhos e pré-lançamentos — tanto os marcados com a flag `prerelease` quanto tags com sufixo SemVer como `-rc.1`) ou, sem nenhuma estável, o pré-lançamento mais recente com o selo `pré-lançamento`; liga os 5 pacotes, o `SHA256SUMS.txt` e as notas da release e aponta o botão principal para o pacote do SO detectado. Se a API falhar, todos os links continuam levando à página pública de Releases.
+
+O workflow `.github/workflows/pages.yml` publica `site/` no GitHub Pages a cada push na `main` que altere `site/**` (ou o próprio workflow) e por disparo manual, sem compilar nada nem rodar testes.
 
 ### Capturas da landing page (sob demanda)
 

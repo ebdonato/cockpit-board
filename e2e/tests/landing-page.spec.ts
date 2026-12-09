@@ -14,18 +14,156 @@ const CAPTURES = [
   { file: '05-anfitriao-controle-da-corrida.png', width: 1280, caption: 'Anfitrião' },
 ] as const;
 
-/** Coleta erros de console, exceções e respostas/requisições com falha durante o teste. */
+const DOWNLOADS_URL = 'https://github.com/ebdonato/cockpit-board/releases/download';
+
+// Fronteira externa única interceptada nos testes: a API pública do GitHub Releases.
+const RELEASES_API = /^https:\/\/api\.github\.com\/repos\/ebdonato\/cockpit-board\/releases(\?.*)?$/;
+const API_ORIGIN = 'https://api.github.com';
+
+// Nomes dos ativos como o release.yml publica: `cockpit-digital-v<versão>-<alvo>.<ext>` + `SHA256SUMS.txt`.
+const ASSET_SUFFIXES = [
+  'windows-x64.zip',
+  'macos-arm64.zip',
+  'macos-x64.zip',
+  'linux-x64.tar.gz',
+  'linux-arm64.tar.gz',
+] as const;
+type AssetSuffix = (typeof ASSET_SUFFIXES)[number];
+
+const PACKAGE_LINKS: readonly { name: RegExp; suffix: AssetSuffix }[] = [
+  { name: /Windows\s+x64\s+\.zip/, suffix: 'windows-x64.zip' },
+  { name: /macOS\s+Apple Silicon \(ARM64\)\s+\.zip/, suffix: 'macos-arm64.zip' },
+  { name: /macOS\s+Intel \(x64\)\s+\.zip/, suffix: 'macos-x64.zip' },
+  { name: /Linux\s+x64\s+\.tar\.gz/, suffix: 'linux-x64.tar.gz' },
+  { name: /Linux\s+ARM64\s+\.tar\.gz/, suffix: 'linux-arm64.tar.gz' },
+];
+
+interface ReleaseFixture {
+  tag: string;
+  publishedAt: string;
+  prerelease?: boolean;
+  draft?: boolean;
+  /** Pacotes publicados na release; por padrão, os 5 alvos oficiais. */
+  packages?: readonly AssetSuffix[];
+}
+
+/** Monta uma release no formato da API REST do GitHub (`GET /repos/{owner}/{repo}/releases`). */
+function release({ tag, publishedAt, prerelease = false, draft = false, packages = ASSET_SUFFIXES }: ReleaseFixture) {
+  const names = [...packages.map((suffix) => `cockpit-digital-${tag}-${suffix}`), 'SHA256SUMS.txt'];
+  return {
+    tag_name: tag,
+    name: `Cockpit Digital ${tag}`,
+    draft,
+    prerelease,
+    created_at: publishedAt,
+    published_at: draft ? null : publishedAt,
+    html_url: `https://github.com/ebdonato/cockpit-board/releases/tag/${tag}`,
+    assets: names.map((name, index) => ({
+      id: index + 1,
+      name,
+      state: 'uploaded',
+      size: 8_000_000,
+      browser_download_url: `${DOWNLOADS_URL}/${tag}/${name}`,
+    })),
+  };
+}
+
+type ApiResponse = { status: number; body: unknown } | 'network-failure';
+
+/** Responde (ou derruba) as chamadas da página à API pública de Releases do GitHub. */
+async function stubReleasesApi(page: Page, response: ApiResponse): Promise<void> {
+  await page.route(RELEASES_API, (route) =>
+    response === 'network-failure'
+      ? route.abort('internetdisconnected')
+      : route.fulfill({
+          status: response.status,
+          contentType: 'application/json; charset=utf-8',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify(response.body),
+        }),
+  );
+}
+
+interface VisitorDevice {
+  userAgent: string;
+  platform: string;
+  /** `navigator.userAgentData` (Client Hints); `null` simula navegadores sem a API (Firefox/Safari). */
+  userAgentData: { platform: string; mobile: boolean; architecture: string; bitness: string } | null;
+}
+
+const MAC_APPLE_SILICON_CHROME: VisitorDevice = {
+  // No Chrome, o user-agent do Mac diz "Intel" mesmo em Apple Silicon; só os Client Hints revelam `arm`.
+  userAgent:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  platform: 'MacIntel',
+  userAgentData: { platform: 'macOS', mobile: false, architecture: 'arm', bitness: '64' },
+};
+
+const WINDOWS_FIREFOX: VisitorDevice = {
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  platform: 'Win32',
+  userAgentData: null,
+};
+
+const LINUX_FIREFOX: VisitorDevice = {
+  userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  platform: 'Linux x86_64',
+  userAgentData: null,
+};
+
+const LINUX_ARM_CHROME: VisitorDevice = {
+  userAgent: 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  platform: 'Linux aarch64',
+  userAgentData: { platform: 'Linux', mobile: false, architecture: 'arm', bitness: '64' },
+};
+
+/** Emula o navegador/SO do visitante (user-agent, plataforma e Client Hints) antes de qualquer script da página. */
+async function emulateVisitor(page: Page, device: VisitorDevice): Promise<void> {
+  await page.addInitScript((visitor: VisitorDevice) => {
+    const define = (name: string, value: unknown) =>
+      Object.defineProperty(Navigator.prototype, name, { configurable: true, get: () => value });
+    define('userAgent', visitor.userAgent);
+    define('platform', visitor.platform);
+    const hints = visitor.userAgentData;
+    define(
+      'userAgentData',
+      hints && {
+        brands: [{ brand: 'Chromium', version: '131' }],
+        mobile: hints.mobile,
+        platform: hints.platform,
+        getHighEntropyValues: async (keys: string[]) => ({
+          brands: [{ brand: 'Chromium', version: '131' }],
+          mobile: hints.mobile,
+          platform: hints.platform,
+          ...(keys.includes('architecture') ? { architecture: hints.architecture } : {}),
+          ...(keys.includes('bitness') ? { bitness: hints.bitness } : {}),
+        }),
+      },
+    );
+  }, device);
+}
+
+/**
+ * Coleta erros de console, exceções e respostas/requisições com falha durante o teste.
+ * Falhas simuladas da API do GitHub ficam de fora: o próprio navegador as registra no console,
+ * e o que se verifica nesses cenários é a degradação silenciosa da página.
+ */
 function watchPageHealth(page: Page): string[] {
   const problems: string[] = [];
+  const fromGitHubApi = (url: string) => url.startsWith(API_ORIGIN);
   page.on('console', (message) => {
-    if (message.type() === 'error') {
+    if (message.type() === 'error' && !fromGitHubApi(message.location().url)) {
       problems.push(`console.error: ${message.text()}`);
     }
   });
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
-  page.on('requestfailed', (request) => problems.push(`requestfailed: ${request.url()}`));
+  page.on('requestfailed', (request) => {
+    if (!fromGitHubApi(request.url())) {
+      problems.push(`requestfailed: ${request.url()}`);
+    }
+  });
   page.on('response', (response) => {
-    if (response.status() >= 400) {
+    if (response.status() >= 400 && !fromGitHubApi(response.url())) {
       problems.push(`HTTP ${response.status()}: ${response.url()}`);
     }
   });
@@ -51,6 +189,8 @@ for (const basePath of ['/', '/cockpit-board/'] as const) {
         (url) => !url.href.startsWith(new URL(site.baseUrl).origin),
         (route) => route.abort('blockedbyclient'),
       );
+      // Sem release publicada por padrão; cada cenário de release registra a sua resposta por cima desta.
+      await stubReleasesApi(page, { status: 200, body: [] });
       problems = watchPageHealth(page);
     });
 
@@ -175,6 +315,192 @@ for (const basePath of ['/', '/cockpit-board/'] as const) {
       }
       await expect(download.getByRole('link', { name: 'Notas da release' })).toHaveAttribute('href', RELEASES_URL);
       await expect(download.getByRole('link', { name: 'SHA256SUMS.txt' })).toHaveAttribute('href', RELEASES_URL);
+    });
+
+    test('(a) prioriza a release estável mais recente, liga os 5 pacotes, SHA256SUMS.txt e notas e destaca o SO detectado', async ({
+      page,
+    }) => {
+      await emulateVisitor(page, MAC_APPLE_SILICON_CHROME);
+      await stubReleasesApi(page, {
+        status: 200,
+        body: [
+          release({ tag: 'v1.4.0', publishedAt: '2026-11-30T15:00:00Z', draft: true }),
+          // Candidato publicado sem a flag `prerelease` (como o release.yml faz hoje): o sufixo SemVer o denuncia.
+          release({ tag: 'v1.3.0-rc.2', publishedAt: '2026-11-20T15:00:00Z' }),
+          release({ tag: 'v1.3.0-rc.1', publishedAt: '2026-11-10T15:00:00Z', prerelease: true }),
+          release({ tag: 'v1.2.0', publishedAt: '2026-10-05T15:00:00Z' }),
+          release({ tag: 'v1.1.0', publishedAt: '2026-09-01T15:00:00Z' }),
+        ],
+      });
+      await page.goto(site.baseUrl);
+
+      const download = page.getByRole('region', { name: 'Baixar o Cockpit Digital' });
+      await expect(download).toContainText('Versão mais recente: v1.2.0');
+      await expect(download).toContainText('5 de outubro de 2026');
+      await expect(download.getByText('pré-lançamento')).toHaveCount(0);
+
+      const expected: Record<AssetSuffix, string> = {
+        'windows-x64.zip': `${DOWNLOADS_URL}/v1.2.0/cockpit-digital-v1.2.0-windows-x64.zip`,
+        'macos-arm64.zip': `${DOWNLOADS_URL}/v1.2.0/cockpit-digital-v1.2.0-macos-arm64.zip`,
+        'macos-x64.zip': `${DOWNLOADS_URL}/v1.2.0/cockpit-digital-v1.2.0-macos-x64.zip`,
+        'linux-x64.tar.gz': `${DOWNLOADS_URL}/v1.2.0/cockpit-digital-v1.2.0-linux-x64.tar.gz`,
+        'linux-arm64.tar.gz': `${DOWNLOADS_URL}/v1.2.0/cockpit-digital-v1.2.0-linux-arm64.tar.gz`,
+      };
+      for (const target of PACKAGE_LINKS) {
+        await expect(download.getByRole('link', { name: target.name })).toHaveAttribute('href', expected[target.suffix]);
+      }
+      await expect(download.getByRole('link', { name: 'SHA256SUMS.txt' })).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v1.2.0/SHA256SUMS.txt`,
+      );
+      await expect(download.getByRole('link', { name: 'Notas da release' })).toHaveAttribute(
+        'href',
+        'https://github.com/ebdonato/cockpit-board/releases/tag/v1.2.0',
+      );
+      await expect(download.getByRole('link', { name: 'Todas as versões no GitHub' })).toHaveAttribute('href', RELEASES_URL);
+
+      // O SO detectado (macOS em Apple Silicon) é destacado na seção Baixar e no CTA principal do Hero.
+      const recommended = download.getByRole('link', { name: /Recomendado para você/ });
+      await expect(recommended).toHaveCount(1);
+      await expect(recommended).toHaveAccessibleName(/macOS\s+Apple Silicon \(ARM64\)/);
+      const heroCta = page.getByRole('region', { name: 'Cockpit Digital', exact: true }).getByRole('link', { name: /Baixar/ });
+      await expect(heroCta).toHaveAccessibleName(/Baixar para macOS/);
+      await expect(heroCta).toContainText('v1.2.0');
+      await expect(heroCta).toHaveAttribute('href', expected['macos-arm64.zip']);
+    });
+
+    test('(b) sem release estável, exibe o pré-lançamento mais recente com selo, tag e data e liga os pacotes diretos', async ({
+      page,
+    }) => {
+      await emulateVisitor(page, LINUX_FIREFOX);
+      await stubReleasesApi(page, {
+        status: 200,
+        body: [
+          release({ tag: 'v0.2.0-rc.1', publishedAt: '2026-12-20T15:00:00Z', draft: true, prerelease: true }),
+          release({ tag: 'v0.1.0-rc.2', publishedAt: '2026-12-09T15:00:00Z', prerelease: true }),
+          release({ tag: 'v0.1.0-rc.1', publishedAt: '2026-12-01T15:00:00Z', prerelease: true }),
+        ],
+      });
+      await page.goto(site.baseUrl);
+
+      const download = page.getByRole('region', { name: 'Baixar o Cockpit Digital' });
+      await expect(download).toContainText('Versão mais recente: v0.1.0-rc.2');
+      await expect(download.getByText('pré-lançamento', { exact: true })).toBeVisible();
+      await expect(download).toContainText('9 de dezembro de 2026');
+      await expect(download.getByRole('link', { name: /Linux\s+x64\s+\.tar\.gz/ })).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v0.1.0-rc.2/cockpit-digital-v0.1.0-rc.2-linux-x64.tar.gz`,
+      );
+      await expect(download.getByRole('link', { name: /Windows\s+x64\s+\.zip/ })).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v0.1.0-rc.2/cockpit-digital-v0.1.0-rc.2-windows-x64.zip`,
+      );
+      await expect(download.getByRole('link', { name: 'SHA256SUMS.txt' })).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v0.1.0-rc.2/SHA256SUMS.txt`,
+      );
+      await expect(download.getByRole('link', { name: 'Notas da release' })).toHaveAttribute(
+        'href',
+        'https://github.com/ebdonato/cockpit-board/releases/tag/v0.1.0-rc.2',
+      );
+
+      // Sem Client Hints (Firefox), o SO vem do user-agent: Linux x86_64.
+      await expect(download.getByRole('link', { name: /Recomendado para você/ })).toHaveAccessibleName(/Linux\s+x64/);
+      const heroCta = page.getByRole('region', { name: 'Cockpit Digital', exact: true }).getByRole('link', { name: /Baixar/ });
+      await expect(heroCta).toHaveAccessibleName(/Baixar para Linux/);
+      await expect(heroCta).toContainText('pré-lançamento');
+      await expect(heroCta).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v0.1.0-rc.2/cockpit-digital-v0.1.0-rc.2-linux-x64.tar.gz`,
+      );
+    });
+
+    test('(b) tag com sufixo SemVer de pré-lançamento recebe o selo mesmo publicada sem a flag `prerelease`', async ({
+      page,
+    }) => {
+      await emulateVisitor(page, WINDOWS_FIREFOX);
+      // É assim que o release.yml publica hoje o `v0.1.0-rc.1` (sem `--prerelease`).
+      await stubReleasesApi(page, {
+        status: 200,
+        body: [release({ tag: 'v0.1.0-rc.1', publishedAt: '2026-12-09T06:17:09Z' })],
+      });
+      await page.goto(site.baseUrl);
+
+      const download = page.getByRole('region', { name: 'Baixar o Cockpit Digital' });
+      await expect(download).toContainText('Versão mais recente: v0.1.0-rc.1');
+      await expect(download.getByText('pré-lançamento', { exact: true })).toBeVisible();
+      await expect(download.getByRole('link', { name: /Recomendado para você/ })).toHaveAccessibleName(/Windows\s+x64/);
+      const heroCta = page.getByRole('region', { name: 'Cockpit Digital', exact: true }).getByRole('link', { name: /Baixar/ });
+      await expect(heroCta).toHaveAccessibleName(/Baixar para Windows/);
+      await expect(heroCta).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v0.1.0-rc.1/cockpit-digital-v0.1.0-rc.1-windows-x64.zip`,
+      );
+    });
+
+    for (const [failure, response] of [
+      ['falha de rede', 'network-failure'],
+      ['rate limit (HTTP 403)', { status: 403, body: { message: 'API rate limit exceeded for 0.0.0.0.' } }],
+      ['erro do servidor (HTTP 500)', { status: 500, body: { message: 'Server Error' } }],
+      ['lista vazia', { status: 200, body: [] }],
+      ['somente rascunhos', { status: 200, body: [release({ tag: 'v1.0.0', publishedAt: '2026-12-01T15:00:00Z', draft: true })] }],
+      ['release sem os pacotes', { status: 200, body: [release({ tag: 'v1.0.0', publishedAt: '2026-12-01T15:00:00Z', packages: [] })] }],
+    ] as const satisfies readonly (readonly [string, ApiResponse])[]) {
+      test(`(c) ${failure} degrada silenciosamente para a página pública de Releases`, async ({ page }) => {
+        await emulateVisitor(page, MAC_APPLE_SILICON_CHROME);
+        await stubReleasesApi(page, response);
+        const apiCalled = page.waitForRequest(RELEASES_API);
+        await page.goto(site.baseUrl);
+        await apiCalled;
+
+        const heroCta = page.getByRole('region', { name: 'Cockpit Digital', exact: true }).getByRole('link', { name: /Baixar/ });
+        const download = page.getByRole('region', { name: 'Baixar o Cockpit Digital' });
+        // O SO detectado continua destacado (sinal útil mesmo sem a API), mas todo link leva à página de Releases.
+        await expect(download.getByRole('link', { name: /Recomendado para você/ })).toHaveAccessibleName(
+          /macOS\s+Apple Silicon/,
+        );
+        await expect(heroCta).toHaveAttribute('href', RELEASES_URL);
+        await expect(heroCta).toHaveAccessibleName(/Baixar o Cockpit Digital/);
+        for (const target of PACKAGE_LINKS) {
+          await expect(download.getByRole('link', { name: target.name })).toHaveAttribute('href', RELEASES_URL);
+        }
+        await expect(download.getByRole('link', { name: 'Notas da release' })).toHaveAttribute('href', RELEASES_URL);
+        await expect(download.getByRole('link', { name: 'SHA256SUMS.txt' })).toHaveAttribute('href', RELEASES_URL);
+        await expect(download.getByRole('link', { name: 'página de Releases no GitHub' })).toHaveAttribute(
+          'href',
+          RELEASES_URL,
+        );
+        await expect(download.getByText('pré-lançamento')).toHaveCount(0);
+      });
+    }
+
+    test('(c) pacote do SO detectado ausente na release: só esse alvo e o CTA principal caem para a página de Releases', async ({
+      page,
+    }) => {
+      await emulateVisitor(page, LINUX_ARM_CHROME);
+      await stubReleasesApi(page, {
+        status: 200,
+        body: [
+          release({
+            tag: 'v1.0.0',
+            publishedAt: '2026-12-01T15:00:00Z',
+            packages: ['windows-x64.zip', 'macos-arm64.zip', 'macos-x64.zip', 'linux-x64.tar.gz'],
+          }),
+        ],
+      });
+      await page.goto(site.baseUrl);
+
+      const download = page.getByRole('region', { name: 'Baixar o Cockpit Digital' });
+      await expect(download).toContainText('Versão mais recente: v1.0.0');
+      await expect(download.getByRole('link', { name: /Linux\s+x64\s+\.tar\.gz/ })).toHaveAttribute(
+        'href',
+        `${DOWNLOADS_URL}/v1.0.0/cockpit-digital-v1.0.0-linux-x64.tar.gz`,
+      );
+      const linuxArm = download.getByRole('link', { name: /Linux\s+ARM64\s+\.tar\.gz/ });
+      await expect(linuxArm).toHaveAccessibleName(/Recomendado para você/);
+      await expect(linuxArm).toHaveAttribute('href', RELEASES_URL);
+      const heroCta = page.getByRole('region', { name: 'Cockpit Digital', exact: true }).getByRole('link', { name: /Baixar/ });
+      await expect(heroCta).toHaveAttribute('href', RELEASES_URL);
     });
 
     test('bloco "Primeiro uso — binários sem assinatura" expande com orientações para Windows, macOS e Linux', async ({
