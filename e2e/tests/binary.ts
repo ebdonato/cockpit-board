@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface RunningBinary {
   port: number;
@@ -38,7 +39,8 @@ function resolveBinaryPath(): string {
     }
     return fromEnv;
   }
-  const repoRoot = resolve(__dirname, '..', '..');
+  // e2e/package.json is "type": "module" → no __dirname; resolve from this module's URL.
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const candidate = join(repoRoot, process.platform === 'win32' ? 'cockpit.exe' : 'cockpit');
   if (!existsSync(candidate)) {
     throw new Error(
@@ -48,22 +50,30 @@ function resolveBinaryPath(): string {
   return candidate;
 }
 
-export async function startRealCockpitBinary(): Promise<RunningBinary> {
+export interface StartOptions {
+  /** Porta TCP fixa (padrão: porta livre aleatória). */
+  port?: number;
+  /** IPv4 anunciado no QR Code da LAN (`--advertise-ip`), para URLs determinísticas. */
+  advertiseIp?: string;
+}
+
+export async function startRealCockpitBinary(options: StartOptions = {}): Promise<RunningBinary> {
   const binaryPath = resolveBinaryPath();
-  const port = await pickFreePort();
+  const port = options.port ?? (await pickFreePort());
   const dataDir = mkdtempSync(join(tmpdir(), 'cockpit-e2e-'));
   const baseUrl = `http://localhost:${port}`;
   const spectatorUrl = `http://espectador.lan:${port}`;
 
+  const args = ['--no-open', '--port', String(port), '--bind', '127.0.0.1', '--data-dir', dataDir];
+  if (options.advertiseIp) {
+    args.push('--advertise-ip', options.advertiseIp);
+  }
+
   let logs = '';
-  const child: ChildProcess = spawn(
-    binaryPath,
-    ['--no-open', '--port', String(port), '--bind', '127.0.0.1', '--data-dir', dataDir],
-    {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    },
-  );
+  const child: ChildProcess = spawn(binaryPath, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
   child.stdout?.on('data', (chunk) => {
     logs += chunk.toString();
   });

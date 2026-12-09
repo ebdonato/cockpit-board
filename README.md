@@ -170,6 +170,21 @@ bunx playwright test
 # COCKPIT_BINARY="$(pwd)/../cockpit" bunx playwright test
 ```
 
+### Capturas da landing page (sob demanda)
+
+Regera as 5 capturas PNG reais usadas pelo site estático em `site/img/capturas/` executando o binário compilado (diretório de dados temporário, sem abrir navegador). Não faz parte de `bunx playwright test` nem do CI — rode sempre que a interface mudar e versione os PNGs resultantes.
+
+```bash
+# Após `bun run build` em web/ e `go build` do executável (o binário na raiz do repositório
+# é usado por padrão; COCKPIT_BINARY também é aceito):
+cd e2e
+bun run screenshots
+```
+
+- Estados determinísticos: os **Pilotos** entram no Lobby pelo celular e a corrida é encenada a partir de **Arquivos de Partida** escritos à mão em `e2e/screenshots/fixtures/*.partida.json` (a **Pista** Interlagos oficial de `tracks/` é embutida na hora do carregamento).
+- O QR Code anuncia sempre `http://192.168.0.42:8080/play` (`--advertise-ip` + porta fixa). Se a porta `8080` estiver ocupada, defina `COCKPIT_SCREENSHOT_PORT`.
+- O diretório de dados temporário real (que contém o nome do usuário do sistema) é substituído por um caminho neutro nas telas do **Anfitrião**.
+
 ---
 
 ## Documentação do repositório

@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "savedAt": "2026-12-09T20:00:00Z",
+  "settings": {
+    "totalLaps": 7,
+    "weatherDeck": { "sun": 6, "rain": 6 },
+    "maxTurnAngleDeg": 60,
+    "turnOrder": "fixed",
+    "finishRule": "all_finish"
+  },
+  "state": {
+    "phase": "racing",
+    "subphase": "",
+    "round": 4,
+    "turnOrder": ["piloto-nelson", "piloto-ayrton", "piloto-emerson", "piloto-rubens"],
+    "activeIndex": 1,
+    "restartCount": 0,
+    "restartWindowOpen": false,
+    "weather": {
+      "inPlayDeck": ["sun", "rain", "sun", "rain", "sun", "rain", "sun", "rain", "sun", "rain"],
+      "currentWeather": "sun",
+      "activeWeatherPoint": 3,
+      "triggerLap": 3
+    },
+    "cars": [
+      {
+        "pilotId": "piloto-nelson",
+        "name": "Nelson",
+        "color": "yellow",
+        "gridPosition": 2,
+        "q": -2,
+        "r": -9,
+        "direction": 3,
+        "gear": 4,
+        "status": "racing",
+        "tireType": "slick",
+        "wear": { "suspension": 1, "tires": 2, "spoiler": 0, "brakes": 1 },
+        "reserveCar": true,
+        "lap": 2,
+        "started": true,
+        "maxSectorReached": 0,
+        "lastLaunchRoll": [6, 5]
+      },
+      {
+        "pilotId": "piloto-ayrton",
+        "name": "Ayrton",
+        "color": "red",
+        "gridPosition": 1,
+        "q": 1,
+        "r": -10,
+        "direction": 3,
+        "gear": 4,
+        "status": "racing",
+        "tireType": "slick",
+        "wear": { "suspension": 2, "tires": 3, "spoiler": 1, "brakes": 1 },
+        "reserveCar": true,
+        "lap": 2,
+        "started": true,
+        "maxSectorReached": 0,
+        "lastLaunchRoll": [5, 4]
+      },
+      {
+        "pilotId": "piloto-emerson",
+        "name": "Emerson",
+        "color": "blue",
+        "gridPosition": 3,
+        "q": 2,
+        "r": -11,
+        "direction": 3,
+        "gear": 3,
+        "status": "racing",
+        "tireType": "rain",
+        "wear": { "suspension": 0, "tires": 1, "spoiler": 0, "brakes": 0 },
+        "reserveCar": true,
+        "lap": 2,
+        "started": true,
+        "maxSectorReached": 0,
+        "lastLaunchRoll": [4, 4]
+      },
+      {
+        "pilotId": "piloto-rubens",
+        "name": "Rubens",
+        "color": "green",
+        "gridPosition": 4,
+        "q": 4,
+        "r": -9,
+        "direction": 3,
+        "gear": 3,
+        "status": "racing",
+        "tireType": "slick",
+        "wear": { "suspension": 1, "tires": 1, "spoiler": 0, "brakes": 0 },
+        "reserveCar": true,
+        "lap": 2,
+        "started": true,
+        "maxSectorReached": 0,
+        "lastLaunchRoll": [3, 4]
+      }
+    ],
+    "finishOrder": [],
+    "abandonOrder": []
+  },
+  "events": [
+    {
+      "type": "race_started",
+      "gridOrder": ["piloto-ayrton", "piloto-nelson", "piloto-emerson", "piloto-rubens"],
+      "sunCount": 5,
+      "rainCount": 5
+    },
+    { "type": "tire_chosen", "pilotId": "piloto-ayrton", "tireType": "slick" },
+    { "type": "tire_chosen", "pilotId": "piloto-nelson", "tireType": "slick" },
+    { "type": "tire_chosen", "pilotId": "piloto-emerson", "tireType": "rain" },
+    { "type": "tire_chosen", "pilotId": "piloto-rubens", "tireType": "slick" },
+    {
+      "type": "weather_routine",
+      "weather": "sun",
+      "activeWeatherPoint": 3,
+      "triggerLap": 1,
+      "sunCount": 5,
+      "rainCount": 5,
+      "initial": true
+    }
+  ]
+}
