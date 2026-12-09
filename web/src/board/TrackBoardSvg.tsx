@@ -69,30 +69,37 @@ const INTENT_TONE_COLORS: Record<BoardIntentPreview['tone'], string> = {
   danger: '#ef4444',
 };
 
+const CAR_BODY_PATH = 'M -12,-5.5 L 2,-5.2 L 13.5,-1.6 L 13.5,1.6 L 2,5.2 L -12,5.5 Z';
+const CAR_FRONT_WING_PATH = 'M 10.5,-7.6 L 14.2,-6.5 L 14.2,6.5 L 10.5,7.6 L 9.4,5.5 L 9.4,-5.5 Z';
+/** Light halo drawn behind every car so any Equipe color stays visible on the asphalt. */
+const CAR_CONTRAST_OUTLINE = '#f8fafc';
+/** Dark edge between the halo and the body, so light Equipes (Branco) keep a defined silhouette. */
+const CAR_EDGE = '#0f172a';
+
 export function CarChassisSvg({ colorHex, isGhost = false }: { colorHex: string; isGhost?: boolean }) {
-  const stroke = isGhost ? '#ffffff' : colorHex === '#f8fafc' ? '#0f172a' : '#ffffff';
+  const noseTip = colorHex === '#f8fafc' ? CAR_EDGE : '#ffffff';
   return (
     <>
       {!isGhost && <ellipse cx={0} cy={2} rx={14} ry={8.5} fill="rgba(0,0,0,0.45)" />}
+      <g
+        data-car-outline="contrast"
+        fill={CAR_CONTRAST_OUTLINE}
+        stroke={CAR_CONTRAST_OUTLINE}
+        strokeWidth={3}
+        strokeLinejoin="round"
+      >
+        <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} />
+        <path d={CAR_BODY_PATH} />
+        <path d={CAR_FRONT_WING_PATH} />
+      </g>
       <rect x={-12} y={-8.5} width={6.5} height={3.2} rx={1.2} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
       <rect x={-12} y={5.3} width={6.5} height={3.2} rx={1.2} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
       <rect x={4} y={-8.2} width={5.8} height={2.8} rx={1.1} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
       <rect x={4} y={5.4} width={5.8} height={2.8} rx={1.1} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
-      <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} fill={colorHex} stroke={stroke} strokeWidth={1} />
-      <path
-        d="M -12,-5.5 L 2,-5.2 L 13.5,-1.6 L 13.5,1.6 L 2,5.2 L -12,5.5 Z"
-        fill={colorHex}
-        stroke={stroke}
-        strokeWidth={1.4}
-        strokeLinejoin="round"
-      />
-      <path
-        d="M 10.5,-7.6 L 14.2,-6.5 L 14.2,6.5 L 10.5,7.6 L 9.4,5.5 L 9.4,-5.5 Z"
-        fill={colorHex}
-        stroke={stroke}
-        strokeWidth={1.1}
-      />
-      <polygon points="11.8,-1.8 15.2,0 11.8,1.8" fill={stroke} opacity={0.95} />
+      <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.8} />
+      <path d={CAR_BODY_PATH} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.9} strokeLinejoin="round" />
+      <path d={CAR_FRONT_WING_PATH} fill={colorHex} stroke={CAR_EDGE} strokeWidth={0.8} />
+      <polygon points="11.8,-1.8 15.2,0 11.8,1.8" fill={noseTip} opacity={0.95} />
     </>
   );
 }
