@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "non-html-entry",
+  "name": "Entrada JS",
+  "version": "1.0.0",
+  "protocolVersion": 1,
+  "slots": {
+    "controller": {
+      "entry": "app.js"
+    }
+  }
+}

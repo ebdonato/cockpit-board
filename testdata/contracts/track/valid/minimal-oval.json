@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "oval-teste",
+  "name": "Oval de Teste",
+  "version": "1.0.0",
+  "orientation": "flat-top",
+  "defaultLaps": 7,
+  "restartCutoffWeatherPoint": 2,
+  "cells": [
+    { "q": 0, "r": 0, "surface": "track" },
+    { "q": 1, "r": 0, "surface": "track" },
+    { "q": 2, "r": 0, "surface": "track" },
+    { "q": 3, "r": 0, "surface": "track" },
+    { "q": 4, "r": 0, "surface": "track" },
+    { "q": 5, "r": 0, "surface": "track" },
+    { "q": 6, "r": 0, "surface": "track" },
+    { "q": 7, "r": 0, "surface": "track" },
+    { "q": 7, "r": 1, "surface": "track" },
+    { "q": 7, "r": 2, "surface": "track" },
+    { "q": 6, "r": 3, "surface": "track" },
+    { "q": 5, "r": 4, "surface": "track" },
+    { "q": 4, "r": 4, "surface": "track" },
+    { "q": 3, "r": 4, "surface": "track", "oil": true },
+    { "q": 2, "r": 4, "surface": "track" },
+    { "q": 1, "r": 4, "surface": "track" },
+    { "q": 0, "r": 4, "surface": "track" },
+    { "q": -1, "r": 4, "surface": "track" },
+    { "q": -1, "r": 3, "surface": "track" },
+    { "q": -1, "r": 2, "surface": "track" },
+    { "q": -1, "r": 1, "surface": "track" },
+    { "q": 2, "r": -1, "surface": "pit" },
+    { "q": 3, "r": -1, "surface": "pit" },
+    { "q": 4, "r": -1, "surface": "pit" },
+    { "q": 5, "r": -1, "surface": "pit" },
+    { "q": 6, "r": -1, "surface": "pit" }
+  ],
+  "barriers": [
+    { "a": { "q": 3, "r": -1 }, "b": { "q": 2, "r": 0 } },
+    { "a": { "q": 3, "r": -1 }, "b": { "q": 3, "r": 0 } },
+    { "a": { "q": 4, "r": -1 }, "b": { "q": 3, "r": 0 } },
+    { "a": { "q": 4, "r": -1 }, "b": { "q": 4, "r": 0 } },
+    { "a": { "q": 5, "r": -1 }, "b": { "q": 4, "r": 0 } },
+    { "a": { "q": 5, "r": -1 }, "b": { "q": 5, "r": 0 } }
+  ],
+  "finishEdges": [
+    { "from": { "q": 4, "r": 0 }, "to": { "q": 5, "r": 0 } },
+    { "from": { "q": 4, "r": -1 }, "to": { "q": 5, "r": -1 } }
+  ],
+  "grid": [
+    { "position": 1, "q": 4, "r": 0, "direction": 0 },
+    { "position": 2, "q": 3, "r": 0, "direction": 0 },
+    { "position": 3, "q": 2, "r": 0, "direction": 0 },
+    { "position": 4, "q": 1, "r": 0, "direction": 0 },
+    { "position": 5, "q": 0, "r": 0, "direction": 0 },
+    { "position": 6, "q": -1, "r": 1, "direction": 5 }
+  ],
+  "weatherPoints": [
+    { "number": 1, "hexes": [{ "q": 6, "r": 0 }] },
+    { "number": 2, "hexes": [{ "q": 7, "r": 2 }] },
+    { "number": 3, "hexes": [{ "q": 4, "r": 4 }] },
+    { "number": 4, "hexes": [{ "q": 1, "r": 4 }] },
+    { "number": 5, "hexes": [{ "q": -1, "r": 3 }] },
+    { "number": 6, "hexes": [{ "q": 1, "r": 0 }] }
+  ]
+}

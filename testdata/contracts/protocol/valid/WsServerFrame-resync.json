@@ -1,0 +1,16 @@
+{
+  "type": "resync",
+  "currentSeq": 12,
+  "oldestSeq": 1,
+  "truncated": false,
+  "transitions": [
+    {
+      "seq": 11,
+      "events": [{ "type": "race_paused" }]
+    },
+    {
+      "seq": 12,
+      "events": [{ "type": "race_resumed", "phase": "racing" }]
+    }
+  ]
+}

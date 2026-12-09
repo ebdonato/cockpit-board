@@ -1,0 +1,23 @@
+# Go build outputs
+/cockpit
+/cockpit.exe
+*.test
+*.out
+coverage.txt
+
+# Frontend dependencies & Vite build outputs (preserve placeholder.txt for clean go test)
+web/node_modules/
+web/dist/*
+!web/dist/placeholder.txt
+
+# Playwright E2E dependencies & reports
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
+
+# Local runtime files
+autosave.save.json
+*.save.json
+!testdata/contracts/save/**/*.save.json
+.DS_Store
+Thumbs.db

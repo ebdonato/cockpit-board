@@ -1,0 +1,7 @@
+{
+  "totalLaps": 10,
+  "weatherDeck": { "sun": 8, "rain": 4 },
+  "maxTurnAngleDeg": 120,
+  "turnOrder": "dynamic",
+  "finishRule": "first_crosses"
+}

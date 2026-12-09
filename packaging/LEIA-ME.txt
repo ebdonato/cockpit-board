@@ -1,0 +1,24 @@
+Cockpit Digital (Modo Fórmula 1) — Guia Rápido
+================================================
+
+Como abrir
+----------
+1. Extraia este arquivo para uma pasta de sua preferência.
+2. Execute o programa (`cockpit.exe` no Windows ou `./cockpit` no macOS/Linux).
+3. O Tabuleiro abrirá automaticamente no navegador em `http://localhost:8080/`.
+4. Cada Piloto escaneia o QR code no Tabuleiro pelo navegador do celular para abrir o Painel de Controle (na mesma rede Wi-Fi, sem instalar aplicativo).
+
+Primeiro aviso de segurança (binário sem assinatura digital na v1)
+------------------------------------------------------------------
+- Windows (SmartScreen): clique em "Mais informações" e depois em "Executar assim mesmo".
+- macOS (Gatekeeper): clique com o botão direito em `cockpit` → "Abrir", ou abra Ajustes do Sistema → Privacidade e Segurança → "Abrir Mesmo Assim". Pelo terminal, você também pode remover a quarentena com:
+    xattr -d com.apple.quarantine ./cockpit
+- Linux: dê permissão de execução (se necessário) e execute pelo terminal:
+    chmod +x ./cockpit && ./cockpit
+
+Dicas úteis
+-----------
+- Pistas extras (`*.track.json`) podem ser colocadas em uma pasta `tracks/` ao lado do executável ou enviadas pelo menu do Anfitrião.
+- Pacotes de interface alternativos podem ser colocados em `uis/<nome>/`.
+- Use `--help` no terminal para opções de porta, IP anunciado e diretório de dados.
+- Confira a integridade do download comparando o hash SHA-256 com o arquivo `SHA256SUMS.txt` da release.

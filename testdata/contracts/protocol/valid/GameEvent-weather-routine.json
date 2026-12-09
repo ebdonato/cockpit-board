@@ -1,0 +1,9 @@
+{
+  "type": "weather_routine",
+  "weather": "rain",
+  "activeWeatherPoint": 4,
+  "triggerLap": 1,
+  "sunCount": 5,
+  "rainCount": 5,
+  "initial": true
+}

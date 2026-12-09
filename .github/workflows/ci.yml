@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Go, Contratos, Web & Playwright E2E (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go tests with race detector (incl. JSON Schema & JCS parity)
+        run: go test -race -count=1 ./...
+
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+
+      - name: Web TypeScript typecheck
+        working-directory: web
+        run: bun run typecheck
+
+      - name: Web Vitest suite (incl. JSON Schema & JCS parity)
+        working-directory: web
+        run: bun run test
+
+      - name: Build official MPA bundle
+        working-directory: web
+        run: bun run build
+
+      - name: Build single-file Linux binary (CGO_ENABLED=0)
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w -X main.version=ci" -o ./cockpit ./cmd/cockpit
+          chmod +x ./cockpit
+
+      - name: Smoke test compiled Linux binary
+        run: go run ./tools/smoketest --binary ./cockpit --expected-version ci
+
+      - name: Install Playwright E2E dependencies & Chromium
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E against real compiled binary
+        working-directory: e2e
+        env:
+          COCKPIT_BINARY: ${{ github.workspace }}/cockpit
+        run: bunx playwright test
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7
+
+  multiplatform-smoke:
+    name: Smoke Test (${{ matrix.target }})
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-latest
+            goos: windows
+            goarch: amd64
+            binary: cockpit.exe
+          - target: macos-arm64
+            os: macos-latest
+            goos: darwin
+            goarch: arm64
+            binary: cockpit
+          - target: linux-x64
+            os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            binary: cockpit
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build official MPA bundle
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Build real binary (${{ matrix.target }})
+        shell: bash
+        run: |
+          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
+            go build -trimpath -ldflags "-s -w -X main.version=ci" -o "./${{ matrix.binary }}" ./cmd/cockpit
+
+      - name: Run real-binary smoke test (${{ matrix.target }})
+        shell: bash
+        run: go run ./tools/smoketest --binary "./${{ matrix.binary }}" --expected-version ci
