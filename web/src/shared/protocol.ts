@@ -1,4 +1,14 @@
-export type CarColor = 'blue' | 'red' | 'yellow' | 'green' | 'orange' | 'white';
+export type CarColor =
+  | 'blue'
+  | 'red'
+  | 'yellow'
+  | 'green'
+  | 'orange'
+  | 'white'
+  | 'black'
+  | 'purple'
+  | 'pink'
+  | 'brown';
 
 export type RoomPhase =
   | 'lobby'

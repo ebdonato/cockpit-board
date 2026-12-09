@@ -915,7 +915,7 @@ func (r *Room) JoinPilot(rawName, color string) (JoinResult, error) {
 		return JoinResult{}, err
 	}
 	if !isValidCarColor(color) {
-		return JoinResult{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das Equipes oficiais.")
+		return JoinResult{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das 10 Equipes oficiais.")
 	}
 
 	token, err := randomHexToken(32)
@@ -1007,7 +1007,7 @@ func (r *Room) UpdatePilotProfile(token string, patch ProfilePatch) (PilotSummar
 		}
 	}
 	if patch.Color != nil && !isValidCarColor(*patch.Color) {
-		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das Equipes oficiais.")
+		return PilotSummary{}, newDomainError(http.StatusBadRequest, "INVALID_COLOR", "Equipe inválida. Escolha uma das 10 Equipes oficiais.")
 	}
 
 	r.mu.Lock()

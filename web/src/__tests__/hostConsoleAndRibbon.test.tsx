@@ -325,6 +325,37 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
     await waitFor(() => expect(called).toContain('POST /api/v1/host/new-race'));
   });
 
+  it('shows the four new Equipes in the Anfitrião console pilot list', async () => {
+    const room: RoomSnapshot = {
+      ...makeRoom(null),
+      pilots: [
+        { id: 'pilot-1', name: 'Jim', color: 'black', connected: true, seatClaimed: true },
+        { id: 'pilot-2', name: 'Graham', color: 'purple', connected: true, seatClaimed: true },
+        { id: 'pilot-3', name: 'Jackie', color: 'pink', connected: true, seatClaimed: true },
+        { id: 'pilot-4', name: 'Jochen', color: 'brown', connected: false, seatClaimed: true },
+      ],
+    };
+    const localFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/info')) return new Response(JSON.stringify(makeInfo(true)), { status: 200 });
+      if (url.includes('/api/v1/events')) return new Response(JSON.stringify(sampleEvents), { status: 200 });
+      return new Response(JSON.stringify(room), { status: 200 });
+    });
+
+    render(
+      <HostApp
+        client={new CockpitClient({ fetchImpl: localFetch as unknown as typeof fetch })}
+        wsUrl="ws://localhost:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    expect(await screen.findByText('Jim · Lutus')).toBeInTheDocument();
+    expect(screen.getByText('Graham · Purple Cow')).toBeInTheDocument();
+    expect(screen.getByText('Jackie · Maria Chave')).toBeInTheDocument();
+    expect(screen.getByText('Jochen · Alpino')).toBeInTheDocument();
+  });
+
   it('guards /host console cleanly on LAN and renders full console on localhost', async () => {
     // 1. LAN access -> friendly PT-BR loopback guard, NO controls
     const lanFetch = vi.fn(async (input: RequestInfo | URL) => {

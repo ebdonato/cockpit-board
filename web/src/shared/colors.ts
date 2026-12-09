@@ -20,7 +20,11 @@ export const CAR_COLORS: readonly CarColorSpec[] = [
   { id: 'blue', team: 'Willano', colorName: 'Azul', hex: '#2563eb', text: '#ffffff' },
   { id: 'yellow', team: 'Renoude', colorName: 'Amarelo', hex: '#eab308', text: '#0f172a' },
   { id: 'orange', team: 'Mequiloren', colorName: 'Laranja', hex: '#ea580c', text: '#ffffff' },
+  { id: 'black', team: 'Lutus', colorName: 'Preto', hex: '#18181b', text: '#ffffff' },
   { id: 'white', team: 'Raza', colorName: 'Branco', hex: '#f8fafc', text: '#0f172a' },
+  { id: 'purple', team: 'Purple Cow', colorName: 'Roxo', hex: '#7c3aed', text: '#ffffff' },
+  { id: 'pink', team: 'Maria Chave', colorName: 'Rosa', hex: '#ec4899', text: '#ffffff' },
+  { id: 'brown', team: 'Alpino', colorName: 'Marrom', hex: '#92400e', text: '#ffffff' },
   { id: 'green', team: 'Jaguatirica', colorName: 'Verde', hex: '#16a34a', text: '#ffffff' },
 ] as const;
 
