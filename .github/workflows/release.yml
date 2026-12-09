@@ -208,7 +208,12 @@ jobs:
           ARCHIVE="dist-release/cockpit-digital-v${VERSION}-${TARGET}.${EXT}"
           mkdir -p extracted
           if [[ "${EXT}" == "zip" ]]; then
-            unzip -q "${ARCHIVE}" -d extracted
+            # O runner Windows não garante `unzip` no Git Bash; o Expand-Archive do PowerShell sempre existe.
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -q "${ARCHIVE}" -d extracted
+            else
+              pwsh -NoProfile -Command "Expand-Archive -LiteralPath '${ARCHIVE}' -DestinationPath 'extracted' -Force"
+            fi
           else
             tar -xzf "${ARCHIVE}" -C extracted
           fi
