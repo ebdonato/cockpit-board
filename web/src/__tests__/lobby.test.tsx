@@ -12,6 +12,7 @@ import type {
   TrackDefinition,
   WsServerFrame,
 } from '../shared/protocol';
+import { NEW_EQUIPE_PILOTS } from './fixtures/newEquipePilots';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
 const interlagosTrack = JSON.parse(
@@ -105,12 +106,7 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
 
   it('shows the four new Equipes in the Tabuleiro pilot list as "Piloto · Equipe"', async () => {
     const room = makeRoom({
-      pilots: [
-        { id: 'pilot-1', name: 'Jim', color: 'black', connected: true, seatClaimed: true },
-        { id: 'pilot-2', name: 'Graham', color: 'purple', connected: true, seatClaimed: true },
-        { id: 'pilot-3', name: 'Jackie', color: 'pink', connected: true, seatClaimed: true },
-        { id: 'pilot-4', name: 'Jochen', color: 'brown', connected: true, seatClaimed: true },
-      ],
+      pilots: NEW_EQUIPE_PILOTS,
     });
     const client = new CockpitClient({
       fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
@@ -140,6 +136,36 @@ describe('Tabuleiro (BoardApp) Lobby & Host Guard', () => {
     expect(screen.getAllByText('Graham · Purple Cow').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Jackie · Maria Chave').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Jochen · Alpino').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('invites Pilotos to scan the QR code and pick their name and Equipe when the Lobby is empty', async () => {
+    const client = new CockpitClient({
+      fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/info')) {
+          return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
+        }
+        if (url.endsWith('/api/v1/track')) {
+          return new Response(
+            JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify(makeRoom({ pilots: [] })), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+
+    render(
+      <BoardApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Escaneie o QR code ao lado para escolher seu nome e Equipe\./),
+    ).toBeInTheDocument();
   });
 
   it('shows QR code, LAN URL, live SVG board, rules and pilots with status, and hides host controls on LAN', async () => {

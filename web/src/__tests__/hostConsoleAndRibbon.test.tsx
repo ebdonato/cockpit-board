@@ -14,6 +14,7 @@ import type {
   TrackDefinition,
   WsServerFrame,
 } from '../shared/protocol';
+import { NEW_EQUIPE_PILOTS } from './fixtures/newEquipePilots';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
 const interlagosTrack = JSON.parse(
@@ -328,12 +329,7 @@ describe('Tabuleiro (LAN vs localhost) e Tela Dedicada do Anfitrião (/host)', (
   it('shows the four new Equipes in the Anfitrião console pilot list', async () => {
     const room: RoomSnapshot = {
       ...makeRoom(null),
-      pilots: [
-        { id: 'pilot-1', name: 'Jim', color: 'black', connected: true, seatClaimed: true },
-        { id: 'pilot-2', name: 'Graham', color: 'purple', connected: true, seatClaimed: true },
-        { id: 'pilot-3', name: 'Jackie', color: 'pink', connected: true, seatClaimed: true },
-        { id: 'pilot-4', name: 'Jochen', color: 'brown', connected: false, seatClaimed: true },
-      ],
+      pilots: NEW_EQUIPE_PILOTS,
     };
     const localFetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

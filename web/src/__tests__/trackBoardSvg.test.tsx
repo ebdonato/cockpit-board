@@ -163,6 +163,19 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     }
   });
 
+  it('paints each car nose tip in its Equipe contrast color, dark on the Branco car', () => {
+    const cars: BoardCarRender[] = [
+      { id: 'pilot-white', name: 'Ayrton', color: 'white', position: 1, q: 6, r: -11, direction: 3, gear: 1, status: 'racing' },
+      { id: 'pilot-red', name: 'Alain', color: 'red', position: 2, q: 6, r: -9, direction: 3, gear: 0, status: 'racing' },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={cars} />);
+
+    const nose = (id: string) => container.querySelector(`[data-car-id="${id}"] [data-car-nose]`)?.getAttribute('fill');
+    expect(nose('pilot-white')).toBe('#0f172a');
+    expect(nose('pilot-red')).toBe('#ffffff');
+  });
+
   it('draws the intention preview ghost car with the same contrast outline', () => {
     const { container } = render(
       <TrackBoardSvg
