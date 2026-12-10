@@ -22,8 +22,10 @@ type svgShapeKind int
 
 const (
 	shapeRect svgShapeKind = iota
-	shapePolygon
 	shapeCircle
+	// shapePath is any outline made of closed polylines: a <path> or a <polygon>
+	// (a polygon is a path with a single subpath).
+	shapePath
 )
 
 type svgShape struct {
@@ -31,13 +33,14 @@ type svgShape struct {
 	X, Y, W, H  float64
 	RX, RY      float64
 	CX, CY, R   float64
-	Points      [][2]float64
+	Subpaths    [][][2]float64
+	EvenOdd     bool
 	Fill        *color.NRGBA
 	Stroke      *color.NRGBA
 	StrokeWidth float64
 }
 
-// RenderSVGToRGBA parses a geometric SVG (rect, polygon, circle) and renders it to
+// RenderSVGToRGBA parses a geometric SVG (rect, polygon, circle, path) and renders it to
 // an anti-aliased size x size RGBA image using 4x4 supersampling.
 func RenderSVGToRGBA(svgBytes []byte, size int) (*image.RGBA, error) {
 	if size <= 0 {
@@ -127,8 +130,8 @@ func pointInShapeFill(sh *svgShape, x, y float64) bool {
 		dx := x - sh.CX
 		dy := y - sh.CY
 		return dx*dx+dy*dy <= sh.R*sh.R
-	case shapePolygon:
-		return pointInPolygon(x, y, sh.Points)
+	case shapePath:
+		return pointInPath(x, y, sh.Subpaths, sh.EvenOdd)
 	default:
 		return false
 	}
@@ -143,16 +146,19 @@ func pointInShapeStroke(sh *svgShape, x, y float64) bool {
 	case shapeCircle:
 		d := math.Abs(math.Hypot(x-sh.CX, y-sh.CY) - sh.R)
 		return d <= half
-	case shapePolygon:
-		n := len(sh.Points)
-		if n < 2 {
-			return false
-		}
-		for i := 0; i < n; i++ {
-			a := sh.Points[i]
-			b := sh.Points[(i+1)%n]
-			if distPointToSegment(x, y, a[0], a[1], b[0], b[1]) <= half {
-				return true
+	case shapePath:
+		// Only <polygon> reaches here: parseSVG rejects stroke on <path>.
+		for _, pts := range sh.Subpaths {
+			n := len(pts)
+			if n < 2 {
+				continue
+			}
+			for i := 0; i < n; i++ {
+				a := pts[i]
+				b := pts[(i+1)%n]
+				if distPointToSegment(x, y, a[0], a[1], b[0], b[1]) <= half {
+					return true
+				}
 			}
 		}
 		return false
@@ -172,21 +178,6 @@ func sdfRoundedRect(px, py, rx0, ry0, w, h, cornerRX, cornerRY float64) float64 
 	ox := math.Max(qx, 0)
 	oy := math.Max(qy, 0)
 	return math.Hypot(ox, oy) + math.Min(math.Max(qx, qy), 0) - r
-}
-
-func pointInPolygon(px, py float64, pts [][2]float64) bool {
-	inside := false
-	n := len(pts)
-	j := n - 1
-	for i := 0; i < n; i++ {
-		xi, yi := pts[i][0], pts[i][1]
-		xj, yj := pts[j][0], pts[j][1]
-		if ((yi > py) != (yj > py)) && (px < (xj-xi)*(py-yi)/(yj-yi)+xi) {
-			inside = !inside
-		}
-		j = i
-	}
-	return inside
 }
 
 func distPointToSegment(px, py, ax, ay, bx, by float64) float64 {
@@ -268,14 +259,31 @@ func parseSVG(svgBytes []byte) (*svgDoc, error) {
 			if err != nil {
 				return nil, err
 			}
+			// A polygon is a single-subpath path. It keeps the even-odd parity test
+			// the renderer has always used for polygons (fill-rule is not read).
 			sh := svgShape{
-				Kind:        shapePolygon,
-				Points:      pts,
+				Kind:        shapePath,
+				Subpaths:    [][][2]float64{pts},
+				EvenOdd:     true,
 				Fill:        parseColorAttr(attrs["fill"]),
 				Stroke:      parseColorAttr(attrs["stroke"]),
 				StrokeWidth: parseFloatAttr(attrs, "stroke-width"),
 			}
 			doc.Shapes = append(doc.Shapes, sh)
+		case "path":
+			if s := strings.ToLower(attrs["stroke"]); s != "" && s != "none" {
+				return nil, fmt.Errorf("stroke on <path> is not supported (stroke=%q): outline the stroke as a filled path", attrs["stroke"])
+			}
+			subpaths, err := parsePathData(attrs["d"])
+			if err != nil {
+				return nil, err
+			}
+			doc.Shapes = append(doc.Shapes, svgShape{
+				Kind:     shapePath,
+				Subpaths: subpaths,
+				EvenOdd:  strings.EqualFold(attrs["fill-rule"], "evenodd"),
+				Fill:     parseColorAttr(attrs["fill"]),
+			})
 		}
 	}
 	if len(doc.Shapes) == 0 {

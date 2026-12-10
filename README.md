@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/kit/master/cockpit-horizontal-reversed.svg">
+    <img src="docs/logo/kit/master/cockpit-horizontal.svg" alt="Cockpit" width="360">
+  </picture>
+</p>
+
 # Cockpit Digital (Modo Fórmula 1)
 
 Adaptação digital local, autocontida e aberta do clássico jogo de tabuleiro *Cockpit* (Grow, modo Fórmula 1), projetada para partidas presenciais na mesa com **Tabuleiro** compartilhado na TV/monitor e **Painel de Controle** no navegador do celular de cada **Piloto** (1 a 6 carros), sem depender de internet, contas online ou aplicativos instalados.
