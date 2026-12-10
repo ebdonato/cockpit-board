@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ebdonato/cockpit-board/internal/iconres"
@@ -164,5 +165,27 @@ func TestPathNonZeroSameDirectionSubpathsFillSolid(t *testing.T) {
 				t.Errorf("border alpha = %d, want 255", a)
 			}
 		})
+	}
+}
+
+func TestPathWithStrokeIsRejectedAsUnsupported(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+		`<path fill="#ff0000" stroke="#000000" stroke-width="4" d="M10,10 L90,10 L90,90 Z"/></svg>`
+	_, err := iconres.RenderSVGToRGBA([]byte(svg), 32)
+	if err == nil {
+		t.Fatal("RenderSVGToRGBA accepted a stroked path, want an unsupported-stroke error")
+	}
+	if !strings.Contains(err.Error(), "stroke") || !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("error = %q, want it to say path stroke is not supported", err)
+	}
+}
+
+func TestPathWithoutStrokeOrWithStrokeNoneRenders(t *testing.T) {
+	for _, attr := range []string{``, ` stroke="none"`, ` stroke="NONE"`, ` stroke=""`} {
+		svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+			`<path fill="#ff0000"` + attr + ` d="M10,10 L90,10 L90,90 Z"/></svg>`
+		if _, err := iconres.RenderSVGToRGBA([]byte(svg), 32); err != nil {
+			t.Errorf("path with%s: RenderSVGToRGBA: %v", attr, err)
+		}
 	}
 }

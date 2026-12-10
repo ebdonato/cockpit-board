@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardApp } from '../board/BoardApp';
+import {
+  SIGNATURE_BALL_DIAMETER,
+  SIGNATURE_VIEWBOX_HEIGHT,
+  SIGNATURE_VIEWBOX_WIDTH,
+} from '../board/CockpitSignature';
 import { CockpitClient } from '../shared/client';
 import type {
   RaceView,
@@ -313,13 +318,13 @@ describe('Tabuleiro (Variante B — Mesa Grow Clássico) Live Race & Intent Prev
     expect(embeddedSvg.trim()).toBe(kitSvg.trim());
     const art = logo.querySelector('svg');
     expect(art).not.toBeNull();
-    expect(art!.getAttribute('viewBox')).toBe('0 0 996 256');
+    expect(art!.getAttribute('viewBox')).toBe(`0 0 ${SIGNATURE_VIEWBOX_WIDTH} ${SIGNATURE_VIEWBOX_HEIGHT}`);
     expect(kitSvg).toContain(art!.querySelector('path')!.getAttribute('d')!);
     expect(art!.querySelector('circle')!.getAttribute('fill')).toBe('#EAB308');
     // Minimum width of the horizontal signature: 120 px.
     expect(Number(art!.getAttribute('width'))).toBeGreaterThanOrEqual(120);
-    // Clear space: 1 x the ball diameter (50.5 of 996 units) on every side.
-    const ballPx = (50.5 * Number(art!.getAttribute('width'))) / 996;
+    // Clear space: 1 x the ball diameter on every side.
+    const ballPx = (SIGNATURE_BALL_DIAMETER * Number(art!.getAttribute('width'))) / SIGNATURE_VIEWBOX_WIDTH;
     for (const side of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
       expect(parseFloat(logo.style[side])).toBeGreaterThanOrEqual(ballPx);
     }
