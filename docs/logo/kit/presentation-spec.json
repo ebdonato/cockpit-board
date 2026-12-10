@@ -1,0 +1,44 @@
+{
+  "brand": "Cockpit",
+  "tagline": "O clássico de corrida, na mesa e no celular",
+  "deck_title": "Cockpit Digital — logo final",
+  "brief": "Identidade para a adaptação digital do clássico jogo de tabuleiro Cockpit (modo F1): Tabuleiro na TV e Painel de Controle no celular de cada Piloto. Precisa funcionar como favicon, ícone do executável e marca na tela, em uma cor, sem cair nos clichês do automobilismo.",
+  "adjectives": ["clássico", "tático", "veloz", "de mesa"],
+  "criteria": "Sucesso: legível em 16 px, funciona em uma cor e em negativo, conta a regra central do jogo (a marcha decide quantas Casas o carro anda) e se diferencia de carros, capacetes e bandeiras quadriculadas.",
+  "mockups": ["app-icon", "favicon-tab", "website", "box", "sticker", "tshirt"],
+  "nav": ["Regras", "Guia de mesa", "Criar Pistas"],
+  "brand_color": "#0F1F3A",
+  "tile_color": "#0F1F3A",
+  "greyscale": false,
+  "final": true,
+  "designer": "Claude Code · skill logo-design",
+  "concepts": [
+    {
+      "name": "Câmbio na Casa",
+      "symbol": "master/cockpit-symbol.svg",
+      "lockup": "master/cockpit-horizontal.svg",
+      "stacked": "master/cockpit-stacked.svg",
+      "avatar": "master/cockpit-symbol-small.svg",
+      "symbol_on_tile": "master/cockpit-symbol-reversed.svg",
+      "stacked_on_tile": "master/cockpit-stacked-reversed.svg",
+      "symbol_on_dark": "master/cockpit-symbol-reversed.svg",
+      "lockup_on_dark": "master/cockpit-horizontal-reversed.svg",
+      "stacked_on_dark": "master/cockpit-stacked-reversed.svg",
+      "avatar_tile": "master/cockpit-symbol-small-reversed.svg",
+      "avatar_dark": "master/cockpit-symbol-small-reversed.svg",
+      "idea": "A grelha de 6 marchas gravada numa Casa hexagonal, com a 6ª engatada: Tabuleiro e Painel numa só forma.",
+      "rationale": [
+        "A Casa é a unidade do Tabuleiro; o câmbio é o coração do Painel de Controle",
+        "A marcha engatada decide quantas Casas o carro anda: o logo conta a regra central",
+        "Azul Box e Amarelo Marcha herdam a paleta clássica do ícone e da Mesa Grow",
+        "Versão de 16 px desenhada à parte, com fendas mais largas"
+      ]
+    }
+  ],
+  "recommendation": "Câmbio na Casa — distinta na categoria, forte em 16 px e base para um sistema (ícones de marcha, padrão de hexágonos, animação da alavanca).",
+  "next_steps": [
+    "Aplicar os ícones no executável, no app web e no site",
+    "Atualizar o tema da interface com Azul Box e Amarelo Marcha",
+    "Busca de anterioridade de marca antes de uso comercial"
+  ]
+}
