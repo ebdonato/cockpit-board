@@ -39,22 +39,28 @@ func main() {
 			os.Exit(1)
 		}
 
-		pubDir := filepath.Join(*rootDir, "web", "public")
-		if err := os.MkdirAll(pubDir, 0o755); err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao criar %s: %v\n", pubDir, err)
-			os.Exit(1)
-		}
-		for _, f := range []struct {
-			name string
-			data []byte
-		}{
-			{"favicon.svg", icons.FaviconSVG},
-			{"favicon.ico", icons.FaviconICO},
-			{"apple-touch-icon.png", icons.AppleTouchPNG},
+		// O app web (web/public) e a landing page (site) recebem os mesmos bytes.
+		for _, dir := range []string{
+			filepath.Join(*rootDir, "web", "public"),
+			filepath.Join(*rootDir, "site"),
 		} {
-			if err := os.WriteFile(filepath.Join(pubDir, f.name), f.data, 0o644); err != nil {
-				fmt.Fprintf(os.Stderr, "erro ao gravar %s: %v\n", f.name, err)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				fmt.Fprintf(os.Stderr, "erro ao criar %s: %v\n", dir, err)
 				os.Exit(1)
+			}
+			for _, f := range []struct {
+				name string
+				data []byte
+			}{
+				{"favicon.svg", icons.FaviconSVG},
+				{"favicon.ico", icons.FaviconICO},
+				{"apple-touch-icon.png", icons.AppleTouchPNG},
+			} {
+				p := filepath.Join(dir, f.name)
+				if err := os.WriteFile(p, f.data, 0o644); err != nil {
+					fmt.Fprintf(os.Stderr, "erro ao gravar %s: %v\n", p, err)
+					os.Exit(1)
+				}
 			}
 		}
 	}

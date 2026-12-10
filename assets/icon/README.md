@@ -10,5 +10,11 @@ arquivos gerados: altere a fonte e rode `go run ./tools/genicon`.
 
 O modo `--syso-only`, usado pelo workflow de release, lê só o ícone principal.
 
+O gerador grava os três favicons também na landing page (`site/`), com os mesmos bytes
+de `web/public`; um teste em `internal/iconres` garante a igualdade. O símbolo do
+cabeçalho e do rodapé da landing page (`site/img/cockpit-symbol-reversed.svg`) é cópia
+byte a byte de `docs/logo/kit/master/cockpit-symbol-small-reversed.svg` (o negativo, porque
+o fundo da página é escuro).
+
 O kit completo do logo e o guia de uso (cores, área de proteção, tamanhos mínimos)
 ficam em [`docs/logo/`](../../docs/logo/README.md).

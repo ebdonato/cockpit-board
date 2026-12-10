@@ -169,3 +169,18 @@ func TestGeneratingTwiceYieldsTheSameBytes(t *testing.T) {
 		t.Error(".syso differs between two generations")
 	}
 }
+
+func TestLandingPageFaviconsAreByteForByteTheWebAppFavicons(t *testing.T) {
+	for _, name := range []string{"favicon.svg", "favicon.ico", "apple-touch-icon.png"} {
+		if !bytes.Equal(readRepoFile(t, "site", name), readRepoFile(t, "web", "public", name)) {
+			t.Errorf("site/%s differs from web/public/%s: run go run ./tools/genicon", name, name)
+		}
+	}
+}
+
+func TestLandingPageBrandSymbolIsTheKitSmallReversedSymbol(t *testing.T) {
+	kit := readRepoFile(t, "docs", "logo", "kit", "master", "cockpit-symbol-small-reversed.svg")
+	if !bytes.Equal(readRepoFile(t, "site", "img", "cockpit-symbol-reversed.svg"), kit) {
+		t.Error("site/img/cockpit-symbol-reversed.svg is not byte-for-byte docs/logo/kit/master/cockpit-symbol-small-reversed.svg")
+	}
+}

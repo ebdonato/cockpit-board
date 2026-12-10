@@ -228,6 +228,49 @@ for (const basePath of ['/', '/cockpit-board/'] as const) {
       expect(ogImage.headers()['content-type']).toBe('image/png');
     });
 
+    test('cabeçalho e rodapé exibem o símbolo novo a 36 px com "Cockpit Digital" em texto, e theme-color é Azul Box', async ({
+      page,
+      request,
+    }) => {
+      await page.goto(site.baseUrl);
+
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0F1F3A');
+
+      for (const region of [page.locator('.site-header'), page.locator('.site-footer')]) {
+        const brand = region.getByRole('link', { name: 'Cockpit Digital — início' });
+        await expect(brand).toContainText('Cockpit');
+        await expect(brand).toContainText('Digital');
+
+        const symbol = brand.locator('img.brand__icon');
+        await expect(symbol).toHaveAttribute('alt', '');
+        await expect(symbol).toHaveJSProperty('complete', true);
+        expect(await symbol.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+        const box = await symbol.boundingBox();
+        expect(box?.width).toBe(36);
+        expect(box?.height).toBe(36);
+
+        // On the dark Mesa background the guide asks for the reversed symbol (white Casa, yellow ball).
+        const src = await symbol.getAttribute('src');
+        expect(src, 'símbolo precisa de caminho relativo').toMatch(/^(?!\/|https?:)/);
+        const svg = await (await request.get(new URL(src ?? '', page.url()).href)).text();
+        expect(svg).toContain('fill="#FFFFFF"');
+        expect(svg).toContain('fill="#EAB308"');
+      }
+    });
+
+    test('em tela estreita (375 px) a marca do cabeçalho cabe sem rolagem horizontal', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(site.baseUrl);
+
+      const brand = page.locator('.site-header').getByRole('link', { name: 'Cockpit Digital — início' });
+      const symbol = brand.locator('img.brand__icon');
+      await expect(symbol).toBeVisible();
+      expect((await symbol.boundingBox())?.width).toBe(36);
+      const brandBox = await brand.boundingBox();
+      expect((brandBox?.x ?? 0) + (brandBox?.width ?? 0)).toBeLessThanOrEqual(375);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    });
+
     test('barra de navegação fixa leva às seções principais e aponta para Regras e GitHub', async ({ page }) => {
       await page.goto(site.baseUrl);
       const nav = page.getByRole('navigation', { name: 'Principal' });
