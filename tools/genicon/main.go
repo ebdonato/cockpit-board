@@ -24,36 +24,38 @@ func main() {
 		os.Exit(1)
 	}
 
+	// O modo --syso-only (workflow de release) lê só o ícone principal.
 	if !*onlySyso {
+		platePath := filepath.Join(*rootDir, "assets", "icon", "cockpit-icon-plate.svg")
+		plateBytes, err := os.ReadFile(platePath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "erro ao ler %s: %v\n", platePath, err)
+			os.Exit(1)
+		}
+
+		icons, err := iconres.BuildWebIcons(svgBytes, plateBytes)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "erro ao gerar ícones web: %v\n", err)
+			os.Exit(1)
+		}
+
 		pubDir := filepath.Join(*rootDir, "web", "public")
 		if err := os.MkdirAll(pubDir, 0o755); err != nil {
 			fmt.Fprintf(os.Stderr, "erro ao criar %s: %v\n", pubDir, err)
 			os.Exit(1)
 		}
-
-		if err := os.WriteFile(filepath.Join(pubDir, "favicon.svg"), svgBytes, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao gravar favicon.svg: %v\n", err)
-			os.Exit(1)
-		}
-
-		icoBytes, err := iconres.BuildICOFromSVG(svgBytes, iconres.DefaultIconSizes)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao gerar favicon.ico: %v\n", err)
-			os.Exit(1)
-		}
-		if err := os.WriteFile(filepath.Join(pubDir, "favicon.ico"), icoBytes, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao gravar favicon.ico: %v\n", err)
-			os.Exit(1)
-		}
-
-		applePNG, err := iconres.BuildPNGFromSVG(svgBytes, 180)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao gerar apple-touch-icon.png: %v\n", err)
-			os.Exit(1)
-		}
-		if err := os.WriteFile(filepath.Join(pubDir, "apple-touch-icon.png"), applePNG, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "erro ao gravar apple-touch-icon.png: %v\n", err)
-			os.Exit(1)
+		for _, f := range []struct {
+			name string
+			data []byte
+		}{
+			{"favicon.svg", icons.FaviconSVG},
+			{"favicon.ico", icons.FaviconICO},
+			{"apple-touch-icon.png", icons.AppleTouchPNG},
+		} {
+			if err := os.WriteFile(filepath.Join(pubDir, f.name), f.data, 0o644); err != nil {
+				fmt.Fprintf(os.Stderr, "erro ao gravar %s: %v\n", f.name, err)
+				os.Exit(1)
+			}
 		}
 	}
 
