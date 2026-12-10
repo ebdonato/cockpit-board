@@ -210,6 +210,31 @@ bun run screenshots
 
 ---
 
+## Como publicar uma nova versão
+
+A versão vem **só da tag Git**. Não há número de versão para editar em arquivos: `web/package.json` e `e2e/package.json` ficam em `0.1.0` e não entram na release. O workflow [`release.yml`](.github/workflows/release.yml) lê a tag e injeta a versão no binário (`-X main.version`, mostrada por `--version`) e no recurso Windows (`go run ./tools/genicon --syso-only --version …`, que também grava o ícone do `.exe`).
+
+Para publicar, com o `main` atualizado e o CI verde:
+
+```powershell
+git switch main
+git pull --ff-only
+git tag -a v0.1.0-rc.3 -m "Release candidate v0.1.0-rc.3"
+git push origin v0.1.0-rc.3
+```
+
+- **Formato da tag:** `v` + SemVer, como `v0.1.0`, `v0.1.0-rc.3` ou `v1.2.0`. Use tag anotada (`-a`), com a mensagem `Release candidate vX.Y.Z-rc.N` para candidatas.
+- **Pré-lançamento ou estável:** uma tag com sufixo (`-rc.N`, `-beta`…) vira **pré-lançamento** e nunca a "latest". Uma tag sem sufixo vira **release estável** e passa a ser a "latest". A landing page segue essa mesma regra para escolher o pacote oferecido.
+- **O que o push da tag dispara:**
+  1. verificação completa: `go vet`, testes Go com `-race`, typecheck, Vitest, build e E2E Playwright contra o binário;
+  2. compilação cruzada dos 5 alvos com `CGO_ENABLED=0`, mais o `SHA256SUMS.txt`;
+  3. smoke test dos pacotes reais em Windows, macOS e Linux;
+  4. publicação da GitHub Release com os pacotes e as notas.
+- **Acompanhar:** `gh run watch` ou a aba Actions. Se a verificação falhar, nada é publicado. Corrija no `main`, apague a tag (`git push origin :refs/tags/vX.Y.Z` e `git tag -d vX.Y.Z`) e crie a tag de novo.
+- **Ensaio sem publicar:** a aba Actions tem *Run workflow* em `Release`, com o campo `version`. Ele roda verificação, empacotamento e smoke test, mas pula a publicação, que só acontece com tags `v*`.
+
+---
+
 ## Use com IA (`llms.txt`)
 
 Para tirar dúvidas de regras ou criar **Pistas**, **Pacotes de Interface** e **Clientes Externos** com um assistente de IA, cole um destes links no chat:
@@ -232,5 +257,5 @@ O `go test ./...` falha se o arquivo commitado estiver desatualizado.
 - [GLOSSARY.md](GLOSSARY.md) — Vocabulário oficial de domínio em PT-BR
 - [docs/adr/](docs/adr/) — Architecture Decision Records (`0001`–`0004`: stack Go/React, formato aberto de **Pista**, protocolo HTTP/WS + pacotes de UI e **Arquivo de Partida**)
 - [schemas/v1/](schemas/v1/) — Contratos canônicos JSON Schema Draft 2020-12 (`track`, `protocol`, `ui`, `save`)
-- [packaging/LEIA-ME.txt](packaging/LEIA-ME.txt) — Guia ultracurto distribuído nos pacotes de release
+- [packaging/LEIA-ME.txt](packaging/LEIA-ME.txt) — Guia ultracurto distribuído nos pacotes de release (para publicar uma versão, veja [Como publicar uma nova versão](#como-publicar-uma-nova-versão))
 - [site/](site/) — Landing page do Cockpit Digital e transcrição do manual da Grow (`site/regras.html`), publicadas no GitHub Pages
