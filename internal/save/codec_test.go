@@ -228,7 +228,7 @@ func TestEncodeAndDecodeRoundTripAcrossAllPhases(t *testing.T) {
 				Phase:       engine.PhasePaused,
 				Subphase:    engine.SubphaseNone,
 				Round:       2,
-				TurnOrder:   []string{"pilot-1", "pilot-2", "pilot-3", "pilot-4"},
+				TurnOrder:   []string{"pilot-1", "pilot-2", "pilot-3", "pilot-4", "pilot-5"},
 				ActiveIndex: 0,
 				Settings:    baseSettings,
 				Weather: engine.WeatherState{
@@ -258,6 +258,11 @@ func TestEncodeAndDecodeRoundTripAcrossAllPhases(t *testing.T) {
 					{
 						PilotID: "pilot-4", Name: "Jochen", Color: "brown", GridPosition: 4,
 						Q: 3, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
+						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
+					},
+					{
+						PilotID: "pilot-5", Name: "Juan", Color: "gray", GridPosition: 5,
+						Q: 2, R: 0, Direction: 0, Gear: 2, Status: engine.CarStatusRacing,
 						TireType: engine.TireSlick, ReserveCar: true, Lap: 0, Started: true, MaxSectorReached: 0,
 					},
 				},

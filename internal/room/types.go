@@ -45,8 +45,8 @@ const (
 	FinishRuleFirstCrosses FinishRule = "first_crosses"
 )
 
-// ValidCarColors lists the car color ids of the official Equipes in canonical order (Ferraro, Willano, Renoude, Mequiloren, Lutus, Raza, Purple Cow, Maria Chave, Alpino, Jaguatirica).
-var ValidCarColors = []string{"red", "blue", "yellow", "orange", "black", "white", "purple", "pink", "brown", "green"}
+// ValidCarColors lists the car color ids of the official Equipes in canonical order (Ferraro, Willano, Renoude, Mequiloren, Lutus, Raza, Purple Cow, Maria Chave, Alpino, Jaguatirica, Merelles).
+var ValidCarColors = []string{"red", "blue", "yellow", "orange", "black", "white", "purple", "pink", "brown", "green", "gray"}
 
 func isValidCarColor(c string) bool {
 	for _, v := range ValidCarColors {
