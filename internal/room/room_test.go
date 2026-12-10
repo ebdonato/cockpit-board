@@ -177,7 +177,7 @@ func TestRoomLobbyLifecyclePilotsColorsAndSettings(t *testing.T) {
 
 // Expected PT-BR messages of the Equipe-related DomainErrors.
 const (
-	msgInvalidEquipe      = "Equipe inválida. Escolha uma das 10 Equipes oficiais."
+	msgInvalidEquipe      = "Equipe inválida. Escolha uma das 11 Equipes oficiais."
 	msgEquipeTaken        = "A Equipe escolhida já está ocupada por outro Piloto."
 	msgProfileOnlyInLobby = "Nome e Equipe só podem ser editados enquanto a Sala estiver no Lobby."
 	msgRoomFull           = "A Sala já atingiu o limite máximo de 6 Pilotos."
@@ -227,9 +227,9 @@ func TestRoomRejectsInvalidAndTakenEquipeWithEquipeMessages(t *testing.T) {
 	requireDomainError(t, err, "ROOM_NOT_IN_LOBBY", msgProfileOnlyInLobby)
 }
 
-func TestRoomAcceptsAllTenEquipesKeepsExclusivityAndSixPilotCap(t *testing.T) {
-	// Canonical order: Ferraro, Willano, Renoude, Mequiloren, Lutus, Raza, Purple Cow, Maria Chave, Alpino, Jaguatirica.
-	equipes := []string{"red", "blue", "yellow", "orange", "black", "white", "purple", "pink", "brown", "green"}
+func TestRoomAcceptsAllElevenEquipesKeepsExclusivityAndSixPilotCap(t *testing.T) {
+	// Canonical order: Ferraro, Willano, Renoude, Mequiloren, Lutus, Raza, Purple Cow, Maria Chave, Alpino, Jaguatirica, Merelles.
+	equipes := []string{"red", "blue", "yellow", "orange", "black", "white", "purple", "pink", "brown", "green", "gray"}
 	for _, c := range equipes {
 		t.Run(c, func(t *testing.T) {
 			r := room.New(mustDefaultTrack(t), newFakeClock())

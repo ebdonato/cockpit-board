@@ -8,7 +8,8 @@ export type CarColor =
   | 'purple'
   | 'pink'
   | 'brown'
-  | 'green';
+  | 'green'
+  | 'gray';
 
 export type RoomPhase =
   | 'lobby'

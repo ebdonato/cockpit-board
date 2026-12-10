@@ -26,6 +26,7 @@ export const EQUIPES: readonly EquipeSpec[] = [
   { id: 'pink', equipeName: 'Maria Chave', colorName: 'Rosa', hex: '#ec4899', text: '#ffffff' },
   { id: 'brown', equipeName: 'Alpino', colorName: 'Marrom', hex: '#92400e', text: '#ffffff' },
   { id: 'green', equipeName: 'Jaguatirica', colorName: 'Verde', hex: '#16a34a', text: '#ffffff' },
+  { id: 'gray', equipeName: 'Merelles', colorName: 'Cinza', hex: '#6b7280', text: '#ffffff' },
 ] as const;
 
 export function getEquipe(id: CarColor): EquipeSpec {

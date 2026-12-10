@@ -463,6 +463,7 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       'Maria Chave',
       'Alpino',
       'Jaguatirica',
+      'Merelles',
     ]);
     await waitFor(() => {
       expect(within(picker).getByRole('button', { name: 'Ferraro' })).toHaveAttribute('aria-pressed', 'true');
@@ -509,11 +510,13 @@ describe('Painel de Controle (ControllerApp) Lobby, Reconnect & Late Visitor', (
       { id: 'pilot-1', name: 'Jim', color: 'black', connected: true, seatClaimed: true },
       { id: 'pilot-2', name: 'Jackie', color: 'pink', connected: true, seatClaimed: true },
       { id: 'pilot-3', name: 'Jochen', color: 'brown', connected: true, seatClaimed: true },
+      { id: 'pilot-4', name: 'Juan', color: 'gray', connected: true, seatClaimed: true },
     ]);
 
     expect(await screen.findByText('Jim · Lutus')).toBeInTheDocument();
     expect(screen.getByText('Jackie · Maria Chave')).toBeInTheDocument();
     expect(screen.getByText('Jochen · Alpino')).toBeInTheDocument();
+    expect(screen.getByText('Juan · Merelles')).toBeInTheDocument();
   });
 
   it('auto-reconnects using saved localStorage token via WS post-connect auth', async () => {
