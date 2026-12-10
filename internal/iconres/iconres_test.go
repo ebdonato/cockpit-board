@@ -72,10 +72,11 @@ func TestBuildICOAndPNGFromSingleSVGSource(t *testing.T) {
 	if img.Bounds().Dx() != 180 || img.Bounds().Dy() != 180 {
 		t.Fatalf("PNG size = %dx%d, want 180x180", img.Bounds().Dx(), img.Bounds().Dy())
 	}
-	// Ensure non-blank artwork: center pixel (helmet/car) should not be transparent.
-	_, _, _, a := img.At(90, 90).RGBA()
+	// Ensure non-blank artwork: the hexagon body left of the grid (256-unit x=30,y=128)
+	// must not be transparent. The center itself is the grid's open crossbar.
+	_, _, _, a := img.At(21, 90).RGBA()
 	if a == 0 {
-		t.Fatalf("center pixel of rasterized icon is unexpectedly transparent")
+		t.Fatalf("hexagon body pixel of rasterized icon is unexpectedly transparent")
 	}
 }
 
