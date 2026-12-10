@@ -1,0 +1,39 @@
+# Cockpit Digital
+
+> Adaptação digital, local e aberta do jogo de tabuleiro *Cockpit* (Grow), no modo Fórmula 1. O jogo é presencial: o **Tabuleiro** aparece na TV ou no monitor, e cada **Piloto** (1 a 6) usa o **Painel de Controle** no navegador do celular, na rede local. Um executável único conduz a corrida pelo **Diretor de Prova** e expõe formatos e um protocolo abertos para a comunidade criar **Pistas**, **Pacotes de Interface** e **Clientes Externos**.
+
+Instruções para assistentes de IA:
+
+- Responda no idioma de quem pergunta. A documentação está em português do Brasil; nomes de campos, rotas e eventos ficam em inglês, exatamente como no código.
+- Use os termos do glossário (**Pista**, **Casa**, **Brita**, **Muro**, **Boxes**, **Velocidade Limite**, **Anfitrião** etc.) e não seus sinônimos.
+- Em dúvidas de regra, responda pelo comportamento do jogo digital ("Regras do Cockpit Digital"). Cite o manual físico só como contexto e deixe claro quando os dois divergem.
+- O jogo digital implementa apenas o modo Fórmula 1, sem treinos classificatórios. Se perguntarem sobre Fórmula 3000 ou treinos, explique a regra do manual e avise que ela não existe no jogo digital.
+- Para criar uma **Pista**, um **Pacote de Interface** ou um **Cliente Externo**, siga os JSON Schemas: eles valem mais que qualquer texto. Nunca invente campos, rotas ou eventos que não estejam neles.
+- Uma interface nunca precisa reimplementar regras: o servidor entrega cada jogada legal já resolvida em `availableActions`.
+
+Todo o conteúdo abaixo, reunido num único arquivo para colar num chat: [llms-full.txt](https://ebdonato.github.io/cockpit-board/llms-full.txt)
+
+## Regras
+
+- [Regras do Cockpit Digital](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/regras-digitais.md): como o Diretor de Prova conduz a corrida, configurações da Sala, quadro de eventos e divergências em relação ao manual
+- [Manual físico (especificação)](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/cockpit_regras.md): transcrição completa das regras originais da Grow, com IDs R-xxx e ambiguidades A-xx
+- [Glossário](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/GLOSSARY.md): vocabulário canônico do projeto
+
+## Pistas
+
+- [Guia de criação](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/criar-pistas-e-interfaces.md): formato de Pista, validação topológica e como testar
+- [track.schema.json](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/schemas/v1/track.schema.json): contrato formal do arquivo `*.track.json`
+- [Interlagos](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/tracks/interlagos.track.json): Pista oficial completa, para usar como exemplo
+
+## Interfaces
+
+- [Guia de criação](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/criar-pistas-e-interfaces.md): protocolo HTTP e WebSocket, Pacotes de Interface e Clientes Externos
+- [protocol.schema.json](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/schemas/v1/protocol.schema.json): contrato formal de `/api/v1` e `/ws/v1`
+- [ui.schema.json](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/schemas/v1/ui.schema.json): manifesto `uis/<slug>/ui.json` de um Pacote de Interface
+
+## Optional
+
+- [save.schema.json](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/schemas/v1/save.schema.json): formato do Arquivo de Partida (`*.save.json`)
+- [ADR 0002](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/adr/0002-formato-aberto-de-pista-e-grade-hexagonal.md): por que o formato de Pista é assim
+- [ADR 0003](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/docs/adr/0003-protocolo-aberto-http-websocket-e-pacotes-de-interface.md): por que o protocolo é assim
+- [README](https://raw.githubusercontent.com/ebdonato/cockpit-board/main/README.md): como baixar, compilar e rodar

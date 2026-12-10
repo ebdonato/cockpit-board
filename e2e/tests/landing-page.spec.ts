@@ -524,6 +524,27 @@ for (const basePath of ['/', '/cockpit-board/'] as const) {
       await expect(footer).toContainText('sem qualquer afiliação comercial com a Grow');
     });
 
+    test('rodapé liga ao llms.txt, e llms.txt e llms-full.txt são servidos como texto', async ({ page, request }) => {
+      await page.goto(site.baseUrl);
+      await expect(page.getByRole('contentinfo').getByRole('link', { name: /Use com IA/ })).toHaveAttribute(
+        'href',
+        'llms.txt',
+      );
+
+      const index = await request.get(`${site.baseUrl}llms.txt`);
+      expect(index.status()).toBe(200);
+      expect(index.headers()['content-type']).toContain('text/plain');
+      const indexText = await index.text();
+      expect(indexText).toMatch(/^# Cockpit Digital\r?\n/);
+      expect(indexText).toContain('https://ebdonato.github.io/cockpit-board/llms-full.txt');
+
+      const full = await request.get(`${site.baseUrl}llms-full.txt`);
+      expect(full.status()).toBe(200);
+      const fullText = await full.text();
+      expect(fullText).toContain('## Regras do Cockpit Digital');
+      expect(fullText).toContain('## protocol.schema.json');
+    });
+
     test('navega até o manual de regras com as figuras escaneadas e volta para a landing page', async ({ page }) => {
       await page.goto(site.baseUrl);
       await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Regras', exact: true }).click();
