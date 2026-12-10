@@ -50,7 +50,7 @@ func TestPrimaryIconAt256HasOpenSlotBodyBallAndTransparentCorner(t *testing.T) {
 		t.Errorf("frame corner alpha = %d, want transparent", a)
 	}
 	if got := img.RGBAAt(30, 128); !near(got, azulBox, 3) {
-		t.Errorf("Casa body = %+v, want ~#0F1F3A", got)
+		t.Errorf("hexagon body = %+v, want ~#0F1F3A", got)
 	}
 	if got := img.RGBAAt(182, 170); !near(got, amareloMarch, 3) {
 		t.Errorf("ball center = %+v, want ~#EAB308", got)
@@ -124,18 +124,19 @@ func TestWebPublicIconsAreWhatTheGeneratorBuildsFromBothSources(t *testing.T) {
 	}
 }
 
-func TestAppleTouchIconIsThePlateAt180(t *testing.T) {
+func TestAppleTouchIconIsThePlateAtAppleTouchIconSize(t *testing.T) {
 	img, err := png.Decode(bytes.NewReader(readRepoFile(t, "web", "public", "apple-touch-icon.png")))
 	if err != nil {
 		t.Fatalf("decode apple-touch-icon.png: %v", err)
 	}
-	if img.Bounds().Dx() != 180 || img.Bounds().Dy() != 180 {
-		t.Fatalf("size = %v, want 180x180", img.Bounds())
+	const size = iconres.AppleTouchIconSize
+	if img.Bounds().Dx() != size || img.Bounds().Dy() != size {
+		t.Fatalf("size = %v, want %dx%d", img.Bounds(), size, size)
 	}
 	rgba := func(x, y int) color.RGBA {
 		return color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
 	}
-	// 180/256 scale: plate inner corner (30,30) -> (21,21); hexagon body (66,128) -> (46,90).
+	// AppleTouchIconSize/256 (180/256) scale: plate inner corner (30,30) -> (21,21); hexagon body (66,128) -> (46,90).
 	for _, p := range [][2]int{{21, 21}, {158, 21}, {21, 158}, {158, 158}} {
 		if got := rgba(p[0], p[1]); !near(got, azulBox, 3) {
 			t.Errorf("plate inner corner (%d,%d) = %+v, want ~#0F1F3A", p[0], p[1], got)
@@ -171,9 +172,13 @@ func TestGeneratingTwiceYieldsTheSameBytes(t *testing.T) {
 }
 
 func TestLandingPageFaviconsAreByteForByteTheWebAppFavicons(t *testing.T) {
-	for _, name := range []string{"favicon.svg", "favicon.ico", "apple-touch-icon.png"} {
-		if !bytes.Equal(readRepoFile(t, "site", name), readRepoFile(t, "web", "public", name)) {
-			t.Errorf("site/%s differs from web/public/%s: run go run ./tools/genicon", name, name)
+	icons, err := iconres.BuildWebIcons(primaryIconSource(t), plateIconSource(t))
+	if err != nil {
+		t.Fatalf("BuildWebIcons: %v", err)
+	}
+	for _, f := range icons.Files() {
+		if !bytes.Equal(readRepoFile(t, "site", f.Name), readRepoFile(t, "web", "public", f.Name)) {
+			t.Errorf("site/%s differs from web/public/%s: run go run ./tools/genicon", f.Name, f.Name)
 		}
 	}
 }

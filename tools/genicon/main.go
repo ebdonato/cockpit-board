@@ -48,16 +48,9 @@ func main() {
 				fmt.Fprintf(os.Stderr, "erro ao criar %s: %v\n", dir, err)
 				os.Exit(1)
 			}
-			for _, f := range []struct {
-				name string
-				data []byte
-			}{
-				{"favicon.svg", icons.FaviconSVG},
-				{"favicon.ico", icons.FaviconICO},
-				{"apple-touch-icon.png", icons.AppleTouchPNG},
-			} {
-				p := filepath.Join(dir, f.name)
-				if err := os.WriteFile(p, f.data, 0o644); err != nil {
+			for _, f := range icons.Files() {
+				p := filepath.Join(dir, f.Name)
+				if err := os.WriteFile(p, f.Data, 0o644); err != nil {
 					fmt.Fprintf(os.Stderr, "erro ao gravar %s: %v\n", p, err)
 					os.Exit(1)
 				}

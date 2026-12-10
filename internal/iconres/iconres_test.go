@@ -60,8 +60,9 @@ func TestBuildICOAndPNGFromSingleSVGSource(t *testing.T) {
 		}
 	}
 
-	// Verify 180x180 PNG generation for apple-touch-icon.
-	pngBytes, err := iconres.BuildPNGFromSVG(svgBytes, 180)
+	// Verify PNG generation for apple-touch-icon.
+	const appleSize = iconres.AppleTouchIconSize
+	pngBytes, err := iconres.BuildPNGFromSVG(svgBytes, appleSize)
 	if err != nil {
 		t.Fatalf("BuildPNGFromSVG: %v", err)
 	}
@@ -69,8 +70,8 @@ func TestBuildICOAndPNGFromSingleSVGSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode generated PNG: %v", err)
 	}
-	if img.Bounds().Dx() != 180 || img.Bounds().Dy() != 180 {
-		t.Fatalf("PNG size = %dx%d, want 180x180", img.Bounds().Dx(), img.Bounds().Dy())
+	if img.Bounds().Dx() != appleSize || img.Bounds().Dy() != appleSize {
+		t.Fatalf("PNG size = %dx%d, want %dx%d", img.Bounds().Dx(), img.Bounds().Dy(), appleSize, appleSize)
 	}
 	// Ensure non-blank artwork: the hexagon body left of the grid (256-unit x=30,y=128)
 	// must not be transparent. The center itself is the grid's open crossbar.

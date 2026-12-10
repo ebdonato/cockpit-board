@@ -27,3 +27,19 @@ func BuildWebIcons(primarySVG, plateSVG []byte) (WebIcons, error) {
 	copy(svg, primarySVG)
 	return WebIcons{FaviconSVG: svg, FaviconICO: ico, AppleTouchPNG: apple}, nil
 }
+
+// WebIconFile is one favicon file: the name it is written and served under, and its bytes.
+type WebIconFile struct {
+	Name string
+	Data []byte
+}
+
+// Files lists the favicon files in a fixed order. Every copy of the favicons
+// (web/public and site) holds exactly these files.
+func (w WebIcons) Files() []WebIconFile {
+	return []WebIconFile{
+		{Name: "favicon.svg", Data: w.FaviconSVG},
+		{Name: "favicon.ico", Data: w.FaviconICO},
+		{Name: "apple-touch-icon.png", Data: w.AppleTouchPNG},
+	}
+}
