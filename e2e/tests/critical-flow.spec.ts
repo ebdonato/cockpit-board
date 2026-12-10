@@ -156,6 +156,24 @@ test.describe('Cockpit Digital — Fluxo E2E completo contra o binário Go real'
       await expect(spectatorBoard.getByText('Ayrton').first()).toBeVisible();
       await expect(spectatorBoard.getByText('Nelson').first()).toBeVisible();
 
+      // Lobby shows the Cockpit signature, and at the 16:9 reference resolution the QR code and
+      // the "Aguardando Pilotos" list stay fully visible without scrolling the lobby card.
+      for (const board of [hostBoard, spectatorBoard]) {
+        const signature = board.getByRole('img', { name: 'Cockpit' });
+        await expect(signature).toBeVisible();
+        await expect(board.getByRole('img', { name: /QR code/i })).toBeInViewport({ ratio: 1 });
+        await expect(
+          board.getByRole('heading', { name: 'Aguardando Pilotos (1 a 6)' }),
+        ).toBeInViewport({ ratio: 1 });
+        await expect(board.getByText('Nelson').first()).toBeInViewport({ ratio: 1 });
+        const lobbyCardScrolls = await signature.evaluate((el) => {
+          let node = el.parentElement;
+          while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement;
+          return node ? node.scrollHeight > node.clientHeight : false;
+        });
+        expect(lobbyCardScrolls).toBe(false);
+      }
+
       // Map pilotId -> mobile Page for dynamic grid order handling.
       const lobbySnap = await fetchRoom(srv.baseUrl);
       const ayrtonId = lobbySnap.pilots.find((p) => p.name === 'Ayrton')!.id;
@@ -167,6 +185,9 @@ test.describe('Cockpit Digital — Fluxo E2E completo contra o binário Go real'
 
       // 3. Start Race (Host on localhost Board) -> Tire Selection (choose_tire) in grid order.
       await hostBoard.getByRole('button', { name: /Iniciar Corrida/ }).click();
+      // The signature leaves the Board once the race starts, so it never competes with the Pista.
+      await expect(hostBoard.getByRole('img', { name: 'Cockpit' })).toHaveCount(0);
+      await expect(spectatorBoard.getByRole('img', { name: 'Cockpit' })).toHaveCount(0);
 
       for (let i = 0; i < 2; i++) {
         await expect
