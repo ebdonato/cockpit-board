@@ -24,6 +24,7 @@ const (
 	shapeRect svgShapeKind = iota
 	shapePolygon
 	shapeCircle
+	shapePath
 )
 
 type svgShape struct {
@@ -32,12 +33,14 @@ type svgShape struct {
 	RX, RY      float64
 	CX, CY, R   float64
 	Points      [][2]float64
+	Subpaths    [][][2]float64
+	EvenOdd     bool
 	Fill        *color.NRGBA
 	Stroke      *color.NRGBA
 	StrokeWidth float64
 }
 
-// RenderSVGToRGBA parses a geometric SVG (rect, polygon, circle) and renders it to
+// RenderSVGToRGBA parses a geometric SVG (rect, polygon, circle, path) and renders it to
 // an anti-aliased size x size RGBA image using 4x4 supersampling.
 func RenderSVGToRGBA(svgBytes []byte, size int) (*image.RGBA, error) {
 	if size <= 0 {
@@ -129,6 +132,8 @@ func pointInShapeFill(sh *svgShape, x, y float64) bool {
 		return dx*dx+dy*dy <= sh.R*sh.R
 	case shapePolygon:
 		return pointInPolygon(x, y, sh.Points)
+	case shapePath:
+		return pointInPath(x, y, sh.Subpaths, sh.EvenOdd)
 	default:
 		return false
 	}
@@ -276,6 +281,17 @@ func parseSVG(svgBytes []byte) (*svgDoc, error) {
 				StrokeWidth: parseFloatAttr(attrs, "stroke-width"),
 			}
 			doc.Shapes = append(doc.Shapes, sh)
+		case "path":
+			subpaths, err := parsePathData(attrs["d"])
+			if err != nil {
+				return nil, err
+			}
+			doc.Shapes = append(doc.Shapes, svgShape{
+				Kind:     shapePath,
+				Subpaths: subpaths,
+				EvenOdd:  strings.EqualFold(attrs["fill-rule"], "evenodd"),
+				Fill:     parseColorAttr(attrs["fill"]),
+			})
 		}
 	}
 	if len(doc.Shapes) == 0 {
