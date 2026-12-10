@@ -120,6 +120,14 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "logo-design": {
+      "commit": "9e92d677c1c4b971c13f492d62d81a3de7d27442",
+      "computedHash": "1e43981509936ee4ba378f9cff590f5e547a6ed3d8b9a65ece6a43473b671ed1",
+      "installMode": "copy",
+      "skillPath": "skills/logo-design/SKILL.md",
+      "source": "kaankiziltug/logo-design-skill",
+      "sourceType": "github"
+    },
     "loop-me": {
       "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
       "computedHash": "5dac8f9919f3e1a528a4f1f00db07c81c3e6092e706376d81c697d16422ab163",
