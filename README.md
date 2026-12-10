@@ -203,6 +203,23 @@ bun run screenshots
 
 ---
 
+## Use com IA (`llms.txt`)
+
+Para tirar dúvidas de regras ou criar **Pistas**, **Pacotes de Interface** e **Clientes Externos** com um assistente de IA, cole um destes links no chat:
+
+- [`llms.txt`](https://ebdonato.github.io/cockpit-board/llms.txt): índice curto com instruções e links, para assistentes que conseguem abrir URLs.
+- [`llms-full.txt`](https://ebdonato.github.io/cockpit-board/llms-full.txt): todo o conteúdo num único arquivo (regras, guias e JSON Schemas).
+
+O `site/llms.txt` é escrito à mão. O `site/llms-full.txt` é gerado a partir de [`docs/regras-digitais.md`](docs/regras-digitais.md), [`docs/criar-pistas-e-interfaces.md`](docs/criar-pistas-e-interfaces.md), do glossário, do manual e dos schemas. Depois de mudar qualquer um deles, rode na raiz do repositório:
+
+```bash
+go run ./tools/llmsgen
+```
+
+O `go test ./...` falha se o arquivo commitado estiver desatualizado.
+
+---
+
 ## Documentação do repositório
 
 - [GLOSSARY.md](GLOSSARY.md) — Vocabulário oficial de domínio em PT-BR

@@ -22,6 +22,14 @@ _Avoid_: Controle, joystick, cockpit
 O motor de regras automático do sistema que conduz os turnos, valida movimentos, aplica eventos do modo F-1 e substitui o papel humano de "Supervisor" do manual físico.
 _Avoid_: Supervisor, juiz, backend
 
+**Pacote de Interface**:
+Interface alternativa criada pela comunidade e instalada localmente na **Sala**, que substitui o **Tabuleiro** e/ou o **Painel de Controle** oficiais sem alterar as regras conduzidas pelo **Diretor de Prova**.
+_Avoid_: Tema, skin, mod, plugin
+
+**Cliente Externo**:
+Programa independente na rede local (overlay de transmissão, hardware caseiro, app próprio) que acompanha ou participa da corrida conversando diretamente com a **Sala**, sem ser servido por ela.
+_Avoid_: Integração, bot, app de terceiros
+
 ### Pista e Traçado
 
 **Casa**:
