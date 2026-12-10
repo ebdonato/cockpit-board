@@ -278,4 +278,71 @@ describe('Tabuleiro (Variante B — Mesa Grow Clássico) Live Race & Intent Prev
     expect(screen.getAllByText('Ayrton · Renoude').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Alain · Ferraro').length).toBeGreaterThanOrEqual(1);
   });
+
+  it('shows the Cockpit signature in the Lobby and hides it during the race, the Pausa and the Pódio', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/info')) {
+        return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/track')) {
+        return new Response(JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }), { status: 200 });
+      }
+      return new Response(JSON.stringify(makeRoom(null)), { status: 200 });
+    });
+
+    const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    render(
+      <BoardApp
+        client={client}
+        wsUrl="ws://192.168.1.25:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    const logo = await screen.findByRole('img', { name: 'Cockpit' });
+    // The hand-drawn kit art is embedded as-is (no font recreation of the letreiro).
+    const kitSvg = readFileSync(
+      resolve(repoRoot, 'docs', 'logo', 'kit', 'master', 'cockpit-horizontal-reversed.svg'),
+      'utf8',
+    );
+    const embeddedSvg = readFileSync(
+      resolve(repoRoot, 'web', 'src', 'board', 'assets', 'cockpit-horizontal-reversed.svg'),
+      'utf8',
+    );
+    expect(embeddedSvg.trim()).toBe(kitSvg.trim());
+    const art = logo.querySelector('svg');
+    expect(art).not.toBeNull();
+    expect(art!.getAttribute('viewBox')).toBe('0 0 996 256');
+    expect(kitSvg).toContain(art!.querySelector('path')!.getAttribute('d')!);
+    expect(art!.querySelector('circle')!.getAttribute('fill')).toBe('#EAB308');
+    // Minimum width of the horizontal signature: 120 px.
+    expect(Number(art!.getAttribute('width'))).toBeGreaterThanOrEqual(120);
+    // Clear space: 1 x the ball diameter (50.5 of 996 units) on every side.
+    const ballPx = (50.5 * Number(art!.getAttribute('width'))) / 996;
+    for (const side of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
+      expect(parseFloat(logo.style[side])).toBeGreaterThanOrEqual(ballPx);
+    }
+
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+    act(() => {
+      ws.open();
+      ws.receive({ type: 'snapshot', room: makeRoom(makeRace()) });
+    });
+    expect(await screen.findByText(/CHUVA/i)).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Cockpit' })).toBeNull();
+
+    act(() => {
+      ws.receive({ type: 'snapshot', room: { ...makeRoom(makeRace({ phase: 'paused' })), seq: 9 } });
+    });
+    expect(await screen.findByText('Corrida Pausada')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Cockpit' })).toBeNull();
+
+    act(() => {
+      ws.receive({ type: 'snapshot', room: { ...makeRoom(makeRace({ phase: 'finished' })), seq: 10 } });
+    });
+    expect(await screen.findByText('Pódio Oficial')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Cockpit' })).toBeNull();
+  });
 });

@@ -46,6 +46,7 @@ import {
   getOutcomeMeta,
 } from '../shared/raceMeta';
 import { TransferQrModal } from '../host/TransferQrModal';
+import { CockpitSignature } from './CockpitSignature';
 import { HostRibbon } from './HostRibbon';
 import {
   TrackBoardSvg,
@@ -1172,6 +1173,7 @@ export function BoardApp({
                   </div>
                 )}
 
+                <CockpitSignature />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h1 className="text-lg font-black tracking-tight text-white">
                     Aguardando Pilotos (1 a 6)
