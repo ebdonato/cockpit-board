@@ -1,0 +1,36 @@
+Cockpit Digital — Avisos de propriedade intelectual
+====================================================
+
+Projeto não oficial
+-------------------
+Este projeto é uma adaptação digital independente, feita por fãs, sem fins
+lucrativos e SEM qualquer afiliação, patrocínio ou endosso da Grow ou de
+qualquer detentor dos direitos do jogo.
+
+Marcas
+------
+"Cockpit" e "Grow" são marcas e/ou nomes comerciais de seus respectivos
+titulares (Grow Jogos e Brinquedos S.A. e/ou terceiros). Elas são citadas
+apenas para identificar o jogo adaptado. Nenhum direito sobre elas é
+concedido por este projeto.
+
+Conteúdo que NÃO é coberto pela licença MIT
+-------------------------------------------
+A licença MIT (arquivo LICENSE) cobre somente o código-fonte e os materiais
+originais criados pelo autor deste repositório. Ela NÃO se aplica a:
+
+  - O manual físico do jogo Cockpit (Grow), incluindo seu texto, suas
+    figuras, diagramas e ilustrações, bem como suas transcrições e
+    reproduções neste repositório (por exemplo, site/regras.html e as
+    imagens em site/img/ derivadas do manual).
+  - A arte, o design do tabuleiro, das peças, dos painéis e da embalagem do
+    jogo original, e quaisquer elementos visuais que os reproduzam.
+  - As marcas, nomes e logotipos da Grow e do jogo Cockpit.
+
+Esses materiais pertencem aos seus titulares originais e permanecem sob os
+direitos reservados deles. Seu uso, cópia ou redistribuição exige autorização
+própria, independentemente da licença deste repositório.
+
+Dependências de terceiros
+-------------------------
+Bibliotecas de terceiros (Go e npm) continuam sob suas respectivas licenças.

@@ -259,3 +259,10 @@ O `go test ./...` falha se o arquivo commitado estiver desatualizado.
 - [schemas/v1/](schemas/v1/) — Contratos canônicos JSON Schema Draft 2020-12 (`track`, `protocol`, `ui`, `save`)
 - [packaging/LEIA-ME.txt](packaging/LEIA-ME.txt) — Guia ultracurto distribuído nos pacotes de release (para publicar uma versão, veja [Como publicar uma nova versão](#como-publicar-uma-nova-versão))
 - [site/](site/) — Landing page do Cockpit Digital e transcrição do manual da Grow (`site/regras.html`), publicadas no GitHub Pages
+
+
+## Licença e avisos
+
+O código-fonte e os materiais originais deste repositório são licenciados sob a [Licença MIT](LICENSE).
+
+> **Projeto não oficial.** *Cockpit* e *Grow* são marcas de seus respectivos titulares. Este projeto é uma adaptação feita por fãs, sem afiliação, patrocínio ou endosso da Grow. O manual físico, suas figuras, a arte do jogo e as marcas **pertencem à Grow** e **não** são cobertos pela licença MIT. Veja [NOTICE](NOTICE).
