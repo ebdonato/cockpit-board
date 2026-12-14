@@ -123,6 +123,25 @@ export function playEventCue(ev: GameEvent, audio: BoardAudio): void {
     case 'lap_completed':
       audio.playCue('lap_complete');
       break;
+    case 'launch_rolled':
+      audio.playCue('launch_dice');
+      audio.playCue(ev.launched ? 'launch_go' : 'launch_stall');
+      break;
+    case 'race_finished':
+      audio.playCue('race_finish');
+      break;
+    case 'weather_routine':
+      if (ev.weather === 'rain') {
+        audio.playCue('rain');
+      }
+      break;
+    case 'pit_action':
+      audio.playCue('pit_stop');
+      break;
+    case 'car_abandoned':
+    case 'pilot_abandoned':
+      audio.playCue('abandon');
+      break;
     default:
       break;
   }
