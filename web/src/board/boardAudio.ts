@@ -37,6 +37,19 @@ export interface WebBoardAudioOptions {
 
 const DEFAULT_MUSIC_URL = '/audio/music.mp3';
 
+type SfxAssetKey = AudioCue | `${AudioCue}:${NonNullable<AudioCueOptions['variant']>}`;
+
+const DEFAULT_SFX_PATHS: Partial<Record<SfxAssetKey, string>> = {
+  engine: '/audio/sfx/engine.ogg',
+  brake: '/audio/sfx/brake.ogg',
+  collision: '/audio/sfx/collision-low.ogg',
+  'collision:low': '/audio/sfx/collision-low.ogg',
+  'collision:high': '/audio/sfx/collision-high.ogg',
+  gravel: '/audio/sfx/gravel.ogg',
+  oil_spin: '/audio/sfx/oil-spin.wav',
+  lap_complete: '/audio/sfx/lap-complete.ogg',
+};
+
 /** Gain hierarchy keeps background music well below SFX (SFX ~0.9). */
 const MUSIC_GAIN_BY_MODE: Record<MusicMode, number> = {
   off: 0,
@@ -85,7 +98,7 @@ async function fetchRawAudio(
  */
 export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAudio {
   const musicUrl = options.musicUrl ?? DEFAULT_MUSIC_URL;
-  const sfxPaths = options.sfxPaths ?? {};
+  const sfxPaths: Partial<Record<SfxAssetKey, string>> = options.sfxPaths ?? DEFAULT_SFX_PATHS;
   const fetchFn: typeof fetch | undefined =
     options.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined);
 
@@ -104,17 +117,22 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
   let musicBuffer: AudioBuffer | null = null;
   let decodingMusic = false;
 
-  const rawSfxPromises = new Map<AudioCue, Promise<ArrayBuffer | null>>();
-  const sfxBuffers = new Map<AudioCue, AudioBuffer>();
+  const rawSfxPromisesByUrl = new Map<string, Promise<ArrayBuffer | null>>();
+  const sfxKeysByUrl = new Map<string, SfxAssetKey[]>();
+  const sfxBuffers = new Map<SfxAssetKey, AudioBuffer>();
   let decodingSfxStarted = false;
 
   function preloadRawAssets(): void {
     if (!rawMusicPromise) {
       rawMusicPromise = fetchRawAudio(musicUrl, fetchFn);
     }
-    for (const [cue, url] of Object.entries(sfxPaths) as Array<[AudioCue, string | undefined]>) {
-      if (url && !rawSfxPromises.has(cue)) {
-        rawSfxPromises.set(cue, fetchRawAudio(url, fetchFn));
+    for (const [key, url] of Object.entries(sfxPaths) as Array<[SfxAssetKey, string | undefined]>) {
+      if (!url) continue;
+      if (!rawSfxPromisesByUrl.has(url)) {
+        rawSfxPromisesByUrl.set(url, fetchRawAudio(url, fetchFn));
+        sfxKeysByUrl.set(url, [key]);
+      } else {
+        sfxKeysByUrl.get(url)!.push(key);
       }
     }
   }
@@ -181,16 +199,18 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
   }
 
   async function decodeSfxIfNeeded(): Promise<void> {
-    if (disposed || !ctx || decodingSfxStarted || rawSfxPromises.size === 0) return;
+    if (disposed || !ctx || decodingSfxStarted || rawSfxPromisesByUrl.size === 0) return;
     decodingSfxStarted = true;
     await Promise.all(
-      Array.from(rawSfxPromises.entries()).map(async ([cue, rawPromise]) => {
+      Array.from(rawSfxPromisesByUrl.entries()).map(async ([url, rawPromise]) => {
         try {
           const raw = await rawPromise;
           if (!raw || disposed || !ctx) return;
           const decoded = await ctx.decodeAudioData(raw.slice(0));
           if (!disposed) {
-            sfxBuffers.set(cue, decoded);
+            for (const key of sfxKeysByUrl.get(url) ?? []) {
+              sfxBuffers.set(key, decoded);
+            }
           }
         } catch {
           // Silently ignore individual SFX decode failures.
@@ -237,15 +257,31 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
 
     playCue(cue, cueOptions) {
       if (disposed || !unlocked || !sfxEnabled || !ctx || !sfxGainNode) return;
-      const buffer = sfxBuffers.get(cue);
+      const variantKey: SfxAssetKey | null = cueOptions?.variant
+        ? `${cue}:${cueOptions.variant}`
+        : null;
+      const variantBuffer = variantKey ? sfxBuffers.get(variantKey) : undefined;
+      const buffer = variantBuffer ?? sfxBuffers.get(cue);
       if (!buffer) return;
       try {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
-        const intensity = clampIntensity(cueOptions?.intensity);
-        if (intensity < 1) {
+
+        let gainMultiplier = clampIntensity(cueOptions?.intensity);
+        if (cue === 'engine' && source.playbackRate) {
+          source.playbackRate.value = 0.75 + gainMultiplier * 0.55;
+        } else if (
+          cue === 'collision' &&
+          cueOptions?.variant &&
+          !variantBuffer &&
+          cueOptions.intensity === undefined
+        ) {
+          gainMultiplier = cueOptions.variant === 'low' ? 0.65 : 1;
+        }
+
+        if (gainMultiplier < 1) {
           const cueGain = ctx.createGain();
-          cueGain.gain.value = intensity;
+          cueGain.gain.value = gainMultiplier;
           source.connect(cueGain);
           cueGain.connect(sfxGainNode);
         } else {

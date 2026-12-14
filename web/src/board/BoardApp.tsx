@@ -339,6 +339,38 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): BannerState 
   return null;
 }
 
+function playStateUpdateSfx(events: GameEvent[], audio: BoardAudio): void {
+  if (events.some((ev) => ev.type === 'undo_applied' || ev.type === 'save_loaded')) {
+    return;
+  }
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'car_moved': {
+        const intensity = Math.max(0.15, Math.min(1, ev.gear / 6));
+        audio.playCue('engine', { intensity });
+        if (ev.useBrake) {
+          audio.playCue('brake');
+        }
+        break;
+      }
+      case 'collision':
+        audio.playCue('collision', { variant: ev.highSpeed ? 'high' : 'low' });
+        break;
+      case 'gravel_trap':
+        audio.playCue('gravel');
+        break;
+      case 'oil_spin':
+        audio.playCue('oil_spin');
+        break;
+      case 'lap_completed':
+        audio.playCue('lap_complete');
+        break;
+      default:
+        break;
+    }
+  }
+}
+
 export function BoardApp({
   client: providedClient,
   wsUrl,
@@ -402,6 +434,8 @@ export function BoardApp({
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(() =>
     readStoredAudioFlag(SFX_ENABLED_STORAGE_KEY, true),
   );
+  const sfxEnabledRef = useRef(sfxEnabled);
+  sfxEnabledRef.current = sfxEnabled;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -508,6 +542,9 @@ export function BoardApp({
           const nextBanner = buildEventBanner(frame.events, frame.room);
           if (nextBanner) {
             setEventBanner(nextBanner);
+          }
+          if (sfxEnabledRef.current) {
+            playStateUpdateSfx(frame.events, getAudio());
           }
         } else if (frame.type === 'intent') {
           setActiveIntent(frame.actionId ? frame : null);
