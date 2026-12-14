@@ -204,6 +204,7 @@ function createFakeAudioContext() {
   const createdSources: Array<{
     buffer: AudioBuffer | null;
     loop: boolean;
+    playbackRate: { value: number };
     started: boolean;
     stopped: boolean;
     connectedTo: unknown[];
@@ -247,6 +248,7 @@ function createFakeAudioContext() {
       const src = {
         buffer: null as AudioBuffer | null,
         loop: false,
+        playbackRate: { value: 1 },
         started: false,
         stopped: false,
         connectedTo: [] as unknown[],
@@ -402,6 +404,68 @@ describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
     audio.setSfxEnabled(true);
     audio.playCue('collision');
     expect(createdSources.length).toBe(countBeforeMutedSfx + 1);
+
+    audio.dispose?.();
+  });
+
+  it('wires default /audio/sfx/* assets, distinguishes collision variants, and modulates engine intensity', async () => {
+    const { ctx, createdSources, createdGains } = createFakeAudioContext();
+    const urlByTag = new Map<number, string>();
+    let tagCounter = 10;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const tag = ++tagCounter;
+      urlByTag.set(tag, url);
+      return new Response(new Uint8Array([tag, 0, 0, 0]), { status: 200 });
+    });
+    (ctx.decodeAudioData as ReturnType<typeof vi.fn>).mockImplementation(
+      async (buf: ArrayBuffer) => {
+        const tag = new Uint8Array(buf)[0];
+        return { duration: 1, tag, url: urlByTag.get(tag) } as unknown as AudioBuffer;
+      },
+    );
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+
+    const audio = createWebBoardAudio({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const fetchedUrls = fetchImpl.mock.calls.map(([u]) => String(u));
+    expect(fetchedUrls).toContain('/audio/sfx/engine.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/brake.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/collision-low.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/collision-high.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/gravel.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/oil-spin.wav');
+    expect(fetchedUrls).toContain('/audio/sfx/lap-complete.ogg');
+
+    audio.unlock();
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(8));
+
+    audio.playCue('engine', { intensity: 1 / 6 });
+    audio.playCue('engine', { intensity: 5 / 6 });
+    audio.playCue('brake');
+    audio.playCue('collision', { variant: 'low' });
+    audio.playCue('collision', { variant: 'high' });
+    audio.playCue('gravel');
+    audio.playCue('oil_spin');
+    audio.playCue('lap_complete');
+
+    expect(createdSources).toHaveLength(8);
+    const [engLow, engHigh, brakeSrc, colLow, colHigh, gravelSrc, oilSrc, lapSrc] = createdSources;
+
+    expect((engLow.buffer as unknown as { url: string }).url).toBe('/audio/sfx/engine.ogg');
+    expect((engHigh.buffer as unknown as { url: string }).url).toBe('/audio/sfx/engine.ogg');
+    expect(engHigh.playbackRate.value).toBeGreaterThan(engLow.playbackRate.value);
+    // Gains[0] = musicGain, Gains[1] = sfxGain, Gains[2] = engLow cueGain, Gains[3] = engHigh cueGain
+    expect(createdGains[3].gain.value).toBeGreaterThan(createdGains[2].gain.value);
+
+    expect((brakeSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/brake.ogg');
+    expect((colLow.buffer as unknown as { url: string }).url).toBe('/audio/sfx/collision-low.ogg');
+    expect((colHigh.buffer as unknown as { url: string }).url).toBe('/audio/sfx/collision-high.ogg');
+    expect((gravelSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/gravel.ogg');
+    expect((oilSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/oil-spin.wav');
+    expect((lapSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/lap-complete.ogg');
 
     audio.dispose?.();
   });
