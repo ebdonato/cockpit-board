@@ -438,9 +438,16 @@ describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
     expect(fetchedUrls).toContain('/audio/sfx/gravel.ogg');
     expect(fetchedUrls).toContain('/audio/sfx/oil-spin.wav');
     expect(fetchedUrls).toContain('/audio/sfx/lap-complete.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/launch-dice.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/launch-go.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/launch-stall.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/race-finish.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/rain.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/pit-stop.ogg');
+    expect(fetchedUrls).toContain('/audio/sfx/abandon.ogg');
 
     audio.unlock();
-    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(8));
+    await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledTimes(15));
 
     audio.playCue('engine', { intensity: 1 / 6 });
     audio.playCue('engine', { intensity: 5 / 6 });
@@ -450,9 +457,32 @@ describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
     audio.playCue('gravel');
     audio.playCue('oil_spin');
     audio.playCue('lap_complete');
+    audio.playCue('launch_dice');
+    audio.playCue('launch_go');
+    audio.playCue('launch_stall');
+    audio.playCue('race_finish');
+    audio.playCue('rain');
+    audio.playCue('pit_stop');
+    audio.playCue('abandon');
 
-    expect(createdSources).toHaveLength(8);
-    const [engLow, engHigh, brakeSrc, colLow, colHigh, gravelSrc, oilSrc, lapSrc] = createdSources;
+    expect(createdSources).toHaveLength(15);
+    const [
+      engLow,
+      engHigh,
+      brakeSrc,
+      colLow,
+      colHigh,
+      gravelSrc,
+      oilSrc,
+      lapSrc,
+      diceSrc,
+      goSrc,
+      stallSrc,
+      finishSrc,
+      rainSrc,
+      pitSrc,
+      abandonSrc,
+    ] = createdSources;
 
     expect((engLow.buffer as unknown as { url: string }).url).toBe('/audio/sfx/engine.ogg');
     expect((engHigh.buffer as unknown as { url: string }).url).toBe('/audio/sfx/engine.ogg');
@@ -466,6 +496,13 @@ describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
     expect((gravelSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/gravel.ogg');
     expect((oilSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/oil-spin.wav');
     expect((lapSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/lap-complete.ogg');
+    expect((diceSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/launch-dice.ogg');
+    expect((goSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/launch-go.ogg');
+    expect((stallSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/launch-stall.ogg');
+    expect((finishSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/race-finish.ogg');
+    expect((rainSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/rain.ogg');
+    expect((pitSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/pit-stop.ogg');
+    expect((abandonSrc.buffer as unknown as { url: string }).url).toBe('/audio/sfx/abandon.ogg');
 
     audio.dispose?.();
   });

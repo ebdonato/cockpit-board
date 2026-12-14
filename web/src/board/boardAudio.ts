@@ -48,6 +48,13 @@ const DEFAULT_SFX_PATHS: Partial<Record<SfxAssetKey, string>> = {
   gravel: '/audio/sfx/gravel.ogg',
   oil_spin: '/audio/sfx/oil-spin.wav',
   lap_complete: '/audio/sfx/lap-complete.ogg',
+  launch_dice: '/audio/sfx/launch-dice.ogg',
+  launch_go: '/audio/sfx/launch-go.ogg',
+  launch_stall: '/audio/sfx/launch-stall.ogg',
+  race_finish: '/audio/sfx/race-finish.ogg',
+  rain: '/audio/sfx/rain.ogg',
+  pit_stop: '/audio/sfx/pit-stop.ogg',
+  abandon: '/audio/sfx/abandon.ogg',
 };
 
 /** Gain hierarchy keeps background music well below SFX (SFX ~0.9). */

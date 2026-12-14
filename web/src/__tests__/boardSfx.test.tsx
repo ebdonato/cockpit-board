@@ -164,16 +164,21 @@ interface CueCall {
 function makeFakeAudio(): BoardAudio & {
   cueCalls: CueCall[];
   sfxEnabledCalls: boolean[];
+  musicModes: MusicMode[];
 } {
   const cueCalls: CueCall[] = [];
   const sfxEnabledCalls: boolean[] = [];
+  const musicModes: MusicMode[] = [];
   return {
     cueCalls,
     sfxEnabledCalls,
+    musicModes,
     playCue: vi.fn((cue: AudioCue, options?: AudioCueOptions) => {
       cueCalls.push(options ? { cue, options } : { cue });
     }),
-    setMusicMode: vi.fn((_mode: MusicMode) => {}),
+    setMusicMode: vi.fn((mode: MusicMode) => {
+      musicModes.push(mode);
+    }),
     setMusicEnabled: vi.fn((_enabled: boolean) => {}),
     setSfxEnabled: vi.fn((enabled: boolean) => {
       sfxEnabledCalls.push(enabled);
@@ -500,6 +505,250 @@ describe('BoardApp — efeitos sonoros de movimento e acidentes (#52)', () => {
     });
 
     expect(fakeAudio.cueCalls).toEqual([{ cue: 'oil_spin' }]);
+    unmount();
+  });
+});
+
+describe('BoardApp — efeitos sonoros do fluxo da corrida (#53)', () => {
+  beforeEach(() => {
+    MockWS.instances = [];
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('plays launch_dice followed by launch_go or launch_stall on launch_rolled', async () => {
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2),
+        events: [
+          {
+            type: 'launch_rolled',
+            pilotId: 'pilot-1',
+            dice: [4, 5],
+            sum: 9,
+            launched: true,
+            gear: 1,
+            from: { q: 5, r: -11 },
+            to: { q: 5, r: -10 },
+          },
+          {
+            type: 'launch_rolled',
+            pilotId: 'pilot-2',
+            dice: [1, 2],
+            sum: 3,
+            launched: false,
+            gear: 0,
+            from: { q: 6, r: -9 },
+            to: { q: 6, r: -9 },
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toEqual([
+      { cue: 'launch_dice' },
+      { cue: 'launch_go' },
+      { cue: 'launch_dice' },
+      { cue: 'launch_stall' },
+    ]);
+
+    unmount();
+  });
+
+  it('plays race_finish and transitions music mode to finished on race_finished', async () => {
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    const finishedRoom = {
+      ...makeRoom(2),
+      phase: 'finished' as const,
+      race: { ...makeRace(), phase: 'finished' as const },
+    };
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: finishedRoom,
+        events: [
+          {
+            type: 'race_finished',
+            standings: finishedRoom.race.standings,
+            reason: 'all_finished',
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'race_finish' }]);
+    await waitFor(() => expect(fakeAudio.musicModes.at(-1)).toBe('finished'));
+
+    unmount();
+  });
+
+  it('plays rain on weather_routine rain and produces zero cues on weather_routine sun', async () => {
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2),
+        events: [
+          {
+            type: 'weather_routine',
+            weather: 'sun',
+            activeWeatherPoint: 2,
+            triggerLap: 2,
+            sunCount: 5,
+            rainCount: 6,
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toHaveLength(0);
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 3,
+        room: makeRoom(3),
+        events: [
+          {
+            type: 'weather_routine',
+            weather: 'rain',
+            activeWeatherPoint: 3,
+            triggerLap: 3,
+            sunCount: 5,
+            rainCount: 5,
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'rain' }]);
+    unmount();
+  });
+
+  it('plays pit_stop on pit_action and abandon on car_abandoned and pilot_abandoned', async () => {
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2),
+        events: [
+          {
+            type: 'pit_action',
+            pilotId: 'pilot-1',
+            pitAction: 'entered_pit_stop',
+          },
+          {
+            type: 'car_abandoned',
+            pilotId: 'pilot-1',
+            reason: 'tires',
+            abandonOrder: 1,
+          },
+          {
+            type: 'pilot_abandoned',
+            pilotId: 'pilot-2',
+            reason: 'manual',
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toEqual([
+      { cue: 'pit_stop' },
+      { cue: 'abandon' },
+      { cue: 'abandon' },
+    ]);
+
+    unmount();
+  });
+
+  it('suppresses race-flow SFX on undo_applied, save_loaded, and snapshot/resync', async () => {
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'snapshot',
+        room: { ...makeRoom(2), phase: 'finished' },
+      });
+      ws.receive({
+        type: 'state_update',
+        seq: 3,
+        room: makeRoom(3),
+        events: [
+          {
+            type: 'undo_applied',
+            revertedSeq: 2,
+            undoDepth: 0,
+            revertedEventsCount: 1,
+          },
+          {
+            type: 'launch_rolled',
+            pilotId: 'pilot-1',
+            dice: [4, 5],
+            sum: 9,
+            launched: true,
+            gear: 1,
+            from: { q: 5, r: -11 },
+            to: { q: 5, r: -10 },
+          },
+          {
+            type: 'pit_action',
+            pilotId: 'pilot-1',
+            pitAction: 'pit_repair',
+          },
+          {
+            type: 'weather_routine',
+            weather: 'rain',
+            activeWeatherPoint: 2,
+            triggerLap: 2,
+            sunCount: 5,
+            rainCount: 5,
+          },
+          {
+            type: 'car_abandoned',
+            pilotId: 'pilot-1',
+            reason: 'suspension',
+            abandonOrder: 1,
+          },
+          {
+            type: 'race_finished',
+            standings: makeRace().standings,
+            reason: 'all_finished',
+          },
+        ],
+      });
+    });
+
+    expect(fakeAudio.cueCalls).toHaveLength(0);
     unmount();
   });
 });
