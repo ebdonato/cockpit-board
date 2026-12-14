@@ -53,6 +53,7 @@ import {
 } from './boardAudio';
 import {
   createBoardChoreography,
+  isReducedMotionPreferred,
   type BoardChoreography,
   type SlidingCarOverride,
 } from './boardChoreography';
@@ -92,6 +93,7 @@ function mapPhaseToMusicMode(phase: RoomSnapshot['phase'] | undefined): MusicMod
 
 const MUSIC_ENABLED_STORAGE_KEY = 'cockpit.board.musicEnabled';
 const SFX_ENABLED_STORAGE_KEY = 'cockpit.board.sfxEnabled';
+const COLLISION_SHAKE_DURATION_MS = 380;
 
 function readStoredAudioFlag(key: string, fallback: boolean): boolean {
   try {
@@ -410,6 +412,30 @@ export function BoardApp({
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
   const [eventBanner, setEventBanner] = useState<BannerState | null>(null);
+  const [boardShake, setBoardShake] = useState(false);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearCollisionShake = useCallback(() => {
+    if (shakeTimerRef.current !== null) {
+      clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = null;
+    }
+    setBoardShake(false);
+  }, []);
+  const triggerCollisionShake = useCallback(() => {
+    if (isReducedMotionPreferred()) return;
+    if (shakeTimerRef.current !== null) {
+      clearTimeout(shakeTimerRef.current);
+    }
+    setBoardShake(true);
+    shakeTimerRef.current = setTimeout(() => {
+      shakeTimerRef.current = null;
+      setBoardShake(false);
+    }, COLLISION_SHAKE_DURATION_MS);
+  }, []);
+  const clearCollisionShakeRef = useRef(clearCollisionShake);
+  clearCollisionShakeRef.current = clearCollisionShake;
+  const triggerCollisionShakeRef = useRef(triggerCollisionShake);
+  triggerCollisionShakeRef.current = triggerCollisionShake;
   const [musicEnabled, setMusicEnabled] = useState<boolean>(() =>
     readStoredAudioFlag(MUSIC_ENABLED_STORAGE_KEY, true),
   );
@@ -429,19 +455,26 @@ export function BoardApp({
       getTrack: () => trackRef.current,
       onSlideFrame: setSlidingCar,
       onClearIntent: () => setActiveIntent(null),
+      onCollisionImpact: () => triggerCollisionShakeRef.current(),
+      onClearShake: () => clearCollisionShakeRef.current(),
     });
   }
   const applyHostRoom = useCallback(
     (nextRoom: RoomSnapshot) => {
       choreographyRef.current?.cancelAndCommitPending();
+      clearCollisionShake();
       commitRoom(nextRoom);
     },
-    [commitRoom],
+    [clearCollisionShake, commitRoom],
   );
   useEffect(() => {
     return () => {
       choreographyRef.current?.dispose();
       choreographyRef.current = null;
+      if (shakeTimerRef.current !== null) {
+        clearTimeout(shakeTimerRef.current);
+        shakeTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -537,6 +570,7 @@ export function BoardApp({
         const choreography = choreographyRef.current;
         if (frame.type === 'snapshot') {
           choreography?.cancelAndCommitPending();
+          clearCollisionShake();
           commitRoom(frame.room);
           setDraftSettings((prev) => prev ?? frame.room.settings);
           setActiveIntent(null);
@@ -596,6 +630,7 @@ export function BoardApp({
           }
         } else if (frame.type === 'resync') {
           choreography?.cancelAndCommitPending();
+          clearCollisionShake();
           if (frame.room) {
             commitRoom(frame.room);
             setDraftSettings((prev) => prev ?? frame.room!.settings);
@@ -608,7 +643,7 @@ export function BoardApp({
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [commitRoom, isHost, triggerUiReload, webSocketFactory, wsUrl]);
+  }, [clearCollisionShake, commitRoom, isHost, triggerUiReload, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {
@@ -1191,7 +1226,10 @@ export function BoardApp({
       )}
 
       {/* Palco Principal 16:9 — Tabuleiro SVG Procedural + Overlays de Fase */}
-      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <main
+        data-board-shake={boardShake ? 'true' : undefined}
+        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden${boardShake ? ' board-shake' : ''}`}
+      >
         {/* Renderização SVG 100% Procedural da Pista ativa */}
         <div className="absolute inset-0">
           {track ? (
