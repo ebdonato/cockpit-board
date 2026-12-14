@@ -10,3 +10,10 @@
 | `sfx/gravel.ogg` | Cue `gravel` (`gravel.ogg`) | TinyWorlds — https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 1.0 |
 | `sfx/oil-spin.wav` | Cue `oil_spin` (`car_spinning.wav`) | Rocha57 — https://opengameart.org/content/spin | CC0 1.0 |
 | `sfx/lap-complete.ogg` | Cue `lap_complete` (`bell_01.ogg`) | rubberduck — https://opengameart.org/content/100-cc0-sfx | CC0 1.0 |
+| `sfx/launch-dice.ogg` | Cue `launch_dice` (`dice-throw-1.ogg`) | Kenney — https://kenney.nl/assets/casino-audio (espelhado em https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) | CC0 1.0 |
+| `sfx/launch-go.ogg` | Cue `launch_go` (`Car_Engine_Start_Up.ogg`) | GGBotNet — https://opengameart.org/content/car-sound-effects-pack-low-quality | CC0 1.0 |
+| `sfx/launch-stall.ogg` | Cue `launch_stall` (`Car_Engine_Turning_Off.ogg`) | GGBotNet — https://opengameart.org/content/car-sound-effects-pack-low-quality | CC0 1.0 |
+| `sfx/race-finish.ogg` | Cue `race_finish` (`fanfare_4.ogg`) | fvcalderan — https://opengameart.org/content/classic-fanfare-lick | CC0 1.0 |
+| `sfx/rain.ogg` | Cue `rain` (`sfx100v2_thunder_01.ogg`) | rubberduck — https://opengameart.org/content/100-cc0-sfx-2 | CC0 1.0 |
+| `sfx/pit-stop.ogg` | Cue `pit_stop` (`tools_05.ogg`) | rubberduck — https://opengameart.org/content/100-cc0-sfx | CC0 1.0 |
+| `sfx/abandon.ogg` | Cue `abandon` (`gong_01.ogg`) | rubberduck — https://opengameart.org/content/100-cc0-sfx | CC0 1.0 |
