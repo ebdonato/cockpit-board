@@ -1,204 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoardApp } from '../board/BoardApp';
-import { createWebBoardAudio, type AudioCue, type BoardAudio, type MusicMode } from '../board/boardAudio';
-import { CockpitClient } from '../shared/client';
-import type {
-  RaceView,
-  RoomSnapshot,
-  ServerInfo,
-  TrackDefinition,
-  WsServerFrame,
-} from '../shared/protocol';
-
-const repoRoot = resolve(__dirname, '..', '..', '..');
-const interlagosTrack = JSON.parse(
-  readFileSync(resolve(repoRoot, 'tracks', 'interlagos.track.json'), 'utf8'),
-) as TrackDefinition;
-
-class MockWS {
-  static instances: MockWS[] = [];
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(_url: string) {
-    MockWS.instances.push(this);
-  }
-
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-
-  receive(frame: WsServerFrame) {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  send(_data: string) {}
-
-  close() {
-    this.readyState = 3;
-    this.onclose?.({ code: 1000 });
-  }
-}
-
-function makeInfo(isLoopback: boolean): ServerInfo {
-  return {
-    app: 'cockpit-digital',
-    version: '0.1.0',
-    protocolVersion: 1,
-    lanUrls: ['http://192.168.1.25:8080'],
-    playUrl: 'http://192.168.1.25:8080/play',
-    activeIp: '192.168.1.25',
-    port: 8080,
-    offline: false,
-    isLoopback,
-    uiSlots: { board: 'official', controller: 'official' },
-  };
-}
-
-function makeRace(
-  phase: RaceView['phase'] = 'racing',
-  subphase: RaceView['subphase'] = '',
-): RaceView {
-  return {
-    phase,
-    subphase,
-    round: 1,
-    turnOrder: ['pilot-1', 'pilot-2'],
-    activeIndex: 0,
-    activePilotId: phase === 'racing' ? 'pilot-1' : '',
-    leaderLap: 1,
-    restartCount: 0,
-    restartWindowOpen: false,
-    weather: {
-      sunCount: 6,
-      rainCount: 6,
-      sunPct: 50,
-      rainPct: 50,
-      currentWeather: 'sun',
-      activeWeatherPoint: 1,
-      triggerLap: 1,
-    },
-    cars: [
-      {
-        pilotId: 'pilot-1',
-        name: 'Ayrton',
-        color: 'yellow',
-        gridPosition: 1,
-        position: 1,
-        q: 5,
-        r: -11,
-        direction: 3,
-        gear: 2,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.2,
-      },
-      {
-        pilotId: 'pilot-2',
-        name: 'Alain',
-        color: 'red',
-        gridPosition: 2,
-        position: 2,
-        q: 6,
-        r: -9,
-        direction: 3,
-        gear: 2,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.1,
-      },
-    ],
-    standings: [
-      { position: 1, pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', gridPosition: 1, lap: 1, status: 'racing' },
-      { position: 2, pilotId: 'pilot-2', name: 'Alain', color: 'red', gridPosition: 2, lap: 1, status: 'racing' },
-    ],
-  };
-}
-
-function makeRoom(phase: RoomSnapshot['phase'], race: RaceView | null, seq = 1): RoomSnapshot {
-  return {
-    protocolVersion: 1,
-    seq,
-    phase,
-    trackId: 'interlagos-f1',
-    trackName: 'Interlagos (Grow F-1)',
-    trackHash: 'a'.repeat(64),
-    settings: {
-      totalLaps: 7,
-      weatherDeck: { sun: 6, rain: 6 },
-      maxTurnAngleDeg: 60,
-      turnOrder: 'fixed',
-      finishRule: 'all_finish',
-    },
-    pilots: [
-      { id: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true, seatClaimed: true },
-      { id: 'pilot-2', name: 'Alain', color: 'red', connected: true, seatClaimed: true },
-    ],
-    race,
-  };
-}
-
-function makeFakeAudio(): BoardAudio & {
-  modes: MusicMode[];
-  musicEnabledCalls: boolean[];
-  sfxEnabledCalls: boolean[];
-  unlockCalls: number;
-  disposeCalls: number;
-  cues: AudioCue[];
-} {
-  const modes: MusicMode[] = [];
-  const musicEnabledCalls: boolean[] = [];
-  const sfxEnabledCalls: boolean[] = [];
-  const cues: AudioCue[] = [];
-  const fake = {
-    modes,
-    musicEnabledCalls,
-    sfxEnabledCalls,
-    cues,
-    unlockCalls: 0,
-    disposeCalls: 0,
-    playCue: vi.fn((cue: AudioCue) => {
-      cues.push(cue);
-    }),
-    setMusicMode: vi.fn((mode: MusicMode) => {
-      modes.push(mode);
-    }),
-    setMusicEnabled: vi.fn((enabled: boolean) => {
-      musicEnabledCalls.push(enabled);
-    }),
-    setSfxEnabled: vi.fn((enabled: boolean) => {
-      sfxEnabledCalls.push(enabled);
-    }),
-    unlock: vi.fn(() => {
-      fake.unlockCalls += 1;
-    }),
-    dispose: vi.fn(() => {
-      fake.disposeCalls += 1;
-    }),
-  };
-  return fake;
-}
+import { createWebBoardAudio, type AudioCue } from '../board/boardAudio';
+import {
+  MockWS,
+  makeFakeAudio,
+  makeRace,
+  makeRoom,
+  renderBoardWithFakeAudio,
+} from './fixtures/boardTestHarness';
 
 function createFakeAudioContext() {
   const createdSources: Array<{
@@ -520,28 +329,9 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
   });
 
   it('maps room phase transitions to MusicMode (including seat_claim and resync) and disposes on unmount', async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith('/api/v1/info')) {
-        return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
-      }
-      if (url.endsWith('/api/v1/track')) {
-        return new Response(JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }), { status: 200 });
-      }
-      return new Response(JSON.stringify(makeRoom('lobby', null, 1)), { status: 200 });
+    const { fakeAudio, unmount } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('lobby', null, 1),
     });
-
-    const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
-    const fakeAudio = makeFakeAudio();
-
-    const { unmount } = render(
-      <BoardApp
-        client={client}
-        wsUrl="ws://192.168.1.25:8080/ws/v1"
-        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-        audio={fakeAudio}
-      />,
-    );
 
     // Before initial room fetch settles: 'off', then once lobby loads: 'lobby'
     await waitFor(() => expect(fakeAudio.modes).toContain('lobby'));
@@ -608,27 +398,11 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
   });
 
   it('calls audio.unlock() once on the first user gesture (pointerdown or keydown)', async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith('/api/v1/info')) {
-        return new Response(JSON.stringify(makeInfo(false)), { status: 200 });
-      }
-      if (url.endsWith('/api/v1/track')) {
-        return new Response(JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }), { status: 200 });
-      }
-      return new Response(JSON.stringify(makeRoom('lobby', null, 1)), { status: 200 });
-    });
-
-    const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
     const audio1 = makeFakeAudio();
-    const { unmount } = render(
-      <BoardApp
-        client={client}
-        wsUrl="ws://192.168.1.25:8080/ws/v1"
-        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-        audio={audio1}
-      />,
-    );
+    const { client, unmount } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('lobby', null, 1),
+      audio: audio1,
+    });
 
     expect(audio1.unlockCalls).toBe(0);
     await screen.findAllByText(/Ayrton · Renoude/i);
@@ -638,14 +412,11 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
     unmount();
 
     const audio2 = makeFakeAudio();
-    const view2 = render(
-      <BoardApp
-        client={client}
-        wsUrl="ws://192.168.1.25:8080/ws/v1"
-        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-        audio={audio2}
-      />,
-    );
+    const view2 = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('lobby', null, 1),
+      client,
+      audio: audio2,
+    });
     await screen.findAllByText(/Ayrton · Renoude/i);
     fireEvent.keyDown(window, { key: ' ' });
     fireEvent.pointerDown(window);
@@ -654,29 +425,11 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
   });
 
   it('renders 🎵 and 🔊 toggles for both host and LAN viewers, persists to localStorage, and restores on remount', async () => {
-    const makeFetch = (isLoopback: boolean) =>
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.endsWith('/api/v1/info')) {
-          return new Response(JSON.stringify(makeInfo(isLoopback)), { status: 200 });
-        }
-        if (url.endsWith('/api/v1/track')) {
-          return new Response(JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }), { status: 200 });
-        }
-        return new Response(JSON.stringify(makeRoom('lobby', null, 1)), { status: 200 });
-      });
-
     // 1. Non-host LAN viewer sees both toggles before host controls (which are absent)
-    const lanClient = new CockpitClient({ fetchImpl: makeFetch(false) as unknown as typeof fetch });
-    const audio1 = makeFakeAudio();
-    const view1 = render(
-      <BoardApp
-        client={lanClient}
-        wsUrl="ws://192.168.1.25:8080/ws/v1"
-        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-        audio={audio1}
-      />,
-    );
+    const { fakeAudio: audio1, unmount: unmount1 } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('lobby', null, 1),
+      isLoopback: false,
+    });
 
     const musicBtn1 = await screen.findByRole('button', { name: 'Música de fundo' });
     const sfxBtn1 = screen.getByRole('button', { name: 'Efeitos sonoros' });
@@ -698,19 +451,13 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
     expect(window.localStorage.getItem('cockpit.board.musicEnabled')).toBe('false');
     expect(window.localStorage.getItem('cockpit.board.sfxEnabled')).toBe('false');
 
-    view1.unmount();
+    unmount1();
 
     // 2. Host localhost remount restores saved false states and places toggles before ⚙️ Anfitrião button
-    const hostClient = new CockpitClient({ fetchImpl: makeFetch(true) as unknown as typeof fetch });
-    const audio2 = makeFakeAudio();
-    const view2 = render(
-      <BoardApp
-        client={hostClient}
-        wsUrl="ws://localhost:8080/ws/v1"
-        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-        audio={audio2}
-      />,
-    );
+    const { fakeAudio: audio2, unmount: unmount2 } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('lobby', null, 1),
+      isLoopback: true,
+    });
 
     const hostBtn = await screen.findByRole('button', { name: /Anfitrião/i });
     const musicBtn2 = screen.getByRole('button', { name: 'Música de fundo' });
@@ -731,6 +478,6 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
     expect(audio2.musicEnabledCalls.at(-1)).toBe(true);
     expect(window.localStorage.getItem('cockpit.board.musicEnabled')).toBe('true');
 
-    view2.unmount();
+    unmount2();
   });
 });
