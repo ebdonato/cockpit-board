@@ -51,6 +51,11 @@ import {
   type BoardAudio,
   type MusicMode,
 } from './boardAudio';
+import {
+  createBoardChoreography,
+  type BoardChoreography,
+  type SlidingCarOverride,
+} from './boardChoreography';
 import { CockpitSignature } from './CockpitSignature';
 import { HostRibbon } from './HostRibbon';
 import {
@@ -339,38 +344,6 @@ function buildEventBanner(events: GameEvent[], room: RoomSnapshot): BannerState 
   return null;
 }
 
-function playStateUpdateSfx(events: GameEvent[], audio: BoardAudio): void {
-  if (events.some((ev) => ev.type === 'undo_applied' || ev.type === 'save_loaded')) {
-    return;
-  }
-  for (const ev of events) {
-    switch (ev.type) {
-      case 'car_moved': {
-        const intensity = Math.max(0.15, Math.min(1, ev.gear / 6));
-        audio.playCue('engine', { intensity });
-        if (ev.useBrake) {
-          audio.playCue('brake');
-        }
-        break;
-      }
-      case 'collision':
-        audio.playCue('collision', { variant: ev.highSpeed ? 'high' : 'low' });
-        break;
-      case 'gravel_trap':
-        audio.playCue('gravel');
-        break;
-      case 'oil_spin':
-        audio.playCue('oil_spin');
-        break;
-      case 'lap_completed':
-        audio.playCue('lap_complete');
-        break;
-      default:
-        break;
-    }
-  }
-}
-
 export function BoardApp({
   client: providedClient,
   wsUrl,
@@ -408,6 +381,15 @@ export function BoardApp({
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [track, setTrack] = useState<TrackDefinition | null>(null);
+  const roomRef = useRef<RoomSnapshot | null>(null);
+  const trackRef = useRef<TrackDefinition | null>(null);
+  roomRef.current = room;
+  trackRef.current = track;
+  const commitRoom = useCallback((nextRoom: RoomSnapshot) => {
+    roomRef.current = nextRoom;
+    setRoom(nextRoom);
+  }, []);
+  const [slidingCar, setSlidingCar] = useState<SlidingCarOverride | null>(null);
   const [loadedTrackHash, setLoadedTrackHash] = useState<string>('');
   const [connState, setConnState] = useState<ConnectionState>('connecting');
   const [hostOpen, setHostOpen] = useState(false);
@@ -436,6 +418,32 @@ export function BoardApp({
   );
   const sfxEnabledRef = useRef(sfxEnabled);
   sfxEnabledRef.current = sfxEnabled;
+  const getAudioRef = useRef(getAudio);
+  getAudioRef.current = getAudio;
+  const choreographyRef = useRef<BoardChoreography | null>(null);
+  if (!choreographyRef.current) {
+    choreographyRef.current = createBoardChoreography({
+      getAudio: () => getAudioRef.current(),
+      isSfxEnabled: () => sfxEnabledRef.current,
+      getRoom: () => roomRef.current,
+      getTrack: () => trackRef.current,
+      onSlideFrame: setSlidingCar,
+      onClearIntent: () => setActiveIntent(null),
+    });
+  }
+  const applyHostRoom = useCallback(
+    (nextRoom: RoomSnapshot) => {
+      choreographyRef.current?.cancelAndCommitPending();
+      commitRoom(nextRoom);
+    },
+    [commitRoom],
+  );
+  useEffect(() => {
+    return () => {
+      choreographyRef.current?.dispose();
+      choreographyRef.current = null;
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -443,6 +451,7 @@ export function BoardApp({
   const loadActiveTrack = useCallback(async () => {
     try {
       const resp = await client.fetchTrack();
+      trackRef.current = resp.track;
       setTrack(resp.track);
       setLoadedTrackHash(resp.trackHash);
     } catch {
@@ -465,8 +474,10 @@ export function BoardApp({
       .then(([srvInfo, snap]) => {
         if (!active) return;
         setInfo(srvInfo);
-        setRoom(snap);
-        setDraftSettings(snap.settings);
+        if (!roomRef.current || snap.seq > roomRef.current.seq) {
+          commitRoom(snap);
+          setDraftSettings(snap.settings);
+        }
       })
       .catch(() => {
         // WebSocket reconnect will recover state if initial fetch fails.
@@ -523,8 +534,10 @@ export function BoardApp({
       webSocketFactory,
       onConnectionChange: setConnState,
       onFrame: (frame: WsServerFrame) => {
+        const choreography = choreographyRef.current;
         if (frame.type === 'snapshot') {
-          setRoom(frame.room);
+          choreography?.cancelAndCommitPending();
+          commitRoom(frame.room);
           setDraftSettings((prev) => prev ?? frame.room.settings);
           setActiveIntent(null);
           if (frame.host) {
@@ -532,26 +545,31 @@ export function BoardApp({
             if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
           }
         } else if (frame.type === 'state_update') {
-          setRoom(frame.room);
-          setDraftSettings((prev) => prev ?? frame.room.settings);
-          setActiveIntent(null);
-          if (frame.host) {
-            setHostExtras(frame.host);
-            if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
-          }
           const nextBanner = buildEventBanner(frame.events, frame.room);
-          if (nextBanner) {
-            setEventBanner(nextBanner);
-          }
-          if (sfxEnabledRef.current) {
-            playStateUpdateSfx(frame.events, getAudio());
+          const commitFinal = () => {
+            commitRoom(frame.room);
+            setDraftSettings((prev) => prev ?? frame.room.settings);
+            if (frame.host) {
+              setHostExtras(frame.host);
+              if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
+            }
+            if (nextBanner) {
+              setEventBanner(nextBanner);
+            }
+          };
+          if (choreography) {
+            choreography.handleStateUpdate(frame, commitFinal);
+          } else {
+            commitFinal();
           }
         } else if (frame.type === 'intent') {
           setActiveIntent(frame.actionId ? frame : null);
         } else if (frame.type === 'presence') {
-          setRoom((curr) =>
-            curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr,
-          );
+          setRoom((curr) => {
+            const next = curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr;
+            roomRef.current = next;
+            return next;
+          });
         } else if (frame.type === 'ui_changed') {
           if (frame.slots.board !== 'official') {
             triggerUiReload();
@@ -577,8 +595,9 @@ export function BoardApp({
               .catch(() => {});
           }
         } else if (frame.type === 'resync') {
+          choreography?.cancelAndCommitPending();
           if (frame.room) {
-            setRoom(frame.room);
+            commitRoom(frame.room);
             setDraftSettings((prev) => prev ?? frame.room!.settings);
             setActiveIntent(null);
           }
@@ -589,7 +608,7 @@ export function BoardApp({
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [isHost, triggerUiReload, webSocketFactory, wsUrl]);
+  }, [commitRoom, isHost, triggerUiReload, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {
@@ -635,19 +654,22 @@ export function BoardApp({
   const boardCars = useMemo<BoardCarRender[]>(() => {
     if (!track || !room) return [];
     if (race) {
-      return race.cars.map((car) => ({
-        id: car.pilotId,
-        name: car.name,
-        color: car.color,
-        position: car.position,
-        q: car.q,
-        r: car.r,
-        direction: car.direction,
-        gear: car.gear,
-        status: mapBoardCarStatus(car.status),
-        gravelDir: car.gravelDir,
-        isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
-      }));
+      return race.cars.map((car) => {
+        const override = slidingCar && slidingCar.pilotId === car.pilotId ? slidingCar : null;
+        return {
+          id: car.pilotId,
+          name: car.name,
+          color: car.color,
+          position: car.position,
+          q: override ? override.q : car.q,
+          r: override ? override.r : car.r,
+          direction: override ? override.direction : car.direction,
+          gear: override ? override.gear : car.gear,
+          status: mapBoardCarStatus(override ? override.status : car.status),
+          gravelDir: car.gravelDir,
+          isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
+        };
+      });
     }
     if (room.phase !== 'lobby') return [];
     const gridByPos = new Map(track.grid.map((g) => [g.position, g]));
@@ -668,7 +690,7 @@ export function BoardApp({
         };
       })
       .filter((c): c is NonNullable<typeof c> => c !== null);
-  }, [race, room, track]);
+  }, [race, room, slidingCar, track]);
 
   const intentPreview = useMemo<BoardIntentPreview | null>(() => {
     if (!race || !activeIntent?.actionId || !activeIntent.preview) return null;
@@ -734,7 +756,7 @@ export function BoardApp({
     setHostFeedback(null);
     try {
       const snap = await client.startHostRace();
-      setRoom(snap);
+      applyHostRoom(snap);
       setHostOpen(false);
     } catch (err) {
       setHostError(
@@ -775,7 +797,7 @@ export function BoardApp({
     setUploadErrors([]);
     try {
       const snap = await client.selectHostTrack(trackId);
-      setRoom(snap);
+      applyHostRoom(snap);
       setDraftSettings(snap.settings);
       await loadActiveTrack();
       await loadHostTracks();
@@ -799,7 +821,7 @@ export function BoardApp({
     try {
       const text = await file.text();
       const resp = await client.uploadHostTrack(text);
-      setRoom(resp.room);
+      applyHostRoom(resp.room);
       setDraftSettings(resp.room.settings);
       await loadActiveTrack();
       await loadHostTracks();
@@ -866,7 +888,7 @@ export function BoardApp({
     setIntegrityWarning(null);
     await runHostOp(async () => {
       const res = await client.loadHostSave(rawJson);
-      setRoom(res.room);
+      applyHostRoom(res.room);
       setDraftSettings(res.room.settings);
       if (res.integrity.warning) {
         setIntegrityWarning(res.integrity.warning);
@@ -899,7 +921,7 @@ export function BoardApp({
     setIntegrityWarning(null);
     await runHostOp(async () => {
       const res = await client.resumeHostAutosave();
-      setRoom(res.room);
+      applyHostRoom(res.room);
       setDraftSettings(res.room.settings);
       if (res.integrity.warning) {
         setIntegrityWarning(res.integrity.warning);
@@ -1074,19 +1096,19 @@ export function BoardApp({
           onPauseRace={() =>
             void runHostOp(async () => {
               const snap = await client.pauseHostRace();
-              setRoom(snap);
+              applyHostRoom(snap);
             }, 'Corrida Pausada.')
           }
           onResumeRace={() =>
             void runHostOp(async () => {
               const snap = await client.resumeHostRace();
-              setRoom(snap);
+              applyHostRoom(snap);
             }, 'Corrida retomada.')
           }
           onUndo={() =>
             void runHostOp(async () => {
               const res = await client.undoHostAction();
-              setRoom(res.room);
+              applyHostRoom(res.room);
               const nextBanner = buildEventBanner(res.events, res.room);
               if (nextBanner) setEventBanner(nextBanner);
               const st = await client.fetchHostStatus().catch(() => null);
@@ -1096,7 +1118,7 @@ export function BoardApp({
           onNewRaceSameGroup={() =>
             void runHostOp(async () => {
               const res = await client.newHostRaceSameGroup();
-              setRoom(res.room);
+              applyHostRoom(res.room);
               setHostExtras({ canUndo: false, undoDepth: 0 });
             }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
           }
@@ -1114,24 +1136,24 @@ export function BoardApp({
             if (c.kind === 'finish_early') {
               void runHostOp(async () => {
                 const res = await client.finishHostRaceEarly();
-                setRoom(res.room);
+                applyHostRoom(res.room);
               }, 'Corrida encerrada antecipadamente.');
             } else if (c.kind === 'cancel') {
               void runHostOp(async () => {
                 const res = await client.cancelHostRace();
-                setRoom(res.room);
+                applyHostRoom(res.room);
                 setHostExtras({ canUndo: false, undoDepth: 0 });
               }, 'Corrida cancelada.');
             } else if (c.kind === 'reset') {
               void runHostOp(async () => {
                 const res = await client.resetHostRoom();
-                setRoom(res.room);
+                applyHostRoom(res.room);
                 setHostExtras({ canUndo: false, undoDepth: 0 });
               }, 'Sala resetada.');
             } else if (c.kind === 'abandon') {
               void runHostOp(async () => {
                 const res = await client.abandonHostPilot(c.pilotId);
-                setRoom(res.room);
+                applyHostRoom(res.room);
               }, `Abandono manual declarado para ${c.pilotName}.`);
             } else if (c.kind === 'load_save') {
               void performLoadSave(c.rawJson);
@@ -1722,7 +1744,7 @@ export function BoardApp({
                               onClick={() =>
                                 void runHostOp(async () => {
                                   const res = await client.abandonHostPilot(car.pilotId);
-                                  setRoom(res.room);
+                                  applyHostRoom(res.room);
                                 }, `Abandono manual declarado para ${car.name}.`)
                               }
                               className="rounded border border-red-500/50 bg-red-950/60 px-2 py-0.5 text-[11px] font-bold text-red-200 hover:bg-red-900/70"
@@ -1745,7 +1767,7 @@ export function BoardApp({
                     onClick={() =>
                       void runHostOp(async () => {
                         const res = await client.cancelHostRace();
-                        setRoom(res.room);
+                        applyHostRoom(res.room);
                       }, 'Retomada cancelada — retorno ao Lobby.')
                     }
                     className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
@@ -1758,7 +1780,7 @@ export function BoardApp({
                     onClick={() =>
                       void runHostOp(async () => {
                         const snap = await client.resumeHostRace();
-                        setRoom(snap);
+                        applyHostRoom(snap);
                       }, 'Corrida retomada com sucesso!')
                     }
                     className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-black text-white shadow-lg hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
@@ -1790,7 +1812,7 @@ export function BoardApp({
                   onClick={() =>
                     void runHostOp(async () => {
                       const snap = await client.resumeHostRace();
-                      setRoom(snap);
+                      applyHostRoom(snap);
                     }, 'Corrida retomada.')
                   }
                   className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-black text-white shadow-lg hover:bg-emerald-500"
@@ -1866,7 +1888,7 @@ export function BoardApp({
                   onClick={() =>
                     void runHostOp(async () => {
                       const res = await client.newHostRaceSameGroup();
-                      setRoom(res.room);
+                      applyHostRoom(res.room);
                       setHostExtras({ canUndo: false, undoDepth: 0 });
                     }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
                   }
