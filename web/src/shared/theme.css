@@ -51,3 +51,37 @@
 .svg-march {
   animation: svgMarch 0.8s linear infinite;
 }
+
+@keyframes boardShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-6px, 3px, 0);
+  }
+  30% {
+    transform: translate3d(6px, -3px, 0);
+  }
+  45% {
+    transform: translate3d(-5px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(5px, 2px, 0);
+  }
+  75% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  90% {
+    transform: translate3d(2px, -1px, 0);
+  }
+}
+
+.board-shake {
+  animation: boardShake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-shake {
+    animation: none;
+  }
+}

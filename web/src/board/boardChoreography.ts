@@ -11,6 +11,14 @@ import type { BoardAudio } from './boardAudio';
 export const STEP_DURATION_MS = 150;
 const TICK_INTERVAL_MS = 15;
 
+export function isReducedMotionPreferred(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 export interface SlidingCarOverride {
   pilotId: string;
   q: number;
@@ -27,6 +35,8 @@ export interface ChoreographyCallbacks {
   getTrack: () => TrackDefinition | null;
   onSlideFrame: (override: SlidingCarOverride | null) => void;
   onClearIntent: () => void;
+  onCollisionImpact?: () => void;
+  onClearShake?: () => void;
 }
 
 export interface BoardChoreography {
@@ -190,16 +200,25 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
     const blockedByHostEvent = frame.events.some(
       (ev) => ev.type === 'undo_applied' || ev.type === 'save_loaded',
     );
+    const reducedMotion = isReducedMotionPreferred();
+    const hasCollision = frame.events.some((ev) => ev.type === 'collision');
     const prevRoom = callbacks.getRoom();
     const moveEvent = frame.events.find(
       (ev): ev is Extract<GameEvent, { type: 'car_moved' }> => ev.type === 'car_moved',
     );
     const waypoints = moveEvent ? buildWaypoints(moveEvent.from, moveEvent.path) : [];
 
-    if (blockedByHostEvent || !prevRoom || !moveEvent || waypoints.length < 2) {
+    if (blockedByHostEvent || reducedMotion || !prevRoom || !moveEvent || waypoints.length < 2) {
       commitFinal();
-      if (!blockedByHostEvent && callbacks.isSfxEnabled()) {
-        playStateUpdateSfx(frame.events, callbacks.getAudio());
+      if (blockedByHostEvent) {
+        callbacks.onClearShake?.();
+      } else {
+        if (hasCollision && !reducedMotion) {
+          callbacks.onCollisionImpact?.();
+        }
+        if (callbacks.isSfxEnabled()) {
+          playStateUpdateSfx(frame.events, callbacks.getAudio());
+        }
       }
       return;
     }
@@ -264,6 +283,9 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
       clearActiveTimers(seq);
       callbacks.onSlideFrame(null);
       commitFinal();
+      if (frame.events.some((ev) => ev.type === 'collision')) {
+        callbacks.onCollisionImpact?.();
+      }
       if (callbacks.isSfxEnabled()) {
         const audio = callbacks.getAudio();
         for (const ev of frame.events) {

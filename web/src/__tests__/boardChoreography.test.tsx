@@ -827,3 +827,388 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
     expect(fakeAudio.cueCalls).toHaveLength(3);
   });
 });
+
+describe('BoardApp — tremor de colisão e prefers-reduced-motion (#55)', () => {
+  let originalMatchMedia: typeof window.matchMedia | undefined;
+
+  beforeEach(() => {
+    MockWS.instances = [];
+    window.localStorage.clear();
+    originalMatchMedia = window.matchMedia;
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    if (originalMatchMedia === undefined) {
+      delete (window as { matchMedia?: typeof window.matchMedia }).matchMedia;
+    } else {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('triggers collision shake on slide arrival and clears it after the shake duration', async () => {
+    const { container, ws, unmount } = await setupBoard();
+
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    const collisionRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1' ? { ...c, q: 3, r: -11, direction: 3, gear: 4 } : c,
+      ),
+    });
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2, collisionRace),
+        events: [
+          {
+            type: 'car_moved',
+            pilotId: 'pilot-1',
+            gear: 4,
+            useBrake: false,
+            direction: 3,
+            steps: 2,
+            from: { q: 5, r: -11 },
+            to: { q: 3, r: -11 },
+            path: [{ q: 4, r: -11 }, { q: 3, r: -11 }],
+            outcome: 'collision',
+          },
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: true,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+
+    // At t = 0 and mid-slide (150ms): no shake yet.
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    // Upon arrival / collision impact (300ms): shake activates on Tabuleiro stage.
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    const shakeEl = container.querySelector('[data-board-shake="true"]');
+    expect(shakeEl).not.toBeNull();
+    expect(shakeEl).toHaveClass('board-shake');
+
+    // Automatically clears after short shake duration (~380ms).
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+    expect(shakeEl).not.toHaveClass('board-shake');
+
+    unmount();
+  });
+
+  it('triggers collision shake immediately when live collision has no car_moved slide and clears after duration', async () => {
+    const { container, ws, unmount } = await setupBoard();
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+
+    const shakeEl = container.querySelector('[data-board-shake="true"]');
+    expect(shakeEl).not.toBeNull();
+    expect(shakeEl).toHaveClass('board-shake');
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    unmount();
+  });
+
+  it('never triggers shake on snapshot, resync, undo_applied, or save_loaded and clears active shake', async () => {
+    const { container, ws, unmount } = await setupBoard();
+
+    // Start an active collision shake.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+
+    // snapshot clears active shake immediately.
+    act(() => {
+      ws.receive({ type: 'snapshot', room: makeRoom(3) });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    // Trigger shake again, then resync with collision transition clears it and does not re-trigger.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 4,
+        room: makeRoom(4),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: true,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+
+    act(() => {
+      ws.receive({
+        type: 'resync',
+        currentSeq: 5,
+        oldestSeq: 1,
+        truncated: false,
+        transitions: [
+          {
+            seq: 5,
+            events: [
+              {
+                type: 'collision',
+                pilotId: 'pilot-1',
+                targetPilotId: 'pilot-2',
+                highSpeed: true,
+                triggeredRestart: false,
+              },
+            ],
+          },
+        ],
+        room: makeRoom(5),
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    // Trigger shake again, then undo_applied (even with collision in events) clears it and never triggers shake.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 6,
+        room: makeRoom(6),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 7,
+        room: makeRoom(7),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+          {
+            type: 'undo_applied',
+            revertedSeq: 6,
+            undoDepth: 0,
+            revertedEventsCount: 1,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    // save_loaded with collision in events never triggers shake.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 8,
+        room: { ...makeRoom(8), phase: 'seat_claim' },
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+          {
+            type: 'save_loaded',
+            phase: 'seat_claim',
+            trackId: 'interlagos-f1',
+            trackName: 'Interlagos (Grow F-1)',
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+
+    unmount();
+  });
+
+  it('skips car slide and screen shake under prefers-reduced-motion: reduce while playing all audio cues in order', async () => {
+    let reduceMotion = true;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)' ? reduceMotion : false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    const { container, ws, fakeAudio, unmount } = await setupBoard();
+    const endPx = hexToPixel(2, -11, interlagosTrack.orientation, HEX_R);
+
+    const movedCollisionRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1' ? { ...c, q: 2, r: -11, direction: 3, gear: 3, lap: 2 } : c,
+      ),
+    });
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2, movedCollisionRace),
+        events: [
+          {
+            type: 'car_moved',
+            pilotId: 'pilot-1',
+            gear: 3,
+            useBrake: true,
+            direction: 3,
+            steps: 3,
+            from: { q: 5, r: -11 },
+            to: { q: 2, r: -11 },
+            path: [{ q: 4, r: -11 }, { q: 3, r: -11 }, { q: 2, r: -11 }],
+            outcome: 'collision',
+          },
+          {
+            type: 'lap_completed',
+            pilotId: 'pilot-1',
+            lap: 2,
+            totalLaps: 7,
+            tiresWearDelta: 0,
+            finishedRace: false,
+          },
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: true,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+
+    // At t = 0: destination applied immediately (no slide), zero shake, banner shown, all cues played in order.
+    const posImmediate = parseCarTranslate(container, 'pilot-1');
+    expect(posImmediate.x).toBeCloseTo(endPx.x, 0);
+    expect(posImmediate.y).toBeCloseTo(endPx.y, 0);
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/Colisão/i);
+    expect(fakeAudio.cueCalls).toEqual([
+      { cue: 'engine', options: { intensity: 0.5 } },
+      { cue: 'brake' },
+      { cue: 'lap_complete' },
+      { cue: 'collision', options: { variant: 'high' } },
+    ]);
+
+    // Collision without car_moved under reduced motion: also zero shake, cue still plays.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 3,
+        room: makeRoom(3, movedCollisionRace),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-2',
+            targetPilotId: 'pilot-1',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+    expect(fakeAudio.cueCalls).toHaveLength(5);
+    expect(fakeAudio.cueCalls[4]).toEqual({ cue: 'collision', options: { variant: 'low' } });
+
+    // Dynamic check: if user disables reduced motion mid-session, subsequent collision shakes normally.
+    reduceMotion = false;
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 4,
+        room: makeRoom(4, movedCollisionRace),
+        events: [
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: false,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+    expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+
+    unmount();
+  });
+});
