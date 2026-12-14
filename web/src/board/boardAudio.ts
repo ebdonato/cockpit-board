@@ -29,15 +29,15 @@ export interface BoardAudio {
   dispose?(): void;
 }
 
+export type SfxAssetKey = AudioCue | `${AudioCue}:${NonNullable<AudioCueOptions['variant']>}`;
+
 export interface WebBoardAudioOptions {
   musicUrl?: string;
-  sfxPaths?: Partial<Record<AudioCue, string>>;
+  sfxPaths?: Partial<Record<SfxAssetKey, string>>;
   fetchImpl?: typeof fetch;
 }
 
 const DEFAULT_MUSIC_URL = '/audio/music.mp3';
-
-type SfxAssetKey = AudioCue | `${AudioCue}:${NonNullable<AudioCueOptions['variant']>}`;
 
 const DEFAULT_SFX_PATHS: Partial<Record<SfxAssetKey, string>> = {
   engine: '/audio/sfx/engine.ogg',
@@ -267,23 +267,15 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
       const variantKey: SfxAssetKey | null = cueOptions?.variant
         ? `${cue}:${cueOptions.variant}`
         : null;
-      const variantBuffer = variantKey ? sfxBuffers.get(variantKey) : undefined;
-      const buffer = variantBuffer ?? sfxBuffers.get(cue);
+      const buffer = (variantKey ? sfxBuffers.get(variantKey) : undefined) ?? sfxBuffers.get(cue);
       if (!buffer) return;
       try {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
 
-        let gainMultiplier = clampIntensity(cueOptions?.intensity);
+        const gainMultiplier = clampIntensity(cueOptions?.intensity);
         if (cue === 'engine' && source.playbackRate) {
           source.playbackRate.value = 0.75 + gainMultiplier * 0.55;
-        } else if (
-          cue === 'collision' &&
-          cueOptions?.variant &&
-          !variantBuffer &&
-          cueOptions.intensity === undefined
-        ) {
-          gainMultiplier = cueOptions.variant === 'low' ? 0.65 : 1;
         }
 
         if (gainMultiplier < 1) {

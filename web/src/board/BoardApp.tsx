@@ -53,7 +53,6 @@ import {
 } from './boardAudio';
 import {
   createBoardChoreography,
-  isReducedMotionPreferred,
   type BoardChoreography,
   type SlidingCarOverride,
 } from './boardChoreography';
@@ -422,7 +421,6 @@ export function BoardApp({
     setBoardShake(false);
   }, []);
   const triggerCollisionShake = useCallback(() => {
-    if (isReducedMotionPreferred()) return;
     if (shakeTimerRef.current !== null) {
       clearTimeout(shakeTimerRef.current);
     }
@@ -459,13 +457,29 @@ export function BoardApp({
       onClearShake: () => clearCollisionShakeRef.current(),
     });
   }
-  const applyHostRoom = useCallback(
-    (nextRoom: RoomSnapshot) => {
+  const resetBoardToRoom = useCallback(
+    (
+      nextRoom: RoomSnapshot | undefined,
+      options: { resetDraftFromPrev?: boolean; clearIntent?: boolean } = {},
+    ) => {
       choreographyRef.current?.cancelAndCommitPending();
       clearCollisionShake();
+      if (!nextRoom) return;
       commitRoom(nextRoom);
+      if (options.resetDraftFromPrev) {
+        setDraftSettings((prev) => prev ?? nextRoom.settings);
+      }
+      if (options.clearIntent) {
+        setActiveIntent(null);
+      }
     },
     [clearCollisionShake, commitRoom],
+  );
+  const applyHostRoom = useCallback(
+    (nextRoom: RoomSnapshot) => {
+      resetBoardToRoom(nextRoom);
+    },
+    [resetBoardToRoom],
   );
   useEffect(() => {
     return () => {
@@ -569,11 +583,7 @@ export function BoardApp({
       onFrame: (frame: WsServerFrame) => {
         const choreography = choreographyRef.current;
         if (frame.type === 'snapshot') {
-          choreography?.cancelAndCommitPending();
-          clearCollisionShake();
-          commitRoom(frame.room);
-          setDraftSettings((prev) => prev ?? frame.room.settings);
-          setActiveIntent(null);
+          resetBoardToRoom(frame.room, { resetDraftFromPrev: true, clearIntent: true });
           if (frame.host) {
             setHostExtras(frame.host);
             if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
@@ -629,13 +639,7 @@ export function BoardApp({
               .catch(() => {});
           }
         } else if (frame.type === 'resync') {
-          choreography?.cancelAndCommitPending();
-          clearCollisionShake();
-          if (frame.room) {
-            commitRoom(frame.room);
-            setDraftSettings((prev) => prev ?? frame.room!.settings);
-            setActiveIntent(null);
-          }
+          resetBoardToRoom(frame.room, { resetDraftFromPrev: true, clearIntent: true });
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
         }
@@ -643,7 +647,7 @@ export function BoardApp({
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [clearCollisionShake, commitRoom, isHost, triggerUiReload, webSocketFactory, wsUrl]);
+  }, [commitRoom, isHost, resetBoardToRoom, triggerUiReload, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {

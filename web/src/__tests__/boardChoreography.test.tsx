@@ -1,182 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoardApp } from '../board/BoardApp';
-import type { AudioCue, AudioCueOptions, BoardAudio, MusicMode } from '../board/boardAudio';
 import { HEX_R, hexToPixel } from '../board/hex';
-import { CockpitClient } from '../shared/client';
-import type {
-  RaceView,
-  RoomSnapshot,
-  ServerInfo,
-  TrackDefinition,
-  WsServerFrame,
-} from '../shared/protocol';
-
-const repoRoot = resolve(__dirname, '..', '..', '..');
-const interlagosTrack = JSON.parse(
-  readFileSync(resolve(repoRoot, 'tracks', 'interlagos.track.json'), 'utf8'),
-) as TrackDefinition;
-
-class MockWS {
-  static instances: MockWS[] = [];
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(_url: string) {
-    MockWS.instances.push(this);
-  }
-
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-
-  receive(frame: WsServerFrame) {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  send(_data: string) {}
-
-  close() {
-    this.readyState = 3;
-    this.onclose?.({ code: 1000 });
-  }
-}
-
-function makeInfo(): ServerInfo {
-  return {
-    app: 'cockpit-digital',
-    version: '0.1.0',
-    protocolVersion: 1,
-    lanUrls: ['http://192.168.1.25:8080'],
-    playUrl: 'http://192.168.1.25:8080/play',
-    activeIp: '192.168.1.25',
-    port: 8080,
-    offline: false,
-    isLoopback: false,
-    uiSlots: { board: 'official', controller: 'official' },
-  };
-}
-
-function makeRace(overrides: Partial<RaceView> = {}): RaceView {
-  return {
-    phase: 'racing',
-    subphase: '',
-    round: 1,
-    turnOrder: ['pilot-1', 'pilot-2'],
-    activeIndex: 0,
-    activePilotId: 'pilot-1',
-    leaderLap: 1,
-    restartCount: 0,
-    restartWindowOpen: false,
-    weather: {
-      sunCount: 6,
-      rainCount: 6,
-      sunPct: 50,
-      rainPct: 50,
-      currentWeather: 'sun',
-      activeWeatherPoint: 1,
-      triggerLap: 1,
-    },
-    cars: [
-      {
-        pilotId: 'pilot-1',
-        name: 'Ayrton',
-        color: 'yellow',
-        gridPosition: 1,
-        position: 1,
-        q: 5,
-        r: -11,
-        direction: 3,
-        gear: 3,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.2,
-      },
-      {
-        pilotId: 'pilot-2',
-        name: 'Alain',
-        color: 'red',
-        gridPosition: 2,
-        position: 2,
-        q: 6,
-        r: -9,
-        direction: 3,
-        gear: 2,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.1,
-      },
-    ],
-    standings: [
-      { position: 1, pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', gridPosition: 1, lap: 1, status: 'racing' },
-      { position: 2, pilotId: 'pilot-2', name: 'Alain', color: 'red', gridPosition: 2, lap: 1, status: 'racing' },
-    ],
-    ...overrides,
-  };
-}
-
-function makeRoom(seq = 1, race: RaceView = makeRace()): RoomSnapshot {
-  return {
-    protocolVersion: 1,
-    seq,
-    phase: race.phase,
-    trackId: 'interlagos-f1',
-    trackName: 'Interlagos (Grow F-1)',
-    trackHash: 'a'.repeat(64),
-    settings: {
-      totalLaps: 7,
-      weatherDeck: { sun: 6, rain: 6 },
-      maxTurnAngleDeg: 60,
-      turnOrder: 'fixed',
-      finishRule: 'all_finish',
-    },
-    pilots: [
-      { id: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true, seatClaimed: true },
-      { id: 'pilot-2', name: 'Alain', color: 'red', connected: true, seatClaimed: true },
-    ],
-    race,
-  };
-}
-
-interface CueCall {
-  cue: AudioCue;
-  options?: AudioCueOptions;
-}
-
-function makeFakeAudio(): BoardAudio & { cueCalls: CueCall[] } {
-  const cueCalls: CueCall[] = [];
-  return {
-    cueCalls,
-    playCue: vi.fn((cue: AudioCue, options?: AudioCueOptions) => {
-      cueCalls.push(options ? { cue, options } : { cue });
-    }),
-    setMusicMode: vi.fn((_mode: MusicMode) => {}),
-    setMusicEnabled: vi.fn((_enabled: boolean) => {}),
-    setSfxEnabled: vi.fn((_enabled: boolean) => {}),
-    unlock: vi.fn(),
-    dispose: vi.fn(),
-  };
-}
+import type { RoomSnapshot } from '../shared/protocol';
+import {
+  MockWS,
+  interlagosTrack,
+  makeRace,
+  makeRoom,
+  renderBoardWithFakeAudio,
+} from './fixtures/boardTestHarness';
 
 function parseCarTranslate(container: HTMLElement, pilotId: string): { x: number; y: number } {
   const el = container.querySelector(`[data-car-id="${pilotId}"]`);
@@ -188,30 +20,7 @@ function parseCarTranslate(container: HTMLElement, pilotId: string): { x: number
 }
 
 async function setupBoard(initialRoom = makeRoom(1)) {
-  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.endsWith('/api/v1/info')) {
-      return new Response(JSON.stringify(makeInfo()), { status: 200 });
-    }
-    if (url.endsWith('/api/v1/track')) {
-      return new Response(
-        JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
-        { status: 200 },
-      );
-    }
-    return new Response(JSON.stringify(initialRoom), { status: 200 });
-  });
-
-  const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
-  const fakeAudio = makeFakeAudio();
-  const rendered = render(
-    <BoardApp
-      client={client}
-      wsUrl="ws://192.168.1.25:8080/ws/v1"
-      webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-      audio={fakeAudio}
-    />,
-  );
+  const rendered = renderBoardWithFakeAudio({ initialRoom });
 
   // Flush initial fetchInfo / fetchRoom / fetchTrack promises under fake timers.
   await act(async () => {
@@ -228,7 +37,7 @@ async function setupBoard(initialRoom = makeRoom(1)) {
     ws.receive({ type: 'snapshot', room: initialRoom });
   });
 
-  return { ...rendered, ws, fakeAudio };
+  return { ...rendered, ws };
 }
 
 describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', () => {
@@ -565,6 +374,7 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
     expect(parseCarTranslate(container, 'pilot-2').x).toBeCloseTo(p2StartPx.x, 0);
     expect(fakeAudio.cueCalls).toEqual([
       { cue: 'engine', options: { intensity: 3 / 6 } },
+      { cue: 'oil_spin' },
       { cue: 'engine', options: { intensity: 2 / 6 } },
     ]);
 
@@ -574,6 +384,120 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
     });
     expect(parseCarTranslate(container, 'pilot-2').x).toBeCloseTo(p2EndPx.x, 0);
     expect(parseCarTranslate(container, 'pilot-2').y).toBeCloseTo(p2EndPx.y, 0);
+
+    unmount();
+  });
+
+  it('completes collision cue, collision shake, unplayed lap_complete, position, and banner immediately when a second live state_update interrupts a collision slide', async () => {
+    const { container, ws, fakeAudio, unmount } = await setupBoard();
+
+    const p1EndPx = hexToPixel(3, -11, interlagosTrack.orientation, HEX_R);
+    const p2EndPx = hexToPixel(5, -9, interlagosTrack.orientation, HEX_R);
+
+    const collisionRace = makeRace({
+      activeIndex: 1,
+      activePilotId: 'pilot-2',
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1' ? { ...c, q: 3, r: -11, direction: 3, gear: 1, lap: 2 } : c,
+      ),
+    });
+
+    // Sequence 1: pilot-1 moves 2 steps (300ms) with non-crossing lap_completed + high-speed collision.
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2, collisionRace),
+        events: [
+          {
+            type: 'car_moved',
+            pilotId: 'pilot-1',
+            gear: 4,
+            useBrake: false,
+            direction: 3,
+            steps: 2,
+            from: { q: 5, r: -11 },
+            to: { q: 3, r: -11 },
+            path: [{ q: 4, r: -11 }, { q: 3, r: -11 }],
+            outcome: 'collision',
+          },
+          {
+            type: 'lap_completed',
+            pilotId: 'pilot-1',
+            lap: 2,
+            totalLaps: 7,
+            tiresWearDelta: 0,
+            finishedRace: false,
+          },
+          {
+            type: 'collision',
+            pilotId: 'pilot-1',
+            targetPilotId: 'pilot-2',
+            highSpeed: true,
+            triggeredRestart: false,
+          },
+        ],
+      });
+    });
+
+    // Mid-slide (150ms): only engine played, no shake, no banner.
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'engine', options: { intensity: 4 / 6 } }]);
+    expect(container.querySelector('[data-board-shake="true"]')).toBeNull();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Sequence 2 interrupts mid-slide: pilot-2 moves 1 step (150ms).
+    const nextRace = makeRace({
+      activeIndex: 0,
+      activePilotId: 'pilot-1',
+      cars: [
+        collisionRace.cars[0],
+        { ...collisionRace.cars[1], q: 5, r: -9, direction: 3, gear: 1 },
+      ],
+    });
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 3,
+        room: makeRoom(3, nextRace),
+        events: [
+          {
+            type: 'car_moved',
+            pilotId: 'pilot-2',
+            gear: 1,
+            useBrake: false,
+            direction: 3,
+            steps: 1,
+            from: { q: 6, r: -9 },
+            to: { q: 5, r: -9 },
+            path: [{ q: 5, r: -9 }],
+            outcome: 'track',
+          },
+        ],
+      });
+    });
+
+    // Immediately upon interruption: sequence 1's car position, banner, lap_complete, collision cue, and shake fire!
+    expect(parseCarTranslate(container, 'pilot-1').x).toBeCloseTo(p1EndPx.x, 0);
+    expect(parseCarTranslate(container, 'pilot-1').y).toBeCloseTo(p1EndPx.y, 0);
+    expect(screen.getByRole('status')).toHaveTextContent(/Colisão/i);
+    expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+    expect(fakeAudio.cueCalls).toEqual([
+      { cue: 'engine', options: { intensity: 4 / 6 } },
+      { cue: 'lap_complete' },
+      { cue: 'collision', options: { variant: 'high' } },
+      { cue: 'engine', options: { intensity: 1 / 6 } },
+    ]);
+
+    // Sequence 2 finishes cleanly after 150ms without duplicating sequence 1's cues.
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(parseCarTranslate(container, 'pilot-2').x).toBeCloseTo(p2EndPx.x, 0);
+    expect(fakeAudio.cueCalls).toHaveLength(4);
 
     unmount();
   });

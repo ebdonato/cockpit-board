@@ -6,10 +6,11 @@ import type {
   TrackDefinition,
   WsServerFrame,
 } from '../shared/protocol';
-import type { BoardAudio } from './boardAudio';
+import type { AudioCue, BoardAudio } from './boardAudio';
 
 export const STEP_DURATION_MS = 150;
 const TICK_INTERVAL_MS = 15;
+const LAUNCH_OUTCOME_DELAY_MS = 220;
 
 export function isReducedMotionPreferred(): boolean {
   return (
@@ -147,24 +148,25 @@ export function playEventCue(ev: GameEvent, audio: BoardAudio): void {
   }
 }
 
-export function playStateUpdateSfx(events: GameEvent[], audio: BoardAudio): void {
-  if (events.some((ev) => ev.type === 'undo_applied' || ev.type === 'save_loaded')) {
-    return;
-  }
-  for (const ev of events) {
-    playEventCue(ev, audio);
-  }
-}
-
 interface ActiveSequence {
   intervalId: ReturnType<typeof setInterval>;
   arrivalTimerId: ReturnType<typeof setTimeout>;
   lapTimerId: ReturnType<typeof setTimeout> | null;
+  events: GameEvent[];
+  lapPlayed: boolean;
+  hasCollision: boolean;
   commitFinal: () => void;
+  triggerImpact?: () => void;
+}
+
+interface PendingDelayedCue {
+  timerId: ReturnType<typeof setTimeout>;
+  cue: AudioCue;
 }
 
 export function createBoardChoreography(callbacks: ChoreographyCallbacks): BoardChoreography {
   let active: ActiveSequence | null = null;
+  let pendingDelayedCues: PendingDelayedCue[] = [];
 
   function clearActiveTimers(seq: ActiveSequence): void {
     clearInterval(seq.intervalId);
@@ -174,7 +176,76 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
     }
   }
 
+  function clearDelayedCues(): void {
+    for (const item of pendingDelayedCues) {
+      clearTimeout(item.timerId);
+    }
+    pendingDelayedCues = [];
+  }
+
+  function flushDelayedCues(): void {
+    if (pendingDelayedCues.length === 0) return;
+    const toFlush = pendingDelayedCues;
+    pendingDelayedCues = [];
+    for (const item of toFlush) {
+      clearTimeout(item.timerId);
+    }
+    if (!callbacks.isSfxEnabled()) return;
+    const audio = callbacks.getAudio();
+    for (const item of toFlush) {
+      audio.playCue(item.cue);
+    }
+  }
+
+  function scheduleDelayedCue(cue: AudioCue, delayMs: number): void {
+    const entry: PendingDelayedCue = {
+      cue,
+      timerId: setTimeout(() => {
+        pendingDelayedCues = pendingDelayedCues.filter((item) => item !== entry);
+        if (callbacks.isSfxEnabled()) {
+          callbacks.getAudio().playCue(entry.cue);
+        }
+      }, delayMs),
+    };
+    pendingDelayedCues.push(entry);
+  }
+
+  function playLiveEventCue(ev: GameEvent, audio: BoardAudio, deferLaunchOutcome: boolean): void {
+    if (ev.type === 'launch_rolled' && deferLaunchOutcome) {
+      audio.playCue('launch_dice');
+      scheduleDelayedCue(ev.launched ? 'launch_go' : 'launch_stall', LAUNCH_OUTCOME_DELAY_MS);
+      return;
+    }
+    playEventCue(ev, audio);
+  }
+
+  function completeSequence(seq: ActiveSequence, deferLaunchOutcome: boolean): void {
+    clearActiveTimers(seq);
+    callbacks.onSlideFrame(null);
+    seq.commitFinal();
+    if (seq.hasCollision && !isReducedMotionPreferred()) {
+      seq.triggerImpact?.();
+    }
+    if (callbacks.isSfxEnabled()) {
+      const audio = callbacks.getAudio();
+      for (const ev of seq.events) {
+        if (ev.type === 'car_moved') continue;
+        if (seq.lapPlayed && ev.type === 'lap_completed') continue;
+        playLiveEventCue(ev, audio, deferLaunchOutcome);
+      }
+    }
+  }
+
+  function finishPendingSequence(): void {
+    flushDelayedCues();
+    if (!active) return;
+    const seq = active;
+    active = null;
+    completeSequence(seq, false);
+  }
+
   function cancelAndCommitPending(): void {
+    clearDelayedCues();
     if (!active) return;
     const seq = active;
     active = null;
@@ -184,6 +255,7 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
   }
 
   function dispose(): void {
+    clearDelayedCues();
     if (!active) return;
     const seq = active;
     active = null;
@@ -194,12 +266,16 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
     frame: Extract<WsServerFrame, { type: 'state_update' }>,
     commitFinal: () => void,
   ): void {
-    cancelAndCommitPending();
-    callbacks.onClearIntent();
-
     const blockedByHostEvent = frame.events.some(
       (ev) => ev.type === 'undo_applied' || ev.type === 'save_loaded',
     );
+    if (blockedByHostEvent) {
+      cancelAndCommitPending();
+    } else {
+      finishPendingSequence();
+    }
+    callbacks.onClearIntent();
+
     const reducedMotion = isReducedMotionPreferred();
     const hasCollision = frame.events.some((ev) => ev.type === 'collision');
     const prevRoom = callbacks.getRoom();
@@ -217,7 +293,10 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
           callbacks.onCollisionImpact?.();
         }
         if (callbacks.isSfxEnabled()) {
-          playStateUpdateSfx(frame.events, callbacks.getAudio());
+          const audio = callbacks.getAudio();
+          for (const ev of frame.events) {
+            playLiveEventCue(ev, audio, true);
+          }
         }
       }
       return;
@@ -246,12 +325,14 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
       : null;
 
     let lapTimerId: ReturnType<typeof setTimeout> | null = null;
-    const scheduleLapMidSlide = crossingStep !== null;
     if (crossingStep !== null) {
       const easedTarget = (crossingStep + 0.5) / steps;
       const timeFraction = invertEaseInOutQuad(easedTarget);
       const lapDelayMs = Math.max(1, Math.min(durationMs - 1, Math.round(timeFraction * durationMs)));
       lapTimerId = setTimeout(() => {
+        if (active && active.lapTimerId === lapTimerId) {
+          active.lapPlayed = true;
+        }
         if (callbacks.isSfxEnabled()) {
           const audio = callbacks.getAudio();
           for (const lapEv of lapEvents) {
@@ -280,27 +361,18 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
       if (!active || active.arrivalTimerId !== arrivalTimerId) return;
       const seq = active;
       active = null;
-      clearActiveTimers(seq);
-      callbacks.onSlideFrame(null);
-      commitFinal();
-      if (frame.events.some((ev) => ev.type === 'collision')) {
-        callbacks.onCollisionImpact?.();
-      }
-      if (callbacks.isSfxEnabled()) {
-        const audio = callbacks.getAudio();
-        for (const ev of frame.events) {
-          if (ev.type === 'car_moved') continue;
-          if (scheduleLapMidSlide && ev.type === 'lap_completed') continue;
-          playEventCue(ev, audio);
-        }
-      }
+      completeSequence(seq, true);
     }, durationMs);
 
     active = {
       intervalId,
       arrivalTimerId,
       lapTimerId,
+      events: frame.events,
+      lapPlayed: false,
+      hasCollision,
       commitFinal,
+      triggerImpact: callbacks.onCollisionImpact,
     };
   }
 

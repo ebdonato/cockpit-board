@@ -1,221 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoardApp } from '../board/BoardApp';
-import type { AudioCue, AudioCueOptions, BoardAudio, MusicMode } from '../board/boardAudio';
-import { CockpitClient } from '../shared/client';
-import type {
-  RaceView,
-  RoomSnapshot,
-  ServerInfo,
-  TrackDefinition,
-  WsServerFrame,
-} from '../shared/protocol';
-
-const repoRoot = resolve(__dirname, '..', '..', '..');
-const interlagosTrack = JSON.parse(
-  readFileSync(resolve(repoRoot, 'tracks', 'interlagos.track.json'), 'utf8'),
-) as TrackDefinition;
-
-class MockWS {
-  static instances: MockWS[] = [];
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: ((ev: { code: number }) => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(_url: string) {
-    MockWS.instances.push(this);
-  }
-
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-
-  receive(frame: WsServerFrame) {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  send(_data: string) {}
-
-  close() {
-    this.readyState = 3;
-    this.onclose?.({ code: 1000 });
-  }
-}
-
-function makeInfo(): ServerInfo {
-  return {
-    app: 'cockpit-digital',
-    version: '0.1.0',
-    protocolVersion: 1,
-    lanUrls: ['http://192.168.1.25:8080'],
-    playUrl: 'http://192.168.1.25:8080/play',
-    activeIp: '192.168.1.25',
-    port: 8080,
-    offline: false,
-    isLoopback: false,
-    uiSlots: { board: 'official', controller: 'official' },
-  };
-}
-
-function makeRace(): RaceView {
-  return {
-    phase: 'racing',
-    subphase: '',
-    round: 1,
-    turnOrder: ['pilot-1', 'pilot-2'],
-    activeIndex: 0,
-    activePilotId: 'pilot-1',
-    leaderLap: 1,
-    restartCount: 0,
-    restartWindowOpen: false,
-    weather: {
-      sunCount: 6,
-      rainCount: 6,
-      sunPct: 50,
-      rainPct: 50,
-      currentWeather: 'sun',
-      activeWeatherPoint: 1,
-      triggerLap: 1,
-    },
-    cars: [
-      {
-        pilotId: 'pilot-1',
-        name: 'Ayrton',
-        color: 'yellow',
-        gridPosition: 1,
-        position: 1,
-        q: 5,
-        r: -11,
-        direction: 3,
-        gear: 2,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.2,
-      },
-      {
-        pilotId: 'pilot-2',
-        name: 'Alain',
-        color: 'red',
-        gridPosition: 2,
-        position: 2,
-        q: 6,
-        r: -9,
-        direction: 3,
-        gear: 2,
-        vl: 6,
-        limiterGear: null,
-        tireMismatch: false,
-        status: 'racing',
-        tireType: 'slick',
-        wear: { suspension: 0, tires: 0, spoiler: 0, brakes: 0 },
-        reserveCar: true,
-        lap: 1,
-        started: true,
-        progress: 0.1,
-      },
-    ],
-    standings: [
-      { position: 1, pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', gridPosition: 1, lap: 1, status: 'racing' },
-      { position: 2, pilotId: 'pilot-2', name: 'Alain', color: 'red', gridPosition: 2, lap: 1, status: 'racing' },
-    ],
-  };
-}
-
-function makeRoom(seq = 1): RoomSnapshot {
-  return {
-    protocolVersion: 1,
-    seq,
-    phase: 'racing',
-    trackId: 'interlagos-f1',
-    trackName: 'Interlagos (Grow F-1)',
-    trackHash: 'a'.repeat(64),
-    settings: {
-      totalLaps: 7,
-      weatherDeck: { sun: 6, rain: 6 },
-      maxTurnAngleDeg: 60,
-      turnOrder: 'fixed',
-      finishRule: 'all_finish',
-    },
-    pilots: [
-      { id: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true, seatClaimed: true },
-      { id: 'pilot-2', name: 'Alain', color: 'red', connected: true, seatClaimed: true },
-    ],
-    race: makeRace(),
-  };
-}
-
-interface CueCall {
-  cue: AudioCue;
-  options?: AudioCueOptions;
-}
-
-function makeFakeAudio(): BoardAudio & {
-  cueCalls: CueCall[];
-  sfxEnabledCalls: boolean[];
-  musicModes: MusicMode[];
-} {
-  const cueCalls: CueCall[] = [];
-  const sfxEnabledCalls: boolean[] = [];
-  const musicModes: MusicMode[] = [];
-  return {
-    cueCalls,
-    sfxEnabledCalls,
-    musicModes,
-    playCue: vi.fn((cue: AudioCue, options?: AudioCueOptions) => {
-      cueCalls.push(options ? { cue, options } : { cue });
-    }),
-    setMusicMode: vi.fn((mode: MusicMode) => {
-      musicModes.push(mode);
-    }),
-    setMusicEnabled: vi.fn((_enabled: boolean) => {}),
-    setSfxEnabled: vi.fn((enabled: boolean) => {
-      sfxEnabledCalls.push(enabled);
-    }),
-    unlock: vi.fn(),
-    dispose: vi.fn(),
-  };
-}
-
-function renderBoardWithFakeAudio() {
-  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.endsWith('/api/v1/info')) {
-      return new Response(JSON.stringify(makeInfo()), { status: 200 });
-    }
-    if (url.endsWith('/api/v1/track')) {
-      return new Response(
-        JSON.stringify({ trackHash: 'a'.repeat(64), track: interlagosTrack }),
-        { status: 200 },
-      );
-    }
-    return new Response(JSON.stringify(makeRoom(1)), { status: 200 });
-  });
-
-  const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
-  const fakeAudio = makeFakeAudio();
-  const rendered = render(
-    <BoardApp
-      client={client}
-      wsUrl="ws://192.168.1.25:8080/ws/v1"
-      webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
-      audio={fakeAudio}
-    />,
-  );
-
-  return { ...rendered, fakeAudio };
-}
+import {
+  MockWS,
+  makeRace,
+  makeRoom,
+  renderBoardWithFakeAudio,
+} from './fixtures/boardTestHarness';
 
 describe('BoardApp — efeitos sonoros de movimento e acidentes (#52)', () => {
   beforeEach(() => {
@@ -520,50 +310,288 @@ describe('BoardApp — efeitos sonoros do fluxo da corrida (#53)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('plays launch_dice followed by launch_go or launch_stall on launch_rolled', async () => {
-    const { fakeAudio, unmount } = renderBoardWithFakeAudio();
-    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
-    const ws = MockWS.instances[0];
-
-    act(() => {
-      ws.open();
-      ws.receive({
-        type: 'state_update',
-        seq: 2,
-        room: makeRoom(2),
-        events: [
-          {
-            type: 'launch_rolled',
-            pilotId: 'pilot-1',
-            dice: [4, 5],
-            sum: 9,
-            launched: true,
-            gear: 1,
-            from: { q: 5, r: -11 },
-            to: { q: 5, r: -10 },
-          },
-          {
-            type: 'launch_rolled',
-            pilotId: 'pilot-2',
-            dice: [1, 2],
-            sum: 3,
-            launched: false,
-            gear: 0,
-            from: { q: 6, r: -9 },
-            to: { q: 6, r: -9 },
-          },
-        ],
+  it('plays launch_dice at t=0 followed by launch_go or launch_stall after 220ms, flushes on next live state_update, and cancels on snapshot/undo/unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fakeAudio, unmount } = renderBoardWithFakeAudio();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
       });
-    });
+      const ws = MockWS.instances[0];
+      expect(ws).toBeDefined();
 
-    expect(fakeAudio.cueCalls).toEqual([
-      { cue: 'launch_dice' },
-      { cue: 'launch_go' },
-      { cue: 'launch_dice' },
-      { cue: 'launch_stall' },
-    ]);
+      // 1. launch_rolled (launched: true) -> launch_dice at t=0, launch_go at t=220ms
+      act(() => {
+        ws.open();
+        ws.receive({
+          type: 'state_update',
+          seq: 2,
+          room: makeRoom(2),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-1',
+              dice: [4, 5],
+              sum: 9,
+              launched: true,
+              gear: 1,
+              from: { q: 5, r: -11 },
+              to: { q: 5, r: -10 },
+            },
+          ],
+        });
+      });
 
-    unmount();
+      expect(fakeAudio.cueCalls).toEqual([{ cue: 'launch_dice' }]);
+
+      act(() => {
+        vi.advanceTimersByTime(219);
+      });
+      expect(fakeAudio.cueCalls).toEqual([{ cue: 'launch_dice' }]);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(fakeAudio.cueCalls).toEqual([
+        { cue: 'launch_dice' },
+        { cue: 'launch_go' },
+      ]);
+
+      // 2. launch_rolled (launched: false) -> launch_dice at t=0, launch_stall at t=220ms
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 3,
+          room: makeRoom(3),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-2',
+              dice: [1, 2],
+              sum: 3,
+              launched: false,
+              gear: 0,
+              from: { q: 6, r: -9 },
+              to: { q: 6, r: -9 },
+            },
+          ],
+        });
+      });
+
+      expect(fakeAudio.cueCalls).toEqual([
+        { cue: 'launch_dice' },
+        { cue: 'launch_go' },
+        { cue: 'launch_dice' },
+      ]);
+
+      act(() => {
+        vi.advanceTimersByTime(220);
+      });
+      expect(fakeAudio.cueCalls).toEqual([
+        { cue: 'launch_dice' },
+        { cue: 'launch_go' },
+        { cue: 'launch_dice' },
+        { cue: 'launch_stall' },
+      ]);
+
+      // 3. Another live state_update arriving before 220ms flushes pending launch_go immediately
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 4,
+          room: makeRoom(4),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-1',
+              dice: [5, 6],
+              sum: 11,
+              launched: true,
+              gear: 1,
+              from: { q: 5, r: -11 },
+              to: { q: 5, r: -10 },
+            },
+          ],
+        });
+        vi.advanceTimersByTime(100);
+        ws.receive({
+          type: 'state_update',
+          seq: 5,
+          room: makeRoom(5),
+          events: [
+            {
+              type: 'pit_action',
+              pilotId: 'pilot-2',
+              pitAction: 'entered_pit_stop',
+            },
+          ],
+        });
+      });
+
+      expect(fakeAudio.cueCalls).toEqual([
+        { cue: 'launch_dice' },
+        { cue: 'launch_go' },
+        { cue: 'launch_dice' },
+        { cue: 'launch_stall' },
+        { cue: 'launch_dice' },
+        { cue: 'launch_go' },
+        { cue: 'pit_stop' },
+      ]);
+
+      // 4. snapshot / resync / undo_applied / save_loaded / unmount cancel pending launch_go/launch_stall
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 6,
+          room: makeRoom(6),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-1',
+              dice: [3, 4],
+              sum: 7,
+              launched: true,
+              gear: 1,
+              from: { q: 5, r: -11 },
+              to: { q: 5, r: -10 },
+            },
+          ],
+        });
+        ws.receive({ type: 'snapshot', room: makeRoom(7) });
+        vi.advanceTimersByTime(300);
+      });
+      expect(fakeAudio.cueCalls).toHaveLength(8); // only launch_dice from seq 6
+
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 8,
+          room: makeRoom(8),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-2',
+              dice: [1, 1],
+              sum: 2,
+              launched: false,
+              gear: 0,
+              from: { q: 6, r: -9 },
+              to: { q: 6, r: -9 },
+            },
+          ],
+        });
+        ws.receive({
+          type: 'state_update',
+          seq: 9,
+          room: makeRoom(9),
+          events: [
+            {
+              type: 'undo_applied',
+              revertedSeq: 8,
+              undoDepth: 0,
+              revertedEventsCount: 1,
+            },
+          ],
+        });
+        vi.advanceTimersByTime(300);
+      });
+      expect(fakeAudio.cueCalls).toHaveLength(9); // only launch_dice from seq 8
+
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 10,
+          room: makeRoom(10),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-2',
+              dice: [2, 2],
+              sum: 4,
+              launched: false,
+              gear: 0,
+              from: { q: 6, r: -9 },
+              to: { q: 6, r: -9 },
+            },
+          ],
+        });
+        ws.receive({
+          type: 'resync',
+          currentSeq: 11,
+          oldestSeq: 1,
+          truncated: false,
+          transitions: [],
+          room: makeRoom(11),
+        });
+        vi.advanceTimersByTime(300);
+      });
+      expect(fakeAudio.cueCalls).toHaveLength(10); // only launch_dice from seq 10
+
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 12,
+          room: makeRoom(12),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-1',
+              dice: [3, 5],
+              sum: 8,
+              launched: true,
+              gear: 1,
+              from: { q: 5, r: -11 },
+              to: { q: 5, r: -10 },
+            },
+          ],
+        });
+        ws.receive({
+          type: 'state_update',
+          seq: 13,
+          room: { ...makeRoom(13), phase: 'seat_claim' },
+          events: [
+            {
+              type: 'save_loaded',
+              phase: 'seat_claim',
+              trackId: 'interlagos-f1',
+              trackName: 'Interlagos (Grow F-1)',
+            },
+          ],
+        });
+        vi.advanceTimersByTime(300);
+      });
+      expect(fakeAudio.cueCalls).toHaveLength(11); // only launch_dice from seq 12
+
+      act(() => {
+        ws.receive({
+          type: 'state_update',
+          seq: 14,
+          room: makeRoom(14),
+          events: [
+            {
+              type: 'launch_rolled',
+              pilotId: 'pilot-1',
+              dice: [2, 5],
+              sum: 7,
+              launched: true,
+              gear: 1,
+              from: { q: 5, r: -11 },
+              to: { q: 5, r: -10 },
+            },
+          ],
+        });
+      });
+      unmount();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(fakeAudio.cueCalls).toHaveLength(12); // only launch_dice from seq 14
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('plays race_finish and transitions music mode to finished on race_finished', async () => {
