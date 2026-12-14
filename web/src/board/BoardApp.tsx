@@ -46,6 +46,11 @@ import {
   getOutcomeMeta,
 } from '../shared/raceMeta';
 import { TransferQrModal } from '../host/TransferQrModal';
+import {
+  createWebBoardAudio,
+  type BoardAudio,
+  type MusicMode,
+} from './boardAudio';
 import { CockpitSignature } from './CockpitSignature';
 import { HostRibbon } from './HostRibbon';
 import {
@@ -60,6 +65,46 @@ export interface BoardAppProps {
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
   onUiReload?: () => void;
+  audio?: BoardAudio;
+}
+
+function mapPhaseToMusicMode(phase: RoomSnapshot['phase'] | undefined): MusicMode {
+  switch (phase) {
+    case 'lobby':
+    case 'seat_claim':
+      return 'lobby';
+    case 'starting':
+    case 'racing':
+      return 'race';
+    case 'paused':
+      return 'paused';
+    case 'finished':
+      return 'finished';
+    default:
+      return 'off';
+  }
+}
+
+const MUSIC_ENABLED_STORAGE_KEY = 'cockpit.board.musicEnabled';
+const SFX_ENABLED_STORAGE_KEY = 'cockpit.board.sfxEnabled';
+
+function readStoredAudioFlag(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return fallback;
+}
+
+function writeStoredAudioFlag(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage write errors.
+  }
 }
 
 function mapBoardCarStatus(status: CarStatus): BoardCarStatus {
@@ -299,8 +344,27 @@ export function BoardApp({
   wsUrl,
   webSocketFactory,
   onUiReload,
+  audio: providedAudio,
 }: BoardAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
+  const ownedAudioRef = useRef<BoardAudio | null>(null);
+  const getAudio = useCallback((): BoardAudio => {
+    if (providedAudio) return providedAudio;
+    if (!ownedAudioRef.current) {
+      ownedAudioRef.current = createWebBoardAudio();
+    }
+    return ownedAudioRef.current;
+  }, [providedAudio]);
+
+  useEffect(() => {
+    const audio = getAudio();
+    return () => {
+      audio.dispose?.();
+      if (!providedAudio) {
+        ownedAudioRef.current = null;
+      }
+    };
+  }, [getAudio, providedAudio]);
   const triggerUiReload = useCallback(() => {
     if (onUiReload) {
       onUiReload();
@@ -332,6 +396,12 @@ export function BoardApp({
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
   const [eventBanner, setEventBanner] = useState<BannerState | null>(null);
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() =>
+    readStoredAudioFlag(MUSIC_ENABLED_STORAGE_KEY, true),
+  );
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(() =>
+    readStoredAudioFlag(SFX_ENABLED_STORAGE_KEY, true),
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -469,6 +539,12 @@ export function BoardApp({
               })
               .catch(() => {});
           }
+        } else if (frame.type === 'resync') {
+          if (frame.room) {
+            setRoom(frame.room);
+            setDraftSettings((prev) => prev ?? frame.room!.settings);
+            setActiveIntent(null);
+          }
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
         }
@@ -483,6 +559,35 @@ export function BoardApp({
       setDraftSettings(room.settings);
     }
   }, [room?.seq]);
+
+  const musicMode = mapPhaseToMusicMode(room?.phase);
+  useEffect(() => {
+    getAudio().setMusicMode(musicMode);
+  }, [getAudio, musicMode]);
+
+  useEffect(() => {
+    writeStoredAudioFlag(MUSIC_ENABLED_STORAGE_KEY, musicEnabled);
+    getAudio().setMusicEnabled(musicEnabled);
+  }, [getAudio, musicEnabled]);
+
+  useEffect(() => {
+    writeStoredAudioFlag(SFX_ENABLED_STORAGE_KEY, sfxEnabled);
+    getAudio().setSfxEnabled(sfxEnabled);
+  }, [getAudio, sfxEnabled]);
+
+  useEffect(() => {
+    const handleFirstGesture = () => {
+      getAudio().unlock();
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { capture: true });
+    window.addEventListener('keydown', handleFirstGesture, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+  }, [getAudio]);
 
   const playUrl = info?.playUrl ?? '';
   const totalLaps = room?.settings.totalLaps ?? 7;
@@ -861,6 +966,36 @@ export function BoardApp({
               </>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setMusicEnabled((v) => !v)}
+            aria-label="Música de fundo"
+            aria-pressed={musicEnabled}
+            title={musicEnabled ? 'Música de fundo: ligada' : 'Música de fundo: desligada'}
+            className={`rounded-md border px-2.5 py-1.5 text-xs font-bold transition ${
+              musicEnabled
+                ? 'border-sky-400/70 bg-[#0f2940] text-sky-100 hover:bg-sky-900'
+                : 'border-slate-600 bg-slate-900/80 text-slate-400 opacity-60 hover:bg-slate-800'
+            }`}
+          >
+            🎵
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSfxEnabled((v) => !v)}
+            aria-label="Efeitos sonoros"
+            aria-pressed={sfxEnabled}
+            title={sfxEnabled ? 'Efeitos sonoros: ligados' : 'Efeitos sonoros: desligados'}
+            className={`rounded-md border px-2.5 py-1.5 text-xs font-bold transition ${
+              sfxEnabled
+                ? 'border-sky-400/70 bg-[#0f2940] text-sky-100 hover:bg-sky-900'
+                : 'border-slate-600 bg-slate-900/80 text-slate-400 opacity-60 hover:bg-slate-800'
+            }`}
+          >
+            🔊
+          </button>
 
           {isHost && (
             <button
