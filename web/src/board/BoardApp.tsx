@@ -46,6 +46,16 @@ import {
   getOutcomeMeta,
 } from '../shared/raceMeta';
 import { TransferQrModal } from '../host/TransferQrModal';
+import {
+  createWebBoardAudio,
+  type BoardAudio,
+  type MusicMode,
+} from './boardAudio';
+import {
+  createBoardChoreography,
+  type BoardChoreography,
+  type SlidingCarOverride,
+} from './boardChoreography';
 import { CockpitSignature } from './CockpitSignature';
 import { HostRibbon } from './HostRibbon';
 import {
@@ -60,6 +70,47 @@ export interface BoardAppProps {
   wsUrl?: string;
   webSocketFactory?: (url: string) => WebSocket;
   onUiReload?: () => void;
+  audio?: BoardAudio;
+}
+
+function mapPhaseToMusicMode(phase: RoomSnapshot['phase'] | undefined): MusicMode {
+  switch (phase) {
+    case 'lobby':
+    case 'seat_claim':
+      return 'lobby';
+    case 'starting':
+    case 'racing':
+      return 'race';
+    case 'paused':
+      return 'paused';
+    case 'finished':
+      return 'finished';
+    default:
+      return 'off';
+  }
+}
+
+const MUSIC_ENABLED_STORAGE_KEY = 'cockpit.board.musicEnabled';
+const SFX_ENABLED_STORAGE_KEY = 'cockpit.board.sfxEnabled';
+const COLLISION_SHAKE_DURATION_MS = 380;
+
+function readStoredAudioFlag(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return fallback;
+}
+
+function writeStoredAudioFlag(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage write errors.
+  }
 }
 
 function mapBoardCarStatus(status: CarStatus): BoardCarStatus {
@@ -299,8 +350,27 @@ export function BoardApp({
   wsUrl,
   webSocketFactory,
   onUiReload,
+  audio: providedAudio,
 }: BoardAppProps) {
   const client = useMemo(() => providedClient ?? new CockpitClient(), [providedClient]);
+  const ownedAudioRef = useRef<BoardAudio | null>(null);
+  const getAudio = useCallback((): BoardAudio => {
+    if (providedAudio) return providedAudio;
+    if (!ownedAudioRef.current) {
+      ownedAudioRef.current = createWebBoardAudio();
+    }
+    return ownedAudioRef.current;
+  }, [providedAudio]);
+
+  useEffect(() => {
+    const audio = getAudio();
+    return () => {
+      audio.dispose?.();
+      if (!providedAudio) {
+        ownedAudioRef.current = null;
+      }
+    };
+  }, [getAudio, providedAudio]);
   const triggerUiReload = useCallback(() => {
     if (onUiReload) {
       onUiReload();
@@ -312,6 +382,15 @@ export function BoardApp({
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [track, setTrack] = useState<TrackDefinition | null>(null);
+  const roomRef = useRef<RoomSnapshot | null>(null);
+  const trackRef = useRef<TrackDefinition | null>(null);
+  roomRef.current = room;
+  trackRef.current = track;
+  const commitRoom = useCallback((nextRoom: RoomSnapshot) => {
+    roomRef.current = nextRoom;
+    setRoom(nextRoom);
+  }, []);
+  const [slidingCar, setSlidingCar] = useState<SlidingCarOverride | null>(null);
   const [loadedTrackHash, setLoadedTrackHash] = useState<string>('');
   const [connState, setConnState] = useState<ConnectionState>('connecting');
   const [hostOpen, setHostOpen] = useState(false);
@@ -332,6 +411,86 @@ export function BoardApp({
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
   const [activeIntent, setActiveIntent] = useState<IntentFrame | null>(null);
   const [eventBanner, setEventBanner] = useState<BannerState | null>(null);
+  const [boardShake, setBoardShake] = useState(false);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearCollisionShake = useCallback(() => {
+    if (shakeTimerRef.current !== null) {
+      clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = null;
+    }
+    setBoardShake(false);
+  }, []);
+  const triggerCollisionShake = useCallback(() => {
+    if (shakeTimerRef.current !== null) {
+      clearTimeout(shakeTimerRef.current);
+    }
+    setBoardShake(true);
+    shakeTimerRef.current = setTimeout(() => {
+      shakeTimerRef.current = null;
+      setBoardShake(false);
+    }, COLLISION_SHAKE_DURATION_MS);
+  }, []);
+  const clearCollisionShakeRef = useRef(clearCollisionShake);
+  clearCollisionShakeRef.current = clearCollisionShake;
+  const triggerCollisionShakeRef = useRef(triggerCollisionShake);
+  triggerCollisionShakeRef.current = triggerCollisionShake;
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() =>
+    readStoredAudioFlag(MUSIC_ENABLED_STORAGE_KEY, true),
+  );
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(() =>
+    readStoredAudioFlag(SFX_ENABLED_STORAGE_KEY, true),
+  );
+  const sfxEnabledRef = useRef(sfxEnabled);
+  sfxEnabledRef.current = sfxEnabled;
+  const getAudioRef = useRef(getAudio);
+  getAudioRef.current = getAudio;
+  const choreographyRef = useRef<BoardChoreography | null>(null);
+  if (!choreographyRef.current) {
+    choreographyRef.current = createBoardChoreography({
+      getAudio: () => getAudioRef.current(),
+      isSfxEnabled: () => sfxEnabledRef.current,
+      getRoom: () => roomRef.current,
+      getTrack: () => trackRef.current,
+      onSlideFrame: setSlidingCar,
+      onClearIntent: () => setActiveIntent(null),
+      onCollisionImpact: () => triggerCollisionShakeRef.current(),
+      onClearShake: () => clearCollisionShakeRef.current(),
+    });
+  }
+  const resetBoardToRoom = useCallback(
+    (
+      nextRoom: RoomSnapshot | undefined,
+      options: { resetDraftFromPrev?: boolean; clearIntent?: boolean } = {},
+    ) => {
+      choreographyRef.current?.cancelAndCommitPending();
+      clearCollisionShake();
+      if (!nextRoom) return;
+      commitRoom(nextRoom);
+      if (options.resetDraftFromPrev) {
+        setDraftSettings((prev) => prev ?? nextRoom.settings);
+      }
+      if (options.clearIntent) {
+        setActiveIntent(null);
+      }
+    },
+    [clearCollisionShake, commitRoom],
+  );
+  const applyHostRoom = useCallback(
+    (nextRoom: RoomSnapshot) => {
+      resetBoardToRoom(nextRoom);
+    },
+    [resetBoardToRoom],
+  );
+  useEffect(() => {
+    return () => {
+      choreographyRef.current?.dispose();
+      choreographyRef.current = null;
+      if (shakeTimerRef.current !== null) {
+        clearTimeout(shakeTimerRef.current);
+        shakeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const saveFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -339,6 +498,7 @@ export function BoardApp({
   const loadActiveTrack = useCallback(async () => {
     try {
       const resp = await client.fetchTrack();
+      trackRef.current = resp.track;
       setTrack(resp.track);
       setLoadedTrackHash(resp.trackHash);
     } catch {
@@ -361,8 +521,10 @@ export function BoardApp({
       .then(([srvInfo, snap]) => {
         if (!active) return;
         setInfo(srvInfo);
-        setRoom(snap);
-        setDraftSettings(snap.settings);
+        if (!roomRef.current || snap.seq > roomRef.current.seq) {
+          commitRoom(snap);
+          setDraftSettings(snap.settings);
+        }
       })
       .catch(() => {
         // WebSocket reconnect will recover state if initial fetch fails.
@@ -419,32 +581,39 @@ export function BoardApp({
       webSocketFactory,
       onConnectionChange: setConnState,
       onFrame: (frame: WsServerFrame) => {
+        const choreography = choreographyRef.current;
         if (frame.type === 'snapshot') {
-          setRoom(frame.room);
-          setDraftSettings((prev) => prev ?? frame.room.settings);
-          setActiveIntent(null);
+          resetBoardToRoom(frame.room, { resetDraftFromPrev: true, clearIntent: true });
           if (frame.host) {
             setHostExtras(frame.host);
             if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
           }
         } else if (frame.type === 'state_update') {
-          setRoom(frame.room);
-          setDraftSettings((prev) => prev ?? frame.room.settings);
-          setActiveIntent(null);
-          if (frame.host) {
-            setHostExtras(frame.host);
-            if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
-          }
           const nextBanner = buildEventBanner(frame.events, frame.room);
-          if (nextBanner) {
-            setEventBanner(nextBanner);
+          const commitFinal = () => {
+            commitRoom(frame.room);
+            setDraftSettings((prev) => prev ?? frame.room.settings);
+            if (frame.host) {
+              setHostExtras(frame.host);
+              if (frame.host.autosave) setAutosaveStatus(frame.host.autosave);
+            }
+            if (nextBanner) {
+              setEventBanner(nextBanner);
+            }
+          };
+          if (choreography) {
+            choreography.handleStateUpdate(frame, commitFinal);
+          } else {
+            commitFinal();
           }
         } else if (frame.type === 'intent') {
           setActiveIntent(frame.actionId ? frame : null);
         } else if (frame.type === 'presence') {
-          setRoom((curr) =>
-            curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr,
-          );
+          setRoom((curr) => {
+            const next = curr ? applyPresenceUpdate(curr, frame.pilotId, frame.connected) : curr;
+            roomRef.current = next;
+            return next;
+          });
         } else if (frame.type === 'ui_changed') {
           if (frame.slots.board !== 'official') {
             triggerUiReload();
@@ -469,6 +638,8 @@ export function BoardApp({
               })
               .catch(() => {});
           }
+        } else if (frame.type === 'resync') {
+          resetBoardToRoom(frame.room, { resetDraftFromPrev: true, clearIntent: true });
         } else if (frame.type === 'shutdown') {
           setShutdownMsg(frame.message);
         }
@@ -476,13 +647,42 @@ export function BoardApp({
     });
     socket.connect();
     return () => socket.disconnect();
-  }, [isHost, triggerUiReload, webSocketFactory, wsUrl]);
+  }, [commitRoom, isHost, resetBoardToRoom, triggerUiReload, webSocketFactory, wsUrl]);
 
   useEffect(() => {
     if (room) {
       setDraftSettings(room.settings);
     }
   }, [room?.seq]);
+
+  const musicMode = mapPhaseToMusicMode(room?.phase);
+  useEffect(() => {
+    getAudio().setMusicMode(musicMode);
+  }, [getAudio, musicMode]);
+
+  useEffect(() => {
+    writeStoredAudioFlag(MUSIC_ENABLED_STORAGE_KEY, musicEnabled);
+    getAudio().setMusicEnabled(musicEnabled);
+  }, [getAudio, musicEnabled]);
+
+  useEffect(() => {
+    writeStoredAudioFlag(SFX_ENABLED_STORAGE_KEY, sfxEnabled);
+    getAudio().setSfxEnabled(sfxEnabled);
+  }, [getAudio, sfxEnabled]);
+
+  useEffect(() => {
+    const handleFirstGesture = () => {
+      getAudio().unlock();
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { capture: true });
+    window.addEventListener('keydown', handleFirstGesture, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+  }, [getAudio]);
 
   const playUrl = info?.playUrl ?? '';
   const totalLaps = room?.settings.totalLaps ?? 7;
@@ -493,19 +693,22 @@ export function BoardApp({
   const boardCars = useMemo<BoardCarRender[]>(() => {
     if (!track || !room) return [];
     if (race) {
-      return race.cars.map((car) => ({
-        id: car.pilotId,
-        name: car.name,
-        color: car.color,
-        position: car.position,
-        q: car.q,
-        r: car.r,
-        direction: car.direction,
-        gear: car.gear,
-        status: mapBoardCarStatus(car.status),
-        gravelDir: car.gravelDir,
-        isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
-      }));
+      return race.cars.map((car) => {
+        const override = slidingCar && slidingCar.pilotId === car.pilotId ? slidingCar : null;
+        return {
+          id: car.pilotId,
+          name: car.name,
+          color: car.color,
+          position: car.position,
+          q: override ? override.q : car.q,
+          r: override ? override.r : car.r,
+          direction: override ? override.direction : car.direction,
+          gear: override ? override.gear : car.gear,
+          status: mapBoardCarStatus(override ? override.status : car.status),
+          gravelDir: car.gravelDir,
+          isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
+        };
+      });
     }
     if (room.phase !== 'lobby') return [];
     const gridByPos = new Map(track.grid.map((g) => [g.position, g]));
@@ -526,7 +729,7 @@ export function BoardApp({
         };
       })
       .filter((c): c is NonNullable<typeof c> => c !== null);
-  }, [race, room, track]);
+  }, [race, room, slidingCar, track]);
 
   const intentPreview = useMemo<BoardIntentPreview | null>(() => {
     if (!race || !activeIntent?.actionId || !activeIntent.preview) return null;
@@ -592,7 +795,7 @@ export function BoardApp({
     setHostFeedback(null);
     try {
       const snap = await client.startHostRace();
-      setRoom(snap);
+      applyHostRoom(snap);
       setHostOpen(false);
     } catch (err) {
       setHostError(
@@ -633,7 +836,7 @@ export function BoardApp({
     setUploadErrors([]);
     try {
       const snap = await client.selectHostTrack(trackId);
-      setRoom(snap);
+      applyHostRoom(snap);
       setDraftSettings(snap.settings);
       await loadActiveTrack();
       await loadHostTracks();
@@ -657,7 +860,7 @@ export function BoardApp({
     try {
       const text = await file.text();
       const resp = await client.uploadHostTrack(text);
-      setRoom(resp.room);
+      applyHostRoom(resp.room);
       setDraftSettings(resp.room.settings);
       await loadActiveTrack();
       await loadHostTracks();
@@ -724,7 +927,7 @@ export function BoardApp({
     setIntegrityWarning(null);
     await runHostOp(async () => {
       const res = await client.loadHostSave(rawJson);
-      setRoom(res.room);
+      applyHostRoom(res.room);
       setDraftSettings(res.room.settings);
       if (res.integrity.warning) {
         setIntegrityWarning(res.integrity.warning);
@@ -757,7 +960,7 @@ export function BoardApp({
     setIntegrityWarning(null);
     await runHostOp(async () => {
       const res = await client.resumeHostAutosave();
-      setRoom(res.room);
+      applyHostRoom(res.room);
       setDraftSettings(res.room.settings);
       if (res.integrity.warning) {
         setIntegrityWarning(res.integrity.warning);
@@ -862,6 +1065,36 @@ export function BoardApp({
             )}
           </div>
 
+          <button
+            type="button"
+            onClick={() => setMusicEnabled((v) => !v)}
+            aria-label="Música de fundo"
+            aria-pressed={musicEnabled}
+            title={musicEnabled ? 'Música de fundo: ligada' : 'Música de fundo: desligada'}
+            className={`rounded-md border px-2.5 py-1.5 text-xs font-bold transition ${
+              musicEnabled
+                ? 'border-sky-400/70 bg-[#0f2940] text-sky-100 hover:bg-sky-900'
+                : 'border-slate-600 bg-slate-900/80 text-slate-400 opacity-60 hover:bg-slate-800'
+            }`}
+          >
+            🎵
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSfxEnabled((v) => !v)}
+            aria-label="Efeitos sonoros"
+            aria-pressed={sfxEnabled}
+            title={sfxEnabled ? 'Efeitos sonoros: ligados' : 'Efeitos sonoros: desligados'}
+            className={`rounded-md border px-2.5 py-1.5 text-xs font-bold transition ${
+              sfxEnabled
+                ? 'border-sky-400/70 bg-[#0f2940] text-sky-100 hover:bg-sky-900'
+                : 'border-slate-600 bg-slate-900/80 text-slate-400 opacity-60 hover:bg-slate-800'
+            }`}
+          >
+            🔊
+          </button>
+
           {isHost && (
             <button
               type="button"
@@ -902,19 +1135,19 @@ export function BoardApp({
           onPauseRace={() =>
             void runHostOp(async () => {
               const snap = await client.pauseHostRace();
-              setRoom(snap);
+              applyHostRoom(snap);
             }, 'Corrida Pausada.')
           }
           onResumeRace={() =>
             void runHostOp(async () => {
               const snap = await client.resumeHostRace();
-              setRoom(snap);
+              applyHostRoom(snap);
             }, 'Corrida retomada.')
           }
           onUndo={() =>
             void runHostOp(async () => {
               const res = await client.undoHostAction();
-              setRoom(res.room);
+              applyHostRoom(res.room);
               const nextBanner = buildEventBanner(res.events, res.room);
               if (nextBanner) setEventBanner(nextBanner);
               const st = await client.fetchHostStatus().catch(() => null);
@@ -924,7 +1157,7 @@ export function BoardApp({
           onNewRaceSameGroup={() =>
             void runHostOp(async () => {
               const res = await client.newHostRaceSameGroup();
-              setRoom(res.room);
+              applyHostRoom(res.room);
               setHostExtras({ canUndo: false, undoDepth: 0 });
             }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
           }
@@ -942,24 +1175,24 @@ export function BoardApp({
             if (c.kind === 'finish_early') {
               void runHostOp(async () => {
                 const res = await client.finishHostRaceEarly();
-                setRoom(res.room);
+                applyHostRoom(res.room);
               }, 'Corrida encerrada antecipadamente.');
             } else if (c.kind === 'cancel') {
               void runHostOp(async () => {
                 const res = await client.cancelHostRace();
-                setRoom(res.room);
+                applyHostRoom(res.room);
                 setHostExtras({ canUndo: false, undoDepth: 0 });
               }, 'Corrida cancelada.');
             } else if (c.kind === 'reset') {
               void runHostOp(async () => {
                 const res = await client.resetHostRoom();
-                setRoom(res.room);
+                applyHostRoom(res.room);
                 setHostExtras({ canUndo: false, undoDepth: 0 });
               }, 'Sala resetada.');
             } else if (c.kind === 'abandon') {
               void runHostOp(async () => {
                 const res = await client.abandonHostPilot(c.pilotId);
-                setRoom(res.room);
+                applyHostRoom(res.room);
               }, `Abandono manual declarado para ${c.pilotName}.`);
             } else if (c.kind === 'load_save') {
               void performLoadSave(c.rawJson);
@@ -997,7 +1230,10 @@ export function BoardApp({
       )}
 
       {/* Palco Principal 16:9 — Tabuleiro SVG Procedural + Overlays de Fase */}
-      <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <main
+        data-board-shake={boardShake ? 'true' : undefined}
+        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden${boardShake ? ' board-shake' : ''}`}
+      >
         {/* Renderização SVG 100% Procedural da Pista ativa */}
         <div className="absolute inset-0">
           {track ? (
@@ -1550,7 +1786,7 @@ export function BoardApp({
                               onClick={() =>
                                 void runHostOp(async () => {
                                   const res = await client.abandonHostPilot(car.pilotId);
-                                  setRoom(res.room);
+                                  applyHostRoom(res.room);
                                 }, `Abandono manual declarado para ${car.name}.`)
                               }
                               className="rounded border border-red-500/50 bg-red-950/60 px-2 py-0.5 text-[11px] font-bold text-red-200 hover:bg-red-900/70"
@@ -1573,7 +1809,7 @@ export function BoardApp({
                     onClick={() =>
                       void runHostOp(async () => {
                         const res = await client.cancelHostRace();
-                        setRoom(res.room);
+                        applyHostRoom(res.room);
                       }, 'Retomada cancelada — retorno ao Lobby.')
                     }
                     className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
@@ -1586,7 +1822,7 @@ export function BoardApp({
                     onClick={() =>
                       void runHostOp(async () => {
                         const snap = await client.resumeHostRace();
-                        setRoom(snap);
+                        applyHostRoom(snap);
                       }, 'Corrida retomada com sucesso!')
                     }
                     className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-black text-white shadow-lg hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
@@ -1618,7 +1854,7 @@ export function BoardApp({
                   onClick={() =>
                     void runHostOp(async () => {
                       const snap = await client.resumeHostRace();
-                      setRoom(snap);
+                      applyHostRoom(snap);
                     }, 'Corrida retomada.')
                   }
                   className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-black text-white shadow-lg hover:bg-emerald-500"
@@ -1694,7 +1930,7 @@ export function BoardApp({
                   onClick={() =>
                     void runHostOp(async () => {
                       const res = await client.newHostRaceSameGroup();
-                      setRoom(res.room);
+                      applyHostRoom(res.room);
                       setHostExtras({ canUndo: false, undoDepth: 0 });
                     }, 'Nova Corrida (mesmo grupo) pronta no Lobby.')
                   }

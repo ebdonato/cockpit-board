@@ -4,6 +4,8 @@
 *.test
 *.out
 coverage.txt
+/tmp-test-data
+.claude/worktrees
 
 # Frontend dependencies & Vite build outputs (preserve placeholder.txt for clean go test)
 web/node_modules/
