@@ -2,15 +2,17 @@ import { useMemo } from 'react';
 import { getEquipe, type EquipeSpec } from '../shared/colors';
 import type { CarColor, HexCoord, TrackDefinition, TrackGridSlot } from '../shared/protocol';
 import {
-  AXIAL_DIRS,
   HEX_R,
   cellKey,
   computeViewBox,
   dirAngleDeg,
+  gravelExitPreviewAxialCoord,
+  gravelRestAxialCoord,
   hexCorners,
   hexToPixel,
   polygonPoints,
   sharedEdge,
+  type Point2D,
 } from './hex';
 
 export type BoardCarStatus = 'grid' | 'racing' | 'oil_spin' | 'gravel' | 'pit' | 'abandoned';
@@ -25,6 +27,7 @@ export interface BoardCarRender {
   direction: number;
   gear: number;
   status: BoardCarStatus;
+  gravelHex?: HexCoord;
   gravelDir?: number;
   isActiveTurn?: boolean;
 }
@@ -77,19 +80,54 @@ const CAR_CONTRAST_OUTLINE = '#f8fafc';
 /** Dark edge between the halo and the body, so light Equipes (Branco) keep a defined silhouette. */
 const CAR_EDGE = '#0f172a';
 
-function getCarVisualPos(car: BoardCarRender, ori: TrackDefinition['orientation']) {
-  const base = hexToPixel(car.q, car.r, ori, HEX_R);
-  if (car.status !== 'gravel') return base;
-  const gd = ((car.gravelDir ?? 0) % 6 + 6) % 6;
-  const gp = hexToPixel(
-    car.q + AXIAL_DIRS[gd].dq,
-    car.r + AXIAL_DIRS[gd].dr,
-    ori,
-    HEX_R,
-  );
+const ZERO_OFFSET: Point2D = { x: 0, y: 0 };
+
+function computeGravelOffsets(cars: BoardCarRender[], ori: TrackDefinition['orientation']): Map<string, Point2D> {
+  const groups = new Map<string, BoardCarRender[]>();
+  for (const car of cars) {
+    if (car.status !== 'gravel') continue;
+    const normDir = ((car.gravelDir ?? 0) % 6 + 6) % 6;
+    const key = car.gravelHex
+      ? `hex:${car.gravelHex.q},${car.gravelHex.r}`
+      : `wall:${car.q},${car.r}:${normDir}`;
+    const list = groups.get(key);
+    if (list) list.push(car);
+    else groups.set(key, [car]);
+  }
+  const offsets = new Map<string, Point2D>();
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const sorted = [...members].sort((a, b) => a.id.localeCompare(b.id));
+    if (sorted.length === 2) {
+      const perpRad = ((dirAngleDeg(sorted[0].gravelDir ?? 0, ori) + 90) * Math.PI) / 180;
+      const dx = Math.cos(perpRad) * 7;
+      const dy = Math.sin(perpRad) * 7;
+      offsets.set(sorted[0].id, { x: -dx, y: -dy });
+      offsets.set(sorted[1].id, { x: dx, y: dy });
+    } else {
+      for (let i = 0; i < sorted.length; i++) {
+        const angle = (2 * Math.PI * i) / sorted.length;
+        offsets.set(sorted[i].id, {
+          x: Math.cos(angle) * 7.5,
+          y: Math.sin(angle) * 7.5,
+        });
+      }
+    }
+  }
+  return offsets;
+}
+
+function getCarVisualPos(
+  car: BoardCarRender,
+  ori: TrackDefinition['orientation'],
+  offset: Point2D = ZERO_OFFSET,
+): Point2D {
+  if (car.status !== 'gravel') return hexToPixel(car.q, car.r, ori, HEX_R);
+  const axial = gravelRestAxialCoord({ q: car.q, r: car.r }, car.gravelHex, car.gravelDir);
+  const px = hexToPixel(axial.q, axial.r, ori, HEX_R);
   return {
-    x: base.x + (gp.x - base.x) * 0.44,
-    y: base.y + (gp.y - base.y) * 0.44,
+    x: px.x + offset.x,
+    y: px.y + offset.y,
   };
 }
 
@@ -235,6 +273,7 @@ export function TrackBoardSvg({
 
     return {
       viewBox,
+      cellMap,
       cellGeoms,
       pitCentroid,
       finishGeoms,
@@ -246,6 +285,22 @@ export function TrackBoardSvg({
 
   const { viewBox } = geometry;
   const visibleCars = cars.filter((c) => c.status !== 'abandoned');
+  const gravelOffsets = computeGravelOffsets(visibleCars, ori);
+  const gravelVirtualHexes = (() => {
+    const seen = new Map<string, HexCoord>();
+    for (const car of visibleCars) {
+      if (car.status !== 'gravel' || !car.gravelHex) continue;
+      const k = cellKey(car.gravelHex.q, car.gravelHex.r);
+      if (!seen.has(k)) seen.set(k, car.gravelHex);
+    }
+    return [...seen.entries()].map(([key, gh]) => {
+      const center = hexToPixel(gh.q, gh.r, ori, HEX_R);
+      return {
+        key,
+        pts: polygonPoints(hexCorners(center.x, center.y, ori, HEX_R - 0.6)),
+      };
+    });
+  })();
 
   const previewGeom = (() => {
     if (!intentPreview || intentPreview.path.length === 0) return null;
@@ -255,7 +310,7 @@ export function TrackBoardSvg({
     const toneColor = INTENT_TONE_COLORS[intentPreview.tone];
     const colorSpec = getEquipe(intentPreview.carColor);
     const startPx = previewCar
-      ? getCarVisualPos(previewCar, ori)
+      ? getCarVisualPos(previewCar, ori, gravelOffsets.get(previewCar.id))
       : hexToPixel(intentPreview.from.q, intentPreview.from.r, ori, HEX_R);
     const rawCoords = [startPx];
     const stepHexes = intentPreview.path.map((h, i) => {
@@ -267,8 +322,13 @@ export function TrackBoardSvg({
     });
     let endPx = rawCoords[rawCoords.length - 1];
     if (intentPreview.gravelExitTo) {
-      const gp = hexToPixel(intentPreview.gravelExitTo.q, intentPreview.gravelExitTo.r, ori, HEX_R);
-      endPx = { x: (endPx.x + gp.x) / 2, y: (endPx.y + gp.y) / 2 };
+      const lastPathHex = intentPreview.path[intentPreview.path.length - 1];
+      const gravelAxial = gravelExitPreviewAxialCoord(
+        lastPathHex,
+        intentPreview.gravelExitTo,
+        (q, r) => geometry.cellMap.has(cellKey(q, r)),
+      );
+      endPx = hexToPixel(gravelAxial.q, gravelAxial.r, ori, HEX_R);
       rawCoords.push(endPx);
     }
     const trailCoords: Array<{ x: number; y: number }> = [];
@@ -370,7 +430,7 @@ export function TrackBoardSvg({
           data-layer="gravel-outer"
           fill={theme.gravelOuter}
           stroke={theme.gravelOuter}
-          strokeWidth={32}
+          strokeWidth={76}
           strokeLinejoin="round"
         >
           {geometry.cellGeoms.map((cg) => (
@@ -381,7 +441,7 @@ export function TrackBoardSvg({
           data-layer="gravel-fill"
           fill={theme.gravelFill}
           stroke={theme.gravelFill}
-          strokeWidth={25}
+          strokeWidth={68}
           strokeLinejoin="round"
         >
           {geometry.cellGeoms.map((cg) => (
@@ -671,11 +731,29 @@ export function TrackBoardSvg({
           })}
         </g>
 
+        {/* Virtual Brita hex outlines for external gravel cars */}
+        {gravelVirtualHexes.length > 0 && (
+          <g data-layer="gravel-virtual-hexes">
+            {gravelVirtualHexes.map((vh) => (
+              <g key={vh.key} data-gravel-hex={vh.key}>
+                <polygon
+                  points={vh.pts}
+                  fill="rgba(217,119,6,0.16)"
+                  stroke="#f87171"
+                  strokeWidth={1.6}
+                  strokeDasharray="4 3"
+                  strokeOpacity={0.78}
+                />
+              </g>
+            ))}
+          </g>
+        )}
+
         {/* Vector F-1 Cars */}
         <g data-layer="cars">
           {visibleCars.map((car) => {
             const spec = getEquipe(car.color);
-            const pos = getCarVisualPos(car, ori);
+            const pos = getCarVisualPos(car, ori, gravelOffsets.get(car.id));
             const ang = dirAngleDeg(car.direction, ori);
             const visualAng = car.status === 'oil_spin' ? ang + 38 : ang;
 
@@ -732,7 +810,7 @@ export function TrackBoardSvg({
                     />
                   </>
                 )}
-                {!isDimmedOrigin && car.status === 'gravel' && (
+                {!isDimmedOrigin && car.status === 'gravel' && !car.gravelHex && (
                   <circle
                     cx={0}
                     cy={0}

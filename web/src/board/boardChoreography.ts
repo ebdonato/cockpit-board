@@ -7,6 +7,7 @@ import type {
   WsServerFrame,
 } from '../shared/protocol';
 import type { AudioCue, BoardAudio } from './boardAudio';
+import { gravelRestAxialCoord } from './hex';
 
 export const STEP_DURATION_MS = 150;
 const TICK_INTERVAL_MS = 15;
@@ -282,9 +283,59 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
     const moveEvent = frame.events.find(
       (ev): ev is Extract<GameEvent, { type: 'car_moved' }> => ev.type === 'car_moved',
     );
-    const waypoints = moveEvent ? buildWaypoints(moveEvent.from, moveEvent.path) : [];
+    const gravelRetEvent = !moveEvent
+      ? frame.events.find(
+          (ev): ev is Extract<GameEvent, { type: 'gravel_returned' }> => ev.type === 'gravel_returned',
+        )
+      : undefined;
 
-    if (blockedByHostEvent || reducedMotion || !prevRoom || !moveEvent || waypoints.length < 2) {
+    const track = callbacks.getTrack();
+    const isPlayableCell = track
+      ? (q: number, r: number) => track.cells.some((c) => c.q === q && c.r === r)
+      : undefined;
+
+    let animPilotId: string | null = null;
+    let animDirection = 0;
+    let animGear = 0;
+    let waypoints: HexCoord[] = [];
+    let crossingWaypoints: HexCoord[] = [];
+
+    if (moveEvent) {
+      animPilotId = moveEvent.pilotId;
+      animDirection = moveEvent.direction;
+      animGear = moveEvent.gear;
+      if (moveEvent.outcome === 'gravel') {
+        const raw = moveEvent.path.length > 0 ? buildWaypoints(moveEvent.from, moveEvent.path) : [];
+        const baseWaypoints = raw.length > 0 ? raw : [moveEvent.from];
+        const finalCar = frame.room.race?.cars.find((c) => c.pilotId === moveEvent.pilotId);
+        const gravelTrap = frame.events.find(
+          (ev): ev is Extract<GameEvent, { type: 'gravel_trap' }> =>
+            ev.type === 'gravel_trap' && ev.pilotId === moveEvent.pilotId,
+        );
+        const exitHex = finalCar?.gravelExitHex ?? gravelTrap?.gravelExitHex ?? moveEvent.to;
+        const gravelDir = finalCar?.gravelDir ?? gravelTrap?.gravelDir ?? moveEvent.direction;
+        const restCoord = gravelRestAxialCoord(exitHex, finalCar?.gravelHex, gravelDir, isPlayableCell);
+        waypoints = [...baseWaypoints, restCoord];
+      } else {
+        waypoints = buildWaypoints(moveEvent.from, moveEvent.path);
+      }
+      crossingWaypoints = waypoints;
+    } else if (gravelRetEvent && prevRoom) {
+      const prevCar = prevRoom.race?.cars.find((c) => c.pilotId === gravelRetEvent.pilotId);
+      const startCoord = gravelRestAxialCoord(
+        prevCar?.gravelExitHex ?? gravelRetEvent.from,
+        prevCar?.gravelHex,
+        prevCar?.gravelDir,
+        isPlayableCell,
+      );
+      animPilotId = gravelRetEvent.pilotId;
+      animDirection = gravelRetEvent.direction;
+      animGear = 1;
+      waypoints = [startCoord, gravelRetEvent.to];
+      crossingWaypoints = [gravelRetEvent.from, gravelRetEvent.to];
+    }
+
+    if (blockedByHostEvent || reducedMotion || !prevRoom || !animPilotId || waypoints.length < 2) {
       commitFinal();
       if (blockedByHostEvent) {
         callbacks.onClearShake?.();
@@ -305,23 +356,24 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
     const steps = waypoints.length - 1;
     const durationMs = steps * STEP_DURATION_MS;
     const startMs = Date.now();
+    const slidePilotId = animPilotId;
 
-    // t = 0: render car at move origin with engaged gear/direction and play movement cues.
+    // t = 0: render car at origin with engaged gear/direction and play movement cues.
     callbacks.onSlideFrame({
-      pilotId: moveEvent.pilotId,
+      pilotId: slidePilotId,
       q: waypoints[0].q,
       r: waypoints[0].r,
-      direction: moveEvent.direction,
-      gear: moveEvent.gear,
+      direction: animDirection,
+      gear: animGear,
       status: 'racing',
     });
-    if (callbacks.isSfxEnabled()) {
+    if (moveEvent && callbacks.isSfxEnabled()) {
       playEventCue(moveEvent, callbacks.getAudio());
     }
 
     const lapEvents = frame.events.filter((ev) => ev.type === 'lap_completed');
     const crossingStep = lapEvents.length > 0
-      ? findFinishCrossingStep(waypoints, callbacks.getTrack())
+      ? findFinishCrossingStep(crossingWaypoints, track)
       : null;
 
     let lapTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -348,11 +400,11 @@ export function createBoardChoreography(callbacks: ChoreographyCallbacks): Board
       const t = Math.max(0, Math.min(1, elapsed / durationMs));
       const pos = interpolateWaypoints(waypoints, easeInOutQuad(t));
       callbacks.onSlideFrame({
-        pilotId: moveEvent.pilotId,
+        pilotId: slidePilotId,
         q: pos.q,
         r: pos.r,
-        direction: moveEvent.direction,
-        gear: moveEvent.gear,
+        direction: animDirection,
+        gear: animGear,
         status: 'racing',
       });
     }, TICK_INTERVAL_MS);

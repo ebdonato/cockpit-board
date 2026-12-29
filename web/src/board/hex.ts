@@ -1,15 +1,10 @@
+import { AXIAL_DIRS, dirBetween } from '../shared/hexDirs';
 import type { HexCoord, TrackDefinition, TrackOrientation } from '../shared/protocol';
 
-export const HEX_R = 18;
+export { AXIAL_DIRS, dirBetween };
 
-export const AXIAL_DIRS: ReadonlyArray<{ dq: number; dr: number }> = [
-  { dq: 1, dr: 0 }, // 0
-  { dq: 0, dr: 1 }, // 1
-  { dq: -1, dr: 1 }, // 2
-  { dq: -1, dr: 0 }, // 3
-  { dq: 0, dr: -1 }, // 4
-  { dq: 1, dr: -1 }, // 5
-];
+export const HEX_R = 18;
+export const INTERNAL_WALL_GRAVEL_RATIO = 0.44;
 
 export interface Point2D {
   x: number;
@@ -71,17 +66,6 @@ export function dirAngleDeg(dir: number, orientation: TrackOrientation): number 
   return orientation === 'pointy-top' ? norm * 60 : norm * 60 + 30;
 }
 
-export function dirBetween(a: HexCoord, b: HexCoord): number {
-  const dq = b.q - a.q;
-  const dr = b.r - a.r;
-  for (let i = 0; i < AXIAL_DIRS.length; i++) {
-    if (AXIAL_DIRS[i].dq === dq && AXIAL_DIRS[i].dr === dr) {
-      return i;
-    }
-  }
-  return -1;
-}
-
 export function sharedEdge(
   a: HexCoord,
   b: HexCoord,
@@ -110,6 +94,40 @@ export function rotatePoint(x: number, y: number, deg: number): Point2D {
   };
 }
 
+export function gravelRestAxialCoord(
+  exitHex: HexCoord,
+  gravelHex: HexCoord | undefined,
+  gravelDir: number | undefined,
+  isPlayableCell?: (q: number, r: number) => boolean,
+): { q: number; r: number } {
+  if (gravelHex) {
+    return { q: gravelHex.q, r: gravelHex.r };
+  }
+  const d = ((gravelDir ?? 0) % 6 + 6) % 6;
+  const step = { q: exitHex.q + AXIAL_DIRS[d].dq, r: exitHex.r + AXIAL_DIRS[d].dr };
+  if (isPlayableCell && !isPlayableCell(step.q, step.r)) {
+    return step;
+  }
+  return {
+    q: exitHex.q + AXIAL_DIRS[d].dq * INTERNAL_WALL_GRAVEL_RATIO,
+    r: exitHex.r + AXIAL_DIRS[d].dr * INTERNAL_WALL_GRAVEL_RATIO,
+  };
+}
+
+export function gravelExitPreviewAxialCoord(
+  exitHex: HexCoord,
+  gravelExitTo: HexCoord,
+  isPlayableCell: (q: number, r: number) => boolean,
+): { q: number; r: number } {
+  if (!isPlayableCell(gravelExitTo.q, gravelExitTo.r)) {
+    return { q: gravelExitTo.q, r: gravelExitTo.r };
+  }
+  return {
+    q: exitHex.q + (gravelExitTo.q - exitHex.q) * INTERNAL_WALL_GRAVEL_RATIO,
+    r: exitHex.r + (gravelExitTo.r - exitHex.r) * INTERNAL_WALL_GRAVEL_RATIO,
+  };
+}
+
 export function computeViewBox(track: TrackDefinition, rotDeg: number, radius = HEX_R): ViewBoxRect {
   const ori = track.orientation;
   let minX = Infinity;
@@ -127,7 +145,7 @@ export function computeViewBox(track: TrackDefinition, rotDeg: number, radius = 
 
   for (const c of track.cells) {
     const p = hexToPixel(c.q, c.r, ori, radius);
-    expand(p.x, p.y, radius * 2.4);
+    expand(p.x, p.y, radius * 3.8);
   }
   for (const b of track.visual?.weatherPointBadges ?? []) {
     const p = hexToPixel(b.badgePos.q, b.badgePos.r, ori, radius);

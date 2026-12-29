@@ -705,7 +705,8 @@ export function BoardApp({
           direction: override ? override.direction : car.direction,
           gear: override ? override.gear : car.gear,
           status: mapBoardCarStatus(override ? override.status : car.status),
-          gravelDir: car.gravelDir,
+          gravelHex: override ? undefined : car.gravelHex,
+          gravelDir: override ? undefined : car.gravelDir,
           isActiveTurn: race.phase === 'racing' && race.activePilotId === car.pilotId,
         };
       });

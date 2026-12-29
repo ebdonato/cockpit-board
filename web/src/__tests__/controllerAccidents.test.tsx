@@ -440,4 +440,83 @@ describe('Painel de Controle — Freios, Alerta de Risco, Derrapagem e Brita (#1
       },
     });
   });
+
+  it('labels adjacent gravel_return buttons with step direction (dirBetween) even when auto-orientation shares the same direction', async () => {
+    const race = makeRace();
+    race.cars[0].status = 'gravel';
+    race.cars[0].gear = 0;
+    race.cars[0].q = 5;
+    race.cars[0].r = -9;
+    race.cars[0].gravelExitHex = { q: 5, r: -9 };
+    race.cars[0].gravelHex = { q: 5, r: -10 };
+    race.cars[0].gravelDir = 4;
+
+    const gravelActions: AvailableAction[] = [
+      {
+        actionId: 'gravel-return-self',
+        type: 'gravel_return',
+        gear: 1,
+        direction: 3,
+        steps: 1,
+        from: { q: 5, r: -9 },
+        path: [{ q: 5, r: -9 }],
+        destination: { q: 5, r: -9 },
+        outcome: 'track',
+      },
+      {
+        actionId: 'gravel-return-d3',
+        type: 'gravel_return',
+        gear: 1,
+        direction: 3,
+        steps: 1,
+        from: { q: 5, r: -9 },
+        path: [{ q: 4, r: -9 }],
+        destination: { q: 4, r: -9 },
+        outcome: 'track',
+      },
+      {
+        actionId: 'gravel-return-d5',
+        type: 'gravel_return',
+        gear: 1,
+        direction: 3, // same auto-oriented heading!
+        steps: 1,
+        from: { q: 5, r: -9 },
+        path: [{ q: 6, r: -10 }],
+        destination: { q: 6, r: -10 },
+        outcome: 'track',
+      },
+    ];
+
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/room')) {
+        return new Response(JSON.stringify(makeRoom(race, 40)), { status: 200 });
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    render(
+      <ControllerApp
+        client={client}
+        wsUrl="ws://localhost:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    act(() => {
+      MockWS.instances[0].open();
+      MockWS.instances[0].receive({
+        type: 'snapshot',
+        room: makeRoom(race, 40),
+        self: { pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true },
+        availableActions: gravelActions,
+      });
+    });
+
+    expect(await screen.findByRole('button', { name: /Casa de saída/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Adjacente D3/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Adjacente D5/i })).toBeInTheDocument();
+  });
 });
