@@ -23,7 +23,7 @@ export function LaunchScreens({
 
   if (race.subphase === 'tire_selection') {
     return (
-      <section className="flex flex-1 flex-col gap-3 p-3">
+      <section className="flex flex-col gap-3 p-3">
         {/* Public 10-card weather deck composition (A-01) */}
         <div className="rounded-xl border border-sky-400/40 bg-[#091529]/85 p-3 text-center">
           <div className="text-[10px] font-black tracking-wider text-sky-300 uppercase">
@@ -140,7 +140,7 @@ export function LaunchScreens({
   const dice = myCar.lastLaunchRoll;
   const sum = dice && dice.length === 2 ? dice[0] + dice[1] : null;
   return (
-    <section className="flex flex-1 flex-col gap-3 p-3">
+    <section className="flex flex-col gap-3 p-3">
       {/* 1st Weather Routine Result Banner (or Nova Largada notice) */}
       <div
         className={`rounded-xl border p-3 text-center ${

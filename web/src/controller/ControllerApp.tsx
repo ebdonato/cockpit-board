@@ -454,18 +454,44 @@ export function ControllerApp({
     });
   }
 
+  function findMatchingMoveAction(
+    nextGear: number,
+    nextUseBrake: boolean,
+  ): AvailableAction | null {
+    if (!selectedAction || selectedAction.type !== 'move') return null;
+    const candidates = moveActions.filter(
+      (a) => a.gear === nextGear && Boolean(a.useBrake) === nextUseBrake,
+    );
+    if (selectedAction.relativeAngleDeg !== undefined) {
+      return (
+        candidates.find((a) => a.relativeAngleDeg === selectedAction.relativeAngleDeg) ?? null
+      );
+    }
+    if (selectedAction.direction !== undefined) {
+      return candidates.find((a) => a.direction === selectedAction.direction) ?? null;
+    }
+    return null;
+  }
+
   function handleSelectGear(gear: number) {
+    const canBrakeInNextGear = moveActions.some(
+      (a) => a.gear === gear && a.useBrake === true,
+    );
+    const nextUseBrake = useBrake && canBrakeInNextGear;
+    const preserved = findMatchingMoveAction(gear, nextUseBrake);
     setSelectedGear(gear);
-    setUseBrake(false);
-    setSelectedActionId(null);
-    publishIntent(null);
+    setUseBrake(nextUseBrake);
+    setSelectedActionId(preserved ? preserved.actionId : null);
+    publishIntent(preserved ? preserved.actionId : null);
   }
 
   function handleToggleBrake() {
-    if (!canBrakeForSelectedGear) return;
-    setUseBrake((v) => !v);
-    setSelectedActionId(null);
-    publishIntent(null);
+    if (!canBrakeForSelectedGear || selectedGear === null) return;
+    const nextUseBrake = !useBrake;
+    const preserved = findMatchingMoveAction(selectedGear, nextUseBrake);
+    setUseBrake(nextUseBrake);
+    setSelectedActionId(preserved ? preserved.actionId : null);
+    publishIntent(preserved ? preserved.actionId : null);
   }
 
   function handleSelectDirection(action: AvailableAction) {
@@ -613,7 +639,7 @@ export function ControllerApp({
   const activePilotCar = race?.cars.find((c) => c.pilotId === race.activePilotId) ?? null;
 
   return (
-    <div className="vc-bg flex min-h-screen flex-col text-slate-50">
+    <div className="vc-bg flex min-h-dvh flex-col text-slate-50">
       {/* Cabeçalho Compacto (Variante C — Painel Grow Clássico) */}
       <header className="flex shrink-0 items-center justify-between gap-2 border-b-2 border-[#dc2626] bg-[#0a1f3d] px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -931,7 +957,7 @@ export function ControllerApp({
           </section>
         </main>
       ) : room && race && myCar && room.phase === 'paused' ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col p-4">
           <section className="w-full rounded-2xl border-2 border-amber-400/70 bg-[#091529]/90 p-6 text-center shadow-xl">
             <div className="text-3xl" aria-hidden="true">
               ⏸️
@@ -946,7 +972,7 @@ export function ControllerApp({
           </section>
         </main>
       ) : room && race && myCar && room.phase === 'starting' ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col overflow-y-auto">
+        <main className="mx-auto flex w-full max-w-md flex-col">
           <LaunchScreens
             race={race}
             myCar={myCar}
@@ -957,10 +983,10 @@ export function ControllerApp({
           />
         </main>
       ) : room && race && myCar && room.phase === 'racing' ? (
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-between overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-md flex-col">
           {isMyTurn ? (
             <>
-              <main className="flex flex-1 flex-col gap-2 px-2.5 py-1.5">
+              <main className="flex flex-col gap-2 px-2.5 py-1.5">
                 <div className="flex items-center justify-between rounded-lg bg-emerald-600/25 px-2.5 py-1 text-[11px] font-black text-emerald-200">
                   <span>● SUA VEZ DE PILOTAR</span>
                   <span className="font-mono-tabular">
@@ -1074,7 +1100,7 @@ export function ControllerApp({
               />
             </>
           ) : (
-            <main className="flex flex-1 flex-col items-center justify-center p-4">
+            <main className="flex flex-col p-4">
               <div className="w-full rounded-2xl border border-white/15 bg-[#091529]/85 p-5 text-center shadow-xl">
                 <div className="text-3xl" aria-hidden="true">
                   ⏳
