@@ -741,14 +741,18 @@ export function BoardApp({
     if (!car) return null;
     const path = p.path && p.path.length > 0 ? p.path : p.destination ? [p.destination] : [];
     if (path.length === 0) return null;
+    const base = {
+      carId: car.pilotId,
+      carColor: car.color,
+      from: p.from,
+      path,
+      direction: p.direction,
+    };
     if (p.type === 'move' && p.gear !== undefined) {
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       const labelOutcome = p.triggersRestart && !p.causesAbandonment ? 'Nova Larg.' : om.short;
       return {
-        carColor: car.color,
-        from: p.from,
-        path,
-        direction: p.direction,
+        ...base,
         label: `${formatGear(p.gear)}${p.useBrake ? '+F' : ''} · ${labelOutcome}`,
         tone: p.triggersRestart ? 'danger' : om.tone,
         gravelExitTo: p.gravelExitTo,
@@ -757,10 +761,7 @@ export function BoardApp({
     if (p.type === 'gravel_return') {
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       return {
-        carColor: car.color,
-        from: p.from,
-        path,
-        direction: p.direction,
+        ...base,
         label: `1ª · ${om.short}`,
         tone: om.tone,
       };
@@ -768,20 +769,14 @@ export function BoardApp({
     if (p.type === 'pit_request_release') {
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       return {
-        carColor: car.color,
-        from: p.from,
-        path,
-        direction: p.direction,
+        ...base,
         label: `1ª · ${om.short}`,
         tone: 'pit',
       };
     }
     if (p.type === 'oil_straighten') {
       return {
-        carColor: car.color,
-        from: p.from,
-        path,
-        direction: p.direction,
+        ...base,
         label: `PM · ${formatDirectionShort(p.direction)}`,
         tone: 'warn',
       };

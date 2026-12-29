@@ -115,3 +115,7 @@ _Avoid_: Parada, manutenção, box
 **Abandono**:
 Retirada definitiva de um carro da **Pista** por esgotar Suspensão (10), Pneus (7), causar segunda **Nova Largada** sem **Carro Reserva** ou por retirada manual declarada pelo **Anfitrião**.
 _Avoid_: DNF, eliminação, quebra
+
+**Prévia de Jogada**:
+Visualização ao vivo no **Tabuleiro** do trajeto, destino e resultado da ação selecionada pelo **Piloto** no **Painel de Controle** antes da confirmação do turno.
+_Avoid_: Forecast, preview, ghost, projeção
