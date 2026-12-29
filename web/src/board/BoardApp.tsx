@@ -745,6 +745,7 @@ export function BoardApp({
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       const labelOutcome = p.triggersRestart && !p.causesAbandonment ? 'Nova Larg.' : om.short;
       return {
+        carId: car.pilotId,
         carColor: car.color,
         from: p.from,
         path,
@@ -757,6 +758,7 @@ export function BoardApp({
     if (p.type === 'gravel_return') {
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       return {
+        carId: car.pilotId,
         carColor: car.color,
         from: p.from,
         path,
@@ -768,6 +770,7 @@ export function BoardApp({
     if (p.type === 'pit_request_release') {
       const om = getOutcomeMeta(p.outcome, p.causesAbandonment);
       return {
+        carId: car.pilotId,
         carColor: car.color,
         from: p.from,
         path,
@@ -778,6 +781,7 @@ export function BoardApp({
     }
     if (p.type === 'oil_straighten') {
       return {
+        carId: car.pilotId,
         carColor: car.color,
         from: p.from,
         path,

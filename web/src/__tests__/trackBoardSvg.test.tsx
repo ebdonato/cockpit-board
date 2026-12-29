@@ -196,6 +196,338 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(outline?.getAttribute('stroke')).toBe('#f8fafc');
   });
 
+  it('splits Prévia de Jogada layers around cars and renders destination car with dashed pulsing ring and directional arrow', () => {
+    const cars: BoardCarRender[] = [
+      {
+        id: 'pilot-1',
+        name: 'Ayrton',
+        color: 'yellow',
+        position: 1,
+        q: 5,
+        r: -11,
+        direction: 3,
+        gear: 2,
+        status: 'racing',
+        isActiveTurn: true,
+      },
+    ];
+
+    const { container } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={cars}
+        intentPreview={{
+          carId: 'pilot-1',
+          carColor: 'yellow',
+          from: { q: 5, r: -11 },
+          path: [
+            { q: 4, r: -11 },
+            { q: 3, r: -11 },
+          ],
+          direction: 3,
+          label: '2ª · Livre',
+          tone: 'ok',
+        }}
+      />,
+    );
+
+    const cellsLayer = container.querySelector('g[data-layer="intent-preview-cells"]');
+    const carsLayer = container.querySelector('g[data-layer="cars"]');
+    const previewLayer = container.querySelector('g[data-layer="intent-preview"]');
+
+    expect(cellsLayer).not.toBeNull();
+    expect(carsLayer).not.toBeNull();
+    expect(previewLayer).not.toBeNull();
+
+    // Hex highlights sit BEFORE cars; foreground preview sits AFTER cars
+    expect(cellsLayer!.compareDocumentPosition(carsLayer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(carsLayer!.compareDocumentPosition(previewLayer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Highlighted hex polygons live in the under-car layer
+    expect(cellsLayer!.querySelectorAll('polygon').length).toBe(2);
+
+    // Foreground layer has animated dashed trail, directional arrow, pulsing dashed ring, destination car (~0.95 opacity, no shadow/badge), and summary pill
+    expect(previewLayer!.querySelector('polyline.svg-march')).not.toBeNull();
+    expect(previewLayer!.querySelector('[data-intent-arrow="true"]')).not.toBeNull();
+
+    const ring = previewLayer!.querySelector('[data-intent-ring="true"]');
+    expect(ring).not.toBeNull();
+    expect(ring?.getAttribute('stroke')).toBe('#22c55e');
+    expect(ring?.getAttribute('stroke-dasharray')).toBeTruthy();
+    expect(ring?.classList.contains('svg-pulse')).toBe(true);
+
+    const destCar = previewLayer!.querySelector('[data-intent-destination="true"]');
+    expect(destCar).not.toBeNull();
+    expect(Number(destCar?.getAttribute('opacity'))).toBeCloseTo(0.95, 2);
+    expect(destCar?.querySelector('[data-car-outline="contrast"]')).not.toBeNull();
+    expect(destCar?.querySelector('ellipse')).toBeNull();
+    expect(destCar?.querySelector('[data-car-badge]')).toBeNull();
+    expect(previewLayer!.textContent).toContain('2ª · Livre');
+  });
+
+  it('dims the origin car to a bare silhouette on displaced moves while keeping other cars at 100% opacity', () => {
+    const cars: BoardCarRender[] = [
+      {
+        id: 'pilot-1',
+        name: 'Ayrton',
+        color: 'yellow',
+        position: 1,
+        q: 5,
+        r: -11,
+        direction: 3,
+        gear: 1,
+        status: 'racing',
+        isActiveTurn: true,
+      },
+      {
+        id: 'pilot-2',
+        name: 'Alain',
+        color: 'red',
+        position: 2,
+        q: 5,
+        r: -9,
+        direction: 3,
+        gear: 2,
+        status: 'racing',
+        isActiveTurn: false,
+      },
+    ];
+
+    const { container } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={cars}
+        intentPreview={{
+          carId: 'pilot-1',
+          carColor: 'yellow',
+          from: { q: 5, r: -11 },
+          path: [{ q: 4, r: -11 }],
+          direction: 3,
+          label: '1ª · Livre',
+          tone: 'ok',
+        }}
+      />,
+    );
+
+    const originCar = container.querySelector('[data-car-id="pilot-1"]');
+    expect(originCar).not.toBeNull();
+    const originOpacity = Number(originCar?.getAttribute('opacity'));
+    expect(originOpacity).toBeGreaterThanOrEqual(0.15);
+    expect(originOpacity).toBeLessThanOrEqual(0.2);
+    expect(originCar?.querySelector('ellipse')).toBeNull();
+    expect(originCar?.querySelector('[data-car-outline="contrast"]')).toBeNull();
+    expect(originCar?.querySelector('circle.svg-pulse')).toBeNull();
+    expect(originCar?.querySelector('[data-car-badge]')).toBeNull();
+    expect(originCar?.textContent).toBe('');
+
+    // Rival car stays completely intact at 100% opacity
+    const rivalCar = container.querySelector('[data-car-id="pilot-2"]');
+    expect(rivalCar).not.toBeNull();
+    expect(rivalCar?.getAttribute('opacity')).toBeNull();
+    expect(rivalCar?.querySelector('[data-car-outline="contrast"]')).not.toBeNull();
+    expect(rivalCar?.querySelector('[data-car-badge]')).not.toBeNull();
+  });
+
+  it('hides the origin car 100% when origin and destination coincide visually (oil_straighten, PM in Boxes, step-1 collision)', () => {
+    const cases: Array<{
+      name: string;
+      car: BoardCarRender;
+      preview: NonNullable<Parameters<typeof TrackBoardSvg>[0]['intentPreview']>;
+      expectedRingStroke: string;
+    }> = [
+      {
+        name: 'oil_straighten (dark Equipe on oil slick)',
+        car: {
+          id: 'pilot-oil',
+          name: 'Lutus',
+          color: 'black',
+          position: 1,
+          q: 6,
+          r: -9,
+          direction: 3,
+          gear: 0,
+          status: 'oil_spin',
+          isActiveTurn: true,
+        },
+        preview: {
+          carId: 'pilot-oil',
+          carColor: 'black',
+          from: { q: 6, r: -9 },
+          path: [{ q: 6, r: -9 }],
+          direction: 4,
+          label: 'PM · SO',
+          tone: 'warn',
+        },
+        expectedRingStroke: '#f59e0b',
+      },
+      {
+        name: 'PM stop in Boxes',
+        car: {
+          id: 'pilot-pit',
+          name: 'Raza',
+          color: 'white',
+          position: 2,
+          q: 2,
+          r: -12,
+          direction: 3,
+          gear: 0,
+          status: 'pit',
+          isActiveTurn: true,
+        },
+        preview: {
+          carId: 'pilot-pit',
+          carColor: 'white',
+          from: { q: 2, r: -12 },
+          path: [{ q: 2, r: -12 }],
+          direction: 3,
+          label: 'PM · Box',
+          tone: 'pit',
+        },
+        expectedRingStroke: '#c084fc',
+      },
+      {
+        name: 'step-1 collision on same Casa',
+        car: {
+          id: 'pilot-col',
+          name: 'Ayrton',
+          color: 'yellow',
+          position: 3,
+          q: 5,
+          r: -11,
+          direction: 3,
+          gear: 1,
+          status: 'racing',
+          isActiveTurn: true,
+        },
+        preview: {
+          carId: 'pilot-col',
+          carColor: 'yellow',
+          from: { q: 5, r: -11 },
+          path: [{ q: 5, r: -11 }],
+          direction: 3,
+          label: '1ª · Colisão',
+          tone: 'danger',
+        },
+        expectedRingStroke: '#ef4444',
+      },
+    ];
+
+    for (const tc of cases) {
+      const { container, unmount } = render(
+        <TrackBoardSvg track={interlagos} cars={[tc.car]} intentPreview={tc.preview} />,
+      );
+
+      // Origin car is completely hidden (including arcs, rings, badge, ÓLEO/BOX pill)
+      expect(container.querySelector(`[data-car-id="${tc.car.id}"]`), tc.name).toBeNull();
+
+      // No directional arrow or trail when origin and destination coincide
+      const previewLayer = container.querySelector('g[data-layer="intent-preview"]');
+      expect(previewLayer, tc.name).not.toBeNull();
+      expect(previewLayer!.querySelector('[data-intent-arrow="true"]'), tc.name).toBeNull();
+      expect(previewLayer!.querySelector('polyline.svg-march'), tc.name).toBeNull();
+
+      // Destination car + pulsing dashed ring + contrast outline preserved
+      const ring = previewLayer!.querySelector('[data-intent-ring="true"]');
+      expect(ring?.getAttribute('stroke'), tc.name).toBe(tc.expectedRingStroke);
+      const destCar = previewLayer!.querySelector('[data-intent-destination="true"]');
+      expect(destCar?.querySelector('[data-car-outline="contrast"]')?.getAttribute('stroke'), tc.name).toBe('#f8fafc');
+      expect(previewLayer!.textContent, tc.name).toContain(tc.preview.label);
+
+      unmount();
+    }
+  });
+
+  it('keeps dimmed origin silhouette and directional arrow on gravel return to self and step-1 wall/gravel exit', () => {
+    // 1. Gravel return to the same exit hex (origin is visually displaced into Brita)
+    const gravelCar: BoardCarRender = {
+      id: 'pilot-gravel',
+      name: 'Raza',
+      color: 'white',
+      position: 1,
+      q: 5,
+      r: -11,
+      direction: 3,
+      gear: 0,
+      status: 'gravel',
+      gravelDir: 1,
+      isActiveTurn: true,
+    };
+
+    const { container: c1, unmount: u1 } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={[gravelCar]}
+        intentPreview={{
+          carId: 'pilot-gravel',
+          carColor: 'white',
+          from: { q: 5, r: -11 },
+          path: [{ q: 5, r: -11 }],
+          direction: 3,
+          label: '1ª · Livre',
+          tone: 'ok',
+        }}
+      />,
+    );
+
+    const gravelOrigin = c1.querySelector('[data-car-id="pilot-gravel"]');
+    expect(gravelOrigin).not.toBeNull();
+    expect(Number(gravelOrigin?.getAttribute('opacity'))).toBeCloseTo(0.18, 2);
+    expect(gravelOrigin?.querySelector('[data-car-outline="contrast"]')).toBeNull();
+    expect(gravelOrigin?.querySelector('[data-car-badge]')).toBeNull();
+    expect(gravelOrigin?.querySelector('circle')).toBeNull(); // no gravel ring or turn ring
+    expect(gravelOrigin?.textContent).toBe(''); // no BRITA pill
+
+    const gravelPreview = c1.querySelector('g[data-layer="intent-preview"]');
+    expect(gravelPreview?.querySelector('polyline.svg-march')).not.toBeNull();
+    expect(gravelPreview?.querySelector('[data-intent-arrow="true"]')).not.toBeNull();
+
+    // Light Equipe (Branco/Raza) destination preserves white contrast outline & dark nose tip
+    const gravelDest = gravelPreview?.querySelector('[data-intent-destination="true"]');
+    expect(gravelDest?.querySelector('[data-car-outline="contrast"]')?.getAttribute('stroke')).toBe('#f8fafc');
+    expect(gravelDest?.querySelector('[data-car-nose]')?.getAttribute('fill')).toBe('#0f172a');
+    u1();
+
+    // 2. Step-1 wall/gravel exit (from === path[0], gravelExitTo displaces destination)
+    const wallCar: BoardCarRender = {
+      id: 'pilot-wall',
+      name: 'Ayrton',
+      color: 'yellow',
+      position: 1,
+      q: 5,
+      r: -11,
+      direction: 2,
+      gear: 1,
+      status: 'racing',
+      isActiveTurn: true,
+    };
+
+    const { container: c2, unmount: u2 } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={[wallCar]}
+        intentPreview={{
+          carId: 'pilot-wall',
+          carColor: 'yellow',
+          from: { q: 5, r: -11 },
+          path: [{ q: 5, r: -11 }],
+          direction: 2,
+          label: '1ª · Brita',
+          tone: 'danger',
+          gravelExitTo: { q: 5, r: -12 },
+        }}
+      />,
+    );
+
+    const wallOrigin = c2.querySelector('[data-car-id="pilot-wall"]');
+    expect(wallOrigin).not.toBeNull();
+    expect(Number(wallOrigin?.getAttribute('opacity'))).toBeCloseTo(0.18, 2);
+
+    const wallPreview = c2.querySelector('g[data-layer="intent-preview"]');
+    expect(wallPreview?.querySelector('[data-intent-arrow="true"]')).not.toBeNull();
+    expect(wallPreview?.querySelector('[data-intent-ring="true"]')?.getAttribute('stroke')).toBe('#ef4444');
+    u2();
+  });
+
   it('renders pointy-top Monza without rotation cleanly', () => {
     const { container } = render(<TrackBoardSvg track={monza} weather="rain" />);
 

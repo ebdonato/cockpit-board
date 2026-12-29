@@ -30,6 +30,7 @@ export interface BoardCarRender {
 }
 
 export interface BoardIntentPreview {
+  carId?: string;
   carColor: CarColor;
   from: HexCoord;
   path: HexCoord[];
@@ -76,24 +77,50 @@ const CAR_CONTRAST_OUTLINE = '#f8fafc';
 /** Dark edge between the halo and the body, so light Equipes (Branco) keep a defined silhouette. */
 const CAR_EDGE = '#0f172a';
 
-export function CarChassisSvg({ equipe, isGhost = false }: { equipe: EquipeSpec; isGhost?: boolean }) {
+function getCarVisualPos(car: BoardCarRender, ori: TrackDefinition['orientation']) {
+  const base = hexToPixel(car.q, car.r, ori, HEX_R);
+  if (car.status !== 'gravel') return base;
+  const gd = ((car.gravelDir ?? 0) % 6 + 6) % 6;
+  const gp = hexToPixel(
+    car.q + AXIAL_DIRS[gd].dq,
+    car.r + AXIAL_DIRS[gd].dr,
+    ori,
+    HEX_R,
+  );
+  return {
+    x: base.x + (gp.x - base.x) * 0.44,
+    y: base.y + (gp.y - base.y) * 0.44,
+  };
+}
+
+export function CarChassisSvg({
+  equipe,
+  isGhost = false,
+  showOutline = true,
+}: {
+  equipe: EquipeSpec;
+  isGhost?: boolean;
+  showOutline?: boolean;
+}) {
   const colorHex = equipe.hex;
   /** Nose tip uses the Equipe contrast color, so light bodies (Branco) get a dark tip. */
   const noseTip = equipe.text;
   return (
     <>
       {!isGhost && <ellipse cx={0} cy={2} rx={14} ry={8.5} fill="rgba(0,0,0,0.45)" />}
-      <g
-        data-car-outline="contrast"
-        fill={CAR_CONTRAST_OUTLINE}
-        stroke={CAR_CONTRAST_OUTLINE}
-        strokeWidth={3}
-        strokeLinejoin="round"
-      >
-        <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} />
-        <path d={CAR_BODY_PATH} />
-        <path d={CAR_FRONT_WING_PATH} />
-      </g>
+      {showOutline && (
+        <g
+          data-car-outline="contrast"
+          fill={CAR_CONTRAST_OUTLINE}
+          stroke={CAR_CONTRAST_OUTLINE}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        >
+          <rect x={-14.5} y={-6.8} width={3.2} height={13.6} rx={1} />
+          <path d={CAR_BODY_PATH} />
+          <path d={CAR_FRONT_WING_PATH} />
+        </g>
+      )}
       <rect x={-12} y={-8.5} width={6.5} height={3.2} rx={1.2} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
       <rect x={-12} y={5.3} width={6.5} height={3.2} rx={1.2} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
       <rect x={4} y={-8.2} width={5.8} height={2.8} rx={1.1} fill="#0f172a" stroke="#475569" strokeWidth={0.6} />
@@ -219,6 +246,71 @@ export function TrackBoardSvg({
 
   const { viewBox } = geometry;
   const visibleCars = cars.filter((c) => c.status !== 'abandoned');
+
+  const previewGeom = (() => {
+    if (!intentPreview || intentPreview.path.length === 0) return null;
+    const previewCar = intentPreview.carId
+      ? visibleCars.find((c) => c.id === intentPreview.carId) ?? null
+      : visibleCars.find((c) => c.isActiveTurn) ?? null;
+    const toneColor = INTENT_TONE_COLORS[intentPreview.tone];
+    const colorSpec = getEquipe(intentPreview.carColor);
+    const startPx = previewCar
+      ? getCarVisualPos(previewCar, ori)
+      : hexToPixel(intentPreview.from.q, intentPreview.from.r, ori, HEX_R);
+    const rawCoords = [startPx];
+    const stepHexes = intentPreview.path.map((h, i) => {
+      const hp = hexToPixel(h.q, h.r, ori, HEX_R);
+      rawCoords.push(hp);
+      const isLast = i === intentPreview.path.length - 1;
+      const pts = polygonPoints(hexCorners(hp.x, hp.y, ori, HEX_R - 1.5));
+      return { key: `int-${i}`, pts, isLast };
+    });
+    let endPx = rawCoords[rawCoords.length - 1];
+    if (intentPreview.gravelExitTo) {
+      const gp = hexToPixel(intentPreview.gravelExitTo.q, intentPreview.gravelExitTo.r, ori, HEX_R);
+      endPx = { x: (endPx.x + gp.x) / 2, y: (endPx.y + gp.y) / 2 };
+      rawCoords.push(endPx);
+    }
+    const trailCoords: Array<{ x: number; y: number }> = [];
+    for (const pt of rawCoords) {
+      const prev = trailCoords[trailCoords.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.5) {
+        trailCoords.push(pt);
+      }
+    }
+    const linePts = trailCoords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const arrow = (() => {
+      if (trailCoords.length < 2) return null;
+      const prev = trailCoords[trailCoords.length - 2];
+      const end = trailCoords[trailCoords.length - 1];
+      const dx = end.x - prev.x;
+      const dy = end.y - prev.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen <= 1) return null;
+      const backDist = Math.min(segLen * 0.5, 16);
+      const ux = dx / segLen;
+      const uy = dy / segLen;
+      return {
+        x: end.x - ux * backDist,
+        y: end.y - uy * backDist,
+        angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+      };
+    })();
+    const hasVisualDisplacement = Math.hypot(endPx.x - startPx.x, endPx.y - startPx.y) > 1;
+    const destAng = dirAngleDeg(intentPreview.direction, ori);
+    return {
+      previewCarId: previewCar?.id ?? null,
+      originMode: hasVisualDisplacement ? ('dimmed' as const) : ('hidden' as const),
+      toneColor,
+      colorSpec,
+      stepHexes,
+      endPx,
+      linePts,
+      arrow: hasVisualDisplacement ? arrow : null,
+      destAng,
+      label: intentPreview.label,
+    };
+  })();
 
   return (
     <svg
@@ -525,81 +617,21 @@ export function TrackBoardSvg({
           ))}
         </g>
 
-        {/* Live Intent Trajectory Preview (ready for Ticket #17) */}
-        {intentPreview && intentPreview.path.length > 0 && (() => {
-          const toneColor = INTENT_TONE_COLORS[intentPreview.tone];
-          const colorSpec = getEquipe(intentPreview.carColor);
-          const startPx = hexToPixel(intentPreview.from.q, intentPreview.from.r, ori, HEX_R);
-          const pathCoords = [startPx];
-          const stepHexes = intentPreview.path.map((h, i) => {
-            const hp = hexToPixel(h.q, h.r, ori, HEX_R);
-            pathCoords.push(hp);
-            const isLast = i === intentPreview.path.length - 1;
-            const pts = polygonPoints(hexCorners(hp.x, hp.y, ori, HEX_R - 1.5));
-            return (
+        {/* Prévia de Jogada — destaques das Casas sob a camada dos carros */}
+        {previewGeom && (
+          <g data-layer="intent-preview-cells">
+            {previewGeom.stepHexes.map((sh) => (
               <polygon
-                key={`int-${i}`}
-                points={pts}
-                fill={toneColor}
-                fillOpacity={isLast ? 0.38 : 0.2}
-                stroke={toneColor}
-                strokeWidth={isLast ? 2.6 : 1.6}
+                key={sh.key}
+                points={sh.pts}
+                fill={previewGeom.toneColor}
+                fillOpacity={sh.isLast ? 0.38 : 0.2}
+                stroke={previewGeom.toneColor}
+                strokeWidth={sh.isLast ? 2.6 : 1.6}
               />
-            );
-          });
-          let endPx = pathCoords[pathCoords.length - 1];
-          if (intentPreview.gravelExitTo) {
-            const gp = hexToPixel(intentPreview.gravelExitTo.q, intentPreview.gravelExitTo.r, ori, HEX_R);
-            endPx = { x: (endPx.x + gp.x) / 2, y: (endPx.y + gp.y) / 2 };
-            pathCoords.push(endPx);
-          }
-          const linePts = pathCoords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-          const ghostAng = dirAngleDeg(intentPreview.direction, ori);
-          return (
-            <g data-layer="intent-preview">
-              {stepHexes}
-              <polyline
-                points={linePts}
-                fill="none"
-                stroke={toneColor}
-                strokeWidth={3.6}
-                strokeDasharray="8 6"
-                strokeLinecap="round"
-                className="svg-march"
-              />
-              <g
-                transform={`translate(${endPx.x.toFixed(1)},${endPx.y.toFixed(1)}) rotate(${ghostAng})`}
-                opacity={0.82}
-              >
-                <CarChassisSvg equipe={colorSpec} isGhost />
-              </g>
-              <g
-                transform={`translate(${endPx.x.toFixed(1)},${endPx.y.toFixed(1)}) rotate(${counterRot}) translate(0,-24)`}
-              >
-                <rect
-                  x={-48}
-                  y={-11}
-                  width={96}
-                  height={20}
-                  rx={6}
-                  fill="#0f172a"
-                  stroke={toneColor}
-                  strokeWidth={2}
-                />
-                <text
-                  x={0}
-                  y={3}
-                  textAnchor="middle"
-                  fontSize={10.5}
-                  fontWeight={900}
-                  fill={toneColor}
-                >
-                  {intentPreview.label}
-                </text>
-              </g>
-            </g>
-          );
-        })()}
+            ))}
+          </g>
+        )}
 
         {/* Weather Point Badges (1..6, counter-rotated upright) */}
         <g data-layer="weather-badges">
@@ -643,22 +675,8 @@ export function TrackBoardSvg({
         <g data-layer="cars">
           {visibleCars.map((car) => {
             const spec = getEquipe(car.color);
-            let pos = hexToPixel(car.q, car.r, ori, HEX_R);
+            const pos = getCarVisualPos(car, ori);
             const ang = dirAngleDeg(car.direction, ori);
-
-            if (car.status === 'gravel') {
-              const gd = ((car.gravelDir ?? 0) % 6 + 6) % 6;
-              const gp = hexToPixel(
-                car.q + AXIAL_DIRS[gd].dq,
-                car.r + AXIAL_DIRS[gd].dr,
-                ori,
-                HEX_R,
-              );
-              pos = {
-                x: pos.x + (gp.x - pos.x) * 0.44,
-                y: pos.y + (gp.y - pos.y) * 0.44,
-              };
-            }
             const visualAng = car.status === 'oil_spin' ? ang + 38 : ang;
 
             const specialTag =
@@ -670,14 +688,22 @@ export function TrackBoardSvg({
                     ? { text: 'BOX', color: '#c084fc' }
                     : null;
 
+            const isPreviewCar = previewGeom?.previewCarId === car.id;
+            if (isPreviewCar && previewGeom?.originMode === 'hidden') {
+              return null;
+            }
+            const isDimmedOrigin = isPreviewCar && previewGeom?.originMode === 'dimmed';
+
             return (
               <g
                 key={car.id}
                 data-car-id={car.id}
                 data-car-status={car.status}
+                data-car-preview-origin={isDimmedOrigin ? 'dimmed' : undefined}
+                opacity={isDimmedOrigin ? 0.18 : undefined}
                 transform={`translate(${pos.x.toFixed(1)},${pos.y.toFixed(1)})`}
               >
-                {car.isActiveTurn && (
+                {!isDimmedOrigin && car.isActiveTurn && (
                   <circle
                     cx={0}
                     cy={0}
@@ -688,7 +714,7 @@ export function TrackBoardSvg({
                     className="svg-pulse"
                   />
                 )}
-                {car.status === 'oil_spin' && (
+                {!isDimmedOrigin && car.status === 'oil_spin' && (
                   <>
                     <path
                       d="M-15,-8 A17,17 0 0,1 14,-9"
@@ -706,7 +732,7 @@ export function TrackBoardSvg({
                     />
                   </>
                 )}
-                {car.status === 'gravel' && (
+                {!isDimmedOrigin && car.status === 'gravel' && (
                   <circle
                     cx={0}
                     cy={0}
@@ -719,17 +745,19 @@ export function TrackBoardSvg({
                 )}
 
                 <g transform={`rotate(${visualAng})`}>
-                  <CarChassisSvg equipe={spec} />
+                  <CarChassisSvg equipe={spec} isGhost={isDimmedOrigin} showOutline={!isDimmedOrigin} />
                 </g>
 
-                <g data-car-badge="true" transform={`rotate(${counterRot})`}>
-                  <circle cx={0} cy={0} r={5.6} fill="#0f172a" opacity={0.82} />
-                  <text x={0} y={3} textAnchor="middle" fontSize={8.2} fontWeight={900} fill="#ffffff">
-                    {car.position}
-                  </text>
-                </g>
+                {!isDimmedOrigin && (
+                  <g data-car-badge="true" transform={`rotate(${counterRot})`}>
+                    <circle cx={0} cy={0} r={5.6} fill="#0f172a" opacity={0.82} />
+                    <text x={0} y={3} textAnchor="middle" fontSize={8.2} fontWeight={900} fill="#ffffff">
+                      {car.position}
+                    </text>
+                  </g>
+                )}
 
-                {specialTag ? (
+                {!isDimmedOrigin && (specialTag ? (
                   <g transform={`rotate(${counterRot}) translate(0,20)`}>
                     <rect
                       x={-19}
@@ -768,7 +796,7 @@ export function TrackBoardSvg({
                       {car.name.slice(0, 6)} · {car.gear === 0 ? 'PM' : `${car.gear}ª`}
                     </text>
                   </g>
-                ) : null}
+                ) : null)}
               </g>
             );
           })}
@@ -799,6 +827,80 @@ export function TrackBoardSvg({
             </g>
           ))}
         </g>
+
+        {/* Prévia de Jogada — primeiro plano acima dos carros */}
+        {previewGeom && (
+          <g data-layer="intent-preview">
+            {previewGeom.arrow && (
+              <>
+                <polyline
+                  points={previewGeom.linePts}
+                  fill="none"
+                  stroke={previewGeom.toneColor}
+                  strokeWidth={3.6}
+                  strokeDasharray="8 6"
+                  strokeLinecap="round"
+                  className="svg-march"
+                />
+                <g
+                  transform={`translate(${previewGeom.arrow.x.toFixed(1)},${previewGeom.arrow.y.toFixed(1)}) rotate(${previewGeom.arrow.angleDeg.toFixed(1)})`}
+                >
+                  <polygon
+                    data-intent-arrow="true"
+                    points="5.5,0 -4,-4.8 -2,0 -4,4.8"
+                    fill={previewGeom.toneColor}
+                    stroke="#0f172a"
+                    strokeWidth={0.9}
+                    strokeLinejoin="round"
+                  />
+                </g>
+              </>
+            )}
+            <circle
+              data-intent-ring="true"
+              cx={previewGeom.endPx.x.toFixed(1)}
+              cy={previewGeom.endPx.y.toFixed(1)}
+              r={HEX_R * 1.18}
+              fill="none"
+              stroke={previewGeom.toneColor}
+              strokeWidth={2.8}
+              strokeDasharray="6 4"
+              className="svg-pulse"
+            />
+            <g
+              data-intent-destination="true"
+              transform={`translate(${previewGeom.endPx.x.toFixed(1)},${previewGeom.endPx.y.toFixed(1)}) rotate(${previewGeom.destAng})`}
+              opacity={0.95}
+            >
+              <CarChassisSvg equipe={previewGeom.colorSpec} isGhost />
+            </g>
+            <g
+              data-intent-pill="true"
+              transform={`translate(${previewGeom.endPx.x.toFixed(1)},${previewGeom.endPx.y.toFixed(1)}) rotate(${counterRot}) translate(0,-24)`}
+            >
+              <rect
+                x={-48}
+                y={-11}
+                width={96}
+                height={20}
+                rx={6}
+                fill="#0f172a"
+                stroke={previewGeom.toneColor}
+                strokeWidth={2}
+              />
+              <text
+                x={0}
+                y={3}
+                textAnchor="middle"
+                fontSize={10.5}
+                fontWeight={900}
+                fill={previewGeom.toneColor}
+              >
+                {previewGeom.label}
+              </text>
+            </g>
+          </g>
+        )}
       </g>
 
       {/* Subtle rain streaks overlay when raining */}
