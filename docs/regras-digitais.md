@@ -36,7 +36,7 @@ O **Anfitrião** ajusta, antes da largada, as cinco configurações oficiais. El
 - A resolução é **Casa a Casa** (A-03): uma **Casa** ocupada causa colisão e o carro para na **Casa** anterior; sair da **Pista** ou tentar cruzar um **Muro** leva à **Brita**; terminar o movimento sobre uma **Mancha de Óleo** causa **Derrapagem**.
 - A faixa de velocidade (baixa 1ª–4ª, alta 5ª–6ª) é dada pela marcha engatada, não pelo número de **Casas** percorridas (A-13).
 - **Derrapagem** (A-11): o carro vai a PM sem dano mecânico, gasta 1 turno para endireitar e retoma em 1ª no turno seguinte.
-- **Brita** (A-14): ao voltar, o carro vai à última **Casa** de **Pista** percorrida ou a uma **Casa** vizinha livre, sem cruzar **Muro**, em 1ª marcha.
+- **Brita** (A-14): ao sair pela borda da **Pista**, o carro ocupa a posição hexagonal virtual adjacente na **Brita** (`gravelHex`) e, no turno seguinte, retorna em 1ª marcha para a última **Casa** percorrida (`exitHex`) ou para uma **Casa** vizinha livre contígua tanto a `gravelHex` quanto a `exitHex` (sem cruzar **Muro** e já alinhado no sentido da **Pista**). Em batida contra **Muro** interno entre duas **Casas**, o carro permanece encostado no **Muro** em `exitHex` e retorna para `exitHex` ou qualquer **Casa** vizinha livre sem cruzar **Muro**. Múltiplos carros podem coexistir na mesma posição de **Brita** sem colisão.
 - Se todas as **Casas** de retorno (da **Brita**, do óleo ou dos **Boxes**) estiverem ocupadas, o carro permanece parado em PM naquele turno (A-16).
 - Carros em **Abandono** ou que já receberam a bandeirada saem da **Pista** e não bloqueiam ninguém (A-18).
 
