@@ -1,8 +1,10 @@
 import { act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { HEX_R, INTERNAL_WALL_GRAVEL_RATIO, hexToPixel } from '../board/hex';
 import type { RoomSnapshot } from '../shared/protocol';
 import {
   MockWS,
+  interlagosTrack,
   makeRace,
   makeRoom,
   renderBoardWithFakeAudio,
@@ -330,5 +332,110 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
     // pilot-1 (the intent owner) is dimmed; pilot-2 (even though activeTurn) stays at 100%
     expect(Number(container.querySelector('[data-car-id="pilot-1"]')?.getAttribute('opacity'))).toBeCloseTo(0.18, 2);
     expect(container.querySelector('[data-car-id="pilot-2"]')?.getAttribute('opacity')).toBeNull();
+  });
+
+  it('aligns move preview to 100% for external gravelHex, 44% for internal Muro, and starts gravel_return trail at 100% gravelHex', async () => {
+    const base = makeRace('racing');
+    const race = makeRace({
+      cars: base.cars.map((c) =>
+        c.pilotId === 'pilot-1' ? { ...c, q: 4, r: -11, direction: 4, gear: 1 } : c,
+      ),
+    });
+    const { container, ws } = mountBoardWithSnapshot(makeRoom(1, race));
+    await waitFor(() => expect(container.querySelector('[data-car-id="pilot-1"]')).not.toBeNull());
+
+    // 1. Entering external Brita -> 100% gravelHex
+    const extPx = hexToPixel(4, -12, interlagosTrack.orientation, HEX_R);
+    act(() => {
+      ws.receive({
+        type: 'intent',
+        pilotId: 'pilot-1',
+        actionId: 'move-g1-b0-d4',
+        preview: {
+          type: 'move',
+          gear: 1,
+          useBrake: false,
+          direction: 4,
+          from: { q: 4, r: -11 },
+          path: [{ q: 4, r: -11 }],
+          destination: { q: 4, r: -11 },
+          outcome: 'gravel',
+          gravelExitTo: { q: 4, r: -12 },
+        },
+      });
+    });
+    await waitFor(() => expect(container.querySelector('[data-intent-destination="true"]')).not.toBeNull());
+    const extM = /translate\(([-\d.]+),([-\d.]+)\)/.exec(
+      container.querySelector('[data-intent-destination="true"]')?.getAttribute('transform') ?? '',
+    );
+    expect(Number(extM![1])).toBeCloseTo(extPx.x, 1);
+    expect(Number(extM![2])).toBeCloseTo(extPx.y, 1);
+
+    // 2. Entering internal Muro -> 44% toward playable cell
+    const fromWall = hexToPixel(5, -9, interlagosTrack.orientation, HEX_R);
+    const toPit = hexToPixel(5, -8, interlagosTrack.orientation, HEX_R);
+    const wallX = fromWall.x + (toPit.x - fromWall.x) * INTERNAL_WALL_GRAVEL_RATIO;
+    const wallY = fromWall.y + (toPit.y - fromWall.y) * INTERNAL_WALL_GRAVEL_RATIO;
+    act(() => {
+      ws.receive({
+        type: 'intent',
+        pilotId: 'pilot-1',
+        actionId: 'move-g1-b0-d1',
+        preview: {
+          type: 'move',
+          gear: 1,
+          useBrake: false,
+          direction: 1,
+          from: { q: 5, r: -9 },
+          path: [{ q: 5, r: -9 }],
+          destination: { q: 5, r: -9 },
+          outcome: 'gravel',
+          gravelExitTo: { q: 5, r: -8 },
+        },
+      });
+    });
+    await waitFor(() => {
+      const m = /translate\(([-\d.]+),([-\d.]+)\)/.exec(
+        container.querySelector('[data-intent-destination="true"]')?.getAttribute('transform') ?? '',
+      );
+      expect(Number(m![1])).toBeCloseTo(wallX, 1);
+      expect(Number(m![2])).toBeCloseTo(wallY, 1);
+    });
+
+    // 3. Returning from external gravelHex -> trail originates at 100% gravelHex
+    const gravelRace = makeRace({
+      cars: base.cars.map((c) =>
+        c.pilotId === 'pilot-1'
+          ? { ...c, q: 4, r: -11, direction: 4, gear: 0, status: 'gravel' as const, gravelExitHex: { q: 4, r: -11 }, gravelHex: { q: 4, r: -12 }, gravelDir: 4 }
+          : c,
+      ),
+    });
+    act(() => {
+      ws.receive({ type: 'snapshot', room: makeRoom(2, gravelRace) });
+    });
+    await waitFor(() => expect(container.querySelector('[data-gravel-hex="4,-12"]')).not.toBeNull());
+    act(() => {
+      ws.receive({
+        type: 'intent',
+        pilotId: 'pilot-1',
+        actionId: 'gravel-return-self',
+        preview: {
+          type: 'gravel_return',
+          direction: 3,
+          from: { q: 4, r: -11 },
+          path: [{ q: 4, r: -11 }],
+          destination: { q: 4, r: -11 },
+          outcome: 'track',
+        },
+      });
+    });
+    await waitFor(() => expect(container.querySelector('polyline.svg-march')).not.toBeNull());
+    const firstPt = (container.querySelector('polyline.svg-march')?.getAttribute('points') ?? '')
+      .trim()
+      .split(/\s+/)[0]
+      .split(',')
+      .map(Number);
+    expect(firstPt[0]).toBeCloseTo(extPx.x, 1);
+    expect(firstPt[1]).toBeCloseTo(extPx.y, 1);
   });
 });

@@ -196,6 +196,7 @@ type CarState struct {
 	MaxSectorReached int             `json:"maxSectorReached"`
 	LastLaunchRoll   []int           `json:"lastLaunchRoll,omitempty"`
 	GravelExitHex    *track.HexCoord `json:"gravelExitHex,omitempty"`
+	GravelHex        *track.HexCoord `json:"gravelHex,omitempty"`
 	GravelDir        *int            `json:"gravelDir,omitempty"`
 	FinishOrder      int             `json:"finishOrder,omitempty"`
 	AbandonOrder     int             `json:"abandonOrder,omitempty"`
@@ -238,6 +239,10 @@ func (s *RaceState) Clone() *RaceState {
 		if c.GravelExitHex != nil {
 			h := *c.GravelExitHex
 			cc.GravelExitHex = &h
+		}
+		if c.GravelHex != nil {
+			h := *c.GravelHex
+			cc.GravelHex = &h
 		}
 		if c.GravelDir != nil {
 			d := *c.GravelDir
@@ -408,6 +413,7 @@ type CarView struct {
 	Progress       float64         `json:"progress"`
 	LastLaunchRoll []int           `json:"lastLaunchRoll,omitempty"`
 	GravelExitHex  *track.HexCoord `json:"gravelExitHex,omitempty"`
+	GravelHex      *track.HexCoord `json:"gravelHex,omitempty"`
 	GravelDir      *int            `json:"gravelDir,omitempty"`
 	FinishOrder    int             `json:"finishOrder,omitempty"`
 	AbandonOrder   int             `json:"abandonOrder,omitempty"`

@@ -208,7 +208,18 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
     const finishRace = makeRace({
       cars: makeRace().cars.map((c) =>
         c.pilotId === 'pilot-1'
-          ? { ...c, q: 3, r: -11, direction: 3, gear: 0, status: 'gravel', lap: 2 }
+          ? {
+              ...c,
+              q: 4,
+              r: -11,
+              direction: 4,
+              gear: 0,
+              status: 'gravel',
+              lap: 2,
+              gravelExitHex: { q: 4, r: -11 },
+              gravelHex: { q: 4, r: -12 },
+              gravelDir: 4,
+            }
           : c,
       ),
     });
@@ -224,11 +235,11 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
             pilotId: 'pilot-1',
             gear: 3,
             useBrake: false,
-            direction: 3,
+            direction: 4,
             steps: 3,
             from: { q: 6, r: -11 },
-            to: { q: 3, r: -11 },
-            path: [{ q: 5, r: -11 }, { q: 4, r: -11 }, { q: 3, r: -11 }],
+            to: { q: 4, r: -11 },
+            path: [{ q: 5, r: -11 }, { q: 4, r: -11 }],
             outcome: 'gravel',
           },
           {
@@ -243,8 +254,8 @@ describe('BoardApp — deslizamento do carro e coreografia dos lances (#54)', ()
             type: 'gravel_trap',
             pilotId: 'pilot-1',
             highSpeed: false,
-            gravelExitHex: { q: 3, r: -11 },
-            gravelDir: 3,
+            gravelExitHex: { q: 4, r: -11 },
+            gravelDir: 4,
           },
         ],
       });
@@ -1132,6 +1143,179 @@ describe('BoardApp — tremor de colisão e prefers-reduced-motion (#55)', () =>
       });
     });
     expect(container.querySelector('[data-board-shake="true"]')).not.toBeNull();
+
+    unmount();
+  });
+
+  it('animates step-1 gravel exit smoothly into 100% external gravelHex and defers gravel cue until arrival', async () => {
+    const startRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1' ? { ...c, q: 4, r: -11, direction: 4, gear: 1 } : c,
+      ),
+    });
+    const { container, ws, fakeAudio, unmount } = await setupBoard(makeRoom(1, startRace));
+
+    const startPx = hexToPixel(4, -11, interlagosTrack.orientation, HEX_R);
+    const gravelPx = hexToPixel(4, -12, interlagosTrack.orientation, HEX_R);
+
+    const endRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1'
+          ? {
+              ...c,
+              q: 4,
+              r: -11,
+              direction: 4,
+              gear: 0,
+              status: 'gravel',
+              gravelExitHex: { q: 4, r: -11 },
+              gravelHex: { q: 4, r: -12 },
+              gravelDir: 4,
+            }
+          : c,
+      ),
+    });
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2, endRace),
+        events: [
+          {
+            type: 'car_moved',
+            pilotId: 'pilot-1',
+            gear: 1,
+            useBrake: false,
+            direction: 4,
+            steps: 1,
+            from: { q: 4, r: -11 },
+            to: { q: 4, r: -11 },
+            path: [{ q: 4, r: -11 }],
+            outcome: 'gravel',
+          },
+          {
+            type: 'gravel_trap',
+            pilotId: 'pilot-1',
+            highSpeed: false,
+            gravelExitHex: { q: 4, r: -11 },
+            gravelDir: 4,
+          },
+        ],
+      });
+    });
+
+    // t = 0: engine played, car at exitHex, gravel cue deferred
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'engine', options: { intensity: 1 / 6 } }]);
+    expect(parseCarTranslate(container, 'pilot-1').y).toBeCloseTo(startPx.y, 0);
+
+    // t = 75ms: mid-slide between exitHex and gravelHex
+    act(() => {
+      vi.advanceTimersByTime(75);
+    });
+    const mid = parseCarTranslate(container, 'pilot-1');
+    expect(mid.y).toBeLessThan(startPx.y - 2);
+    expect(mid.y).toBeGreaterThan(gravelPx.y + 2);
+    expect(fakeAudio.cueCalls).toHaveLength(1);
+
+    // t = 150ms: arrived at 100% gravelHex, gravel cue fires
+    act(() => {
+      vi.advanceTimersByTime(75);
+    });
+    const end = parseCarTranslate(container, 'pilot-1');
+    expect(end.x).toBeCloseTo(gravelPx.x, 1);
+    expect(end.y).toBeCloseTo(gravelPx.y, 1);
+    expect(fakeAudio.cueCalls).toEqual([
+      { cue: 'engine', options: { intensity: 1 / 6 } },
+      { cue: 'gravel' },
+    ]);
+
+    unmount();
+  });
+
+  it('animates gravel_returned smoothly from 100% gravelHex to return Casa and triggers lap_complete mid-slide when crossing finishEdges', async () => {
+    const gravelRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1'
+          ? {
+              ...c,
+              q: 6,
+              r: -11,
+              direction: 4,
+              gear: 0,
+              status: 'gravel',
+              gravelExitHex: { q: 6, r: -11 },
+              gravelHex: { q: 6, r: -12 },
+              gravelDir: 4,
+            }
+          : c,
+      ),
+    });
+    const { container, ws, fakeAudio, unmount } = await setupBoard(makeRoom(1, gravelRace));
+
+    const gravelPx = hexToPixel(6, -12, interlagosTrack.orientation, HEX_R);
+    const destPx = hexToPixel(5, -11, interlagosTrack.orientation, HEX_R);
+    expect(parseCarTranslate(container, 'pilot-1').y).toBeCloseTo(gravelPx.y, 1);
+
+    const returnedRace = makeRace({
+      cars: makeRace().cars.map((c) =>
+        c.pilotId === 'pilot-1'
+          ? { ...c, q: 5, r: -11, direction: 3, gear: 1, status: 'racing', lap: 2 }
+          : c,
+      ),
+    });
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom(2, returnedRace),
+        events: [
+          {
+            type: 'gravel_returned',
+            pilotId: 'pilot-1',
+            from: { q: 6, r: -11 },
+            to: { q: 5, r: -11 },
+            direction: 3,
+            outcome: 'track',
+          },
+          {
+            type: 'lap_completed',
+            pilotId: 'pilot-1',
+            lap: 2,
+            totalLaps: 7,
+            tiresWearDelta: 0,
+            finishedRace: false,
+          },
+        ],
+      });
+    });
+
+    // t = 0: starts at 100% gravelHex, lap_complete deferred
+    const t0 = parseCarTranslate(container, 'pilot-1');
+    expect(t0.x).toBeCloseTo(gravelPx.x, 1);
+    expect(t0.y).toBeCloseTo(gravelPx.y, 1);
+    expect(fakeAudio.cueCalls).toHaveLength(0);
+
+    // t = 75ms: mid-slide halfway between gravelHex and return Casa; lap_complete fires at crossing midpoint
+    act(() => {
+      vi.advanceTimersByTime(75);
+    });
+    const mid = parseCarTranslate(container, 'pilot-1');
+    expect(mid.x).toBeLessThan(gravelPx.x - 1);
+    expect(mid.x).toBeGreaterThan(destPx.x + 1);
+    expect(mid.y).toBeGreaterThan(gravelPx.y + 1);
+    expect(mid.y).toBeLessThan(destPx.y - 1);
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'lap_complete' }]);
+
+    // t = 150ms: arrived at return Casa without duplicating lap_complete
+    act(() => {
+      vi.advanceTimersByTime(75);
+    });
+    const end = parseCarTranslate(container, 'pilot-1');
+    expect(end.x).toBeCloseTo(destPx.x, 1);
+    expect(end.y).toBeCloseTo(destPx.y, 1);
+    expect(fakeAudio.cueCalls).toEqual([{ cue: 'lap_complete' }]);
 
     unmount();
   });

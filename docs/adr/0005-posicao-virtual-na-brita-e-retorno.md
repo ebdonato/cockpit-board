@@ -1,0 +1,16 @@
+# Posição virtual na Brita e retorno em 1ª marcha
+
+Quando um carro sai da **Pista** para a **Brita** externa (sem bater em um **Muro** interno entre duas **Casas** jogáveis), ele passa a ocupar conceitualmente a coordenada axial adjacente fora da **Pista** (`gravelHex = Step(exitHex, gravelDir)`), e o retorno em 1ª marcha parte dessa posição — alcançando apenas **Casas** livres adjacentes a `gravelHex` que também sejam `exitHex` ou adjacentes a `exitHex` (sem cruzar **Muro** a partir de `exitHex`). No estado do carro, no protocolo `/api/v1` e no **Arquivo de Partida**, mantemos `(q, r)` na última **Casa** válida (`exitHex`) e expomos `gravelHex` como campo opcional (omitido em batidas contra **Muro** interno), preservando a invariante de que `(q, r)` é sempre uma **Casa** jogável.
+
+## Considered Options
+
+- **Gravar `gravelHex` diretamente em `(q, r)`:** Mais literal no modelo de dados, mas quebraria a invariante de `protocol.schema.json` e `save.schema.json` de que `(q, r)` é sempre uma **Casa** jogável, impactando o cálculo de classificação na volta, **Arquivos de Partida** existentes e **Clientes Externos**.
+- **Alterar apenas o visual no Tabuleiro (mantendo retorno para todas as até 6 vizinhas de `exitHex`):** Preservava a formulação anterior de A-14, mas produzia saltos artificiais no **Tabuleiro**, permitindo ao carro cruzar para o lado oposto da **Pista** em 1ª marcha a partir da **Brita**.
+- **Permitir qualquer Casa adjacente a `gravelHex` sem exigir contiguidade com `exitHex`:** Abriria brecha para cortar curvas em U ou chicanes separadas por um único hexágono de **Brita**, além de quebrar a checagem de **Muro** e **Linha de Chegada** entre `exitHex` e o destino.
+- **Usar `gravelHex` também em batidas contra Muro interno:** Colocaria o carro sobre outra **Casa** jogável do outro lado do **Muro** (por exemplo, dentro dos **Boxes**).
+
+## Consequences
+
+- **Retorno de Brita externa vs. Muro interno:** Com `gravelHex` definido, o retorno em 1ª marcha oferece até 3 **Casas** livres contíguas à borda de saída (`{vizinhas de gravelHex} ∩ ({exitHex} ∪ {vizinhas de exitHex})`), bloqueando destinos separados de `exitHex` por **Muro**, contabilizando a **Linha de Chegada** via `exitHex → destino` e alinhando automaticamente a direção do carro no sentido da **Pista**. Em batida contra **Muro** interno (`gravelHex` ausente), o carro permanece encostado no **Muro** em `exitHex` e pode retornar para `exitHex` ou suas **Casas** vizinhas livres sem cruzar **Muro**.
+- **Tabuleiro, Prévia de Jogada e múltiplos carros:** O **Tabuleiro** posiciona o carro a `100%` no centro de `gravelHex` com um hexágono tracejado discreto e a tag `BRITA`, garantindo margem no `viewBox` e na faixa de **Brita**; a **Prévia de Jogada** e as animações usam a mesma coordenada. Múltiplos carros podem coexistir na mesma posição de **Brita** sem colisão, separados apenas por um pequeno deslocamento visual.
+- **Compatibilidade retroativa:** **Arquivos de Partida** salvos anteriormente e **Clientes Externos** que leem apenas `(q, r)` continuam funcionando; quando `gravelHex` estiver ausente em um **Arquivo de Partida** antigo, o **Diretor de Prova** pode derivá-lo de `(gravelExitHex, gravelDir)` caso o destino adjacente não seja uma **Casa** jogável.

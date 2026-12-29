@@ -3,7 +3,17 @@ import { resolve } from 'node:path';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { TrackBoardSvg, type BoardCarRender } from '../board/TrackBoardSvg';
-import { dirAngleDeg, hexCorners, hexToPixel } from '../board/hex';
+import {
+  INTERNAL_WALL_GRAVEL_RATIO,
+  HEX_R,
+  computeViewBox,
+  dirAngleDeg,
+  hexCorners,
+  hexToPixel,
+  rotatePoint,
+  AXIAL_DIRS,
+  cellKey,
+} from '../board/hex';
 import type { TrackDefinition } from '../shared/protocol';
 
 const repoRoot = resolve(__dirname, '..', '..', '..');
@@ -564,5 +574,204 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
 
     const pitCell = container.querySelector('[data-surface="pit"]');
     expect(pitCell?.getAttribute('fill')).toBe('#785a3a');
+  });
+
+  it('positions external gravelHex car at 100% center, draws one virtual dashed hex, widens Brita bands, and omits dashed circle', () => {
+    const gravelHex = { q: 4, r: -12 };
+    const expectedPx = hexToPixel(gravelHex.q, gravelHex.r, interlagos.orientation, HEX_R);
+    const cars: BoardCarRender[] = [
+      {
+        id: 'pilot-ext',
+        name: 'Ayrton',
+        color: 'yellow',
+        position: 1,
+        q: 4,
+        r: -11,
+        direction: 4,
+        gear: 0,
+        status: 'gravel',
+        gravelHex,
+        gravelDir: 4,
+      },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={cars} />);
+
+    // Widened implicit Brita bands
+    expect(container.querySelector('g[data-layer="gravel-outer"]')?.getAttribute('stroke-width')).toBe('76');
+    expect(container.querySelector('g[data-layer="gravel-fill"]')?.getAttribute('stroke-width')).toBe('68');
+
+    // Car sits at 100% center of gravelHex
+    const carEl = container.querySelector('[data-car-id="pilot-ext"]');
+    expect(carEl).not.toBeNull();
+    const match = /translate\(([-\d.]+),([-\d.]+)\)/.exec(carEl?.getAttribute('transform') ?? '');
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeCloseTo(expectedPx.x, 1);
+    expect(Number(match![2])).toBeCloseTo(expectedPx.y, 1);
+
+    // Virtual dashed hex layer sits before cars and renders polygon for gravelHex
+    const virtualLayer = container.querySelector('g[data-layer="gravel-virtual-hexes"]');
+    const carsLayer = container.querySelector('g[data-layer="cars"]');
+    expect(virtualLayer).not.toBeNull();
+    expect(virtualLayer!.compareDocumentPosition(carsLayer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const hexNode = virtualLayer?.querySelector('[data-gravel-hex="4,-12"] polygon');
+    expect(hexNode).not.toBeNull();
+    expect(hexNode?.getAttribute('stroke-dasharray')).toBe('4 3');
+
+    // Shared BRITA tag lives on the virtual hex group; car omits per-car BRITA tag and legacy dashed red circle
+    expect(virtualLayer?.querySelector('[data-gravel-hex="4,-12"]')?.textContent).toContain('BRITA');
+    expect(carEl?.textContent).not.toContain('BRITA');
+    expect(carEl?.querySelector('circle[stroke="#f87171"]')).toBeNull();
+  });
+
+  it('positions internal Muro gravel car at 44% toward gravelDir with dashed circle and no virtual gravel hex', () => {
+    const basePx = hexToPixel(5, -9, interlagos.orientation, HEX_R);
+    const dirPx = hexToPixel(5 + AXIAL_DIRS[1].dq, -9 + AXIAL_DIRS[1].dr, interlagos.orientation, HEX_R);
+    const expectedX = basePx.x + (dirPx.x - basePx.x) * INTERNAL_WALL_GRAVEL_RATIO;
+    const expectedY = basePx.y + (dirPx.y - basePx.y) * INTERNAL_WALL_GRAVEL_RATIO;
+
+    const cars: BoardCarRender[] = [
+      {
+        id: 'pilot-wall',
+        name: 'Alain',
+        color: 'red',
+        position: 2,
+        q: 5,
+        r: -9,
+        direction: 1,
+        gear: 0,
+        status: 'gravel',
+        gravelDir: 1,
+      },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={cars} />);
+
+    const carEl = container.querySelector('[data-car-id="pilot-wall"]');
+    const match = /translate\(([-\d.]+),([-\d.]+)\)/.exec(carEl?.getAttribute('transform') ?? '');
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeCloseTo(expectedX, 1);
+    expect(Number(match![2])).toBeCloseTo(expectedY, 1);
+
+    // No virtual dashed hex polygon for internal Muro
+    expect(container.querySelectorAll('[data-gravel-hex]').length).toBe(0);
+
+    // Keeps dashed red circle and BRITA tag
+    expect(carEl?.querySelector('circle[stroke="#f87171"]')).not.toBeNull();
+    expect(carEl?.textContent).toContain('BRITA');
+  });
+
+  it('applies deterministic non-overlapping offsets when multiple cars share the same gravelHex or internal Muro', () => {
+    const sharedHex = { q: 4, r: -12 };
+    const hexCars: BoardCarRender[] = [
+      { id: 'p-a', name: 'A', color: 'yellow', position: 1, q: 4, r: -11, direction: 4, gear: 0, status: 'gravel', gravelHex: sharedHex, gravelDir: 4 },
+      { id: 'p-b', name: 'B', color: 'red', position: 2, q: 4, r: -11, direction: 4, gear: 0, status: 'gravel', gravelHex: sharedHex, gravelDir: 4 },
+      { id: 'p-c', name: 'C', color: 'blue', position: 3, q: 5, r: -9, direction: 1, gear: 0, status: 'gravel', gravelDir: 1 },
+      { id: 'p-d', name: 'D', color: 'green', position: 4, q: 5, r: -9, direction: 1, gear: 0, status: 'gravel', gravelDir: 1 },
+    ];
+
+    const { container } = render(<TrackBoardSvg track={interlagos} cars={hexCars} />);
+    const parsePos = (id: string) => {
+      const m = /translate\(([-\d.]+),([-\d.]+)\)/.exec(
+        container.querySelector(`[data-car-id="${id}"]`)?.getAttribute('transform') ?? '',
+      );
+      return { x: Number(m![1]), y: Number(m![2]) };
+    };
+
+    // Only one shared virtual hex polygon and one shared BRITA tag for p-a and p-b
+    expect(container.querySelectorAll('[data-gravel-hex="4,-12"]').length).toBe(1);
+    const sharedHexEl = container.querySelector('[data-gravel-hex="4,-12"]');
+    expect(sharedHexEl?.textContent).toContain('BRITA');
+    expect(container.querySelector('[data-car-id="p-a"]')?.textContent).not.toContain('BRITA');
+    expect(container.querySelector('[data-car-id="p-b"]')?.textContent).not.toContain('BRITA');
+
+    // Distinct separated positions (~14px apart for 2 cars)
+    const a = parsePos('p-a');
+    const b = parsePos('p-b');
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(14, 0);
+
+    const c = parsePos('p-c');
+    const d = parsePos('p-d');
+    expect(Math.hypot(c.x - d.x, c.y - d.y)).toBeCloseTo(14, 0);
+  });
+
+  it('encloses every adjacent external gravelHex around outer cells within viewBox with margin on Interlagos and Monza', () => {
+    for (const track of [interlagos, monza]) {
+      const rotDeg = track.visual?.displayRotationDeg ?? 0;
+      const vb = computeViewBox(track, rotDeg, HEX_R);
+      const cellSet = new Set(track.cells.map((c) => cellKey(c.q, c.r)));
+      for (const cell of track.cells) {
+        for (const d of AXIAL_DIRS) {
+          const nq = cell.q + d.dq;
+          const nr = cell.r + d.dr;
+          if (cellSet.has(cellKey(nq, nr))) continue;
+          const gp = hexToPixel(nq, nr, track.orientation, HEX_R);
+          const rp = rotatePoint(gp.x, gp.y, rotDeg);
+          expect(rp.x - HEX_R * 1.1).toBeGreaterThanOrEqual(vb.minX);
+          expect(rp.x + HEX_R * 1.1).toBeLessThanOrEqual(vb.minX + vb.width);
+          expect(rp.y - HEX_R * 1.1).toBeGreaterThanOrEqual(vb.minY);
+          expect(rp.y + HEX_R * 1.1).toBeLessThanOrEqual(vb.minY + vb.height);
+        }
+      }
+    }
+  });
+
+  it('places intentPreview destination at 100% for off-track gravelExitTo and 44% for internal Muro gravelExitTo', () => {
+    const parseDestPos = (root: HTMLElement) => {
+      const m = /translate\(([-\d.]+),([-\d.]+)\)/.exec(
+        root.querySelector('[data-intent-destination="true"]')?.getAttribute('transform') ?? '',
+      );
+      expect(m).not.toBeNull();
+      return { x: Number(m![1]), y: Number(m![2]) };
+    };
+
+    // External Brita: (4,-12) is not playable -> 100% exact center
+    const extPx = hexToPixel(4, -12, interlagos.orientation, HEX_R);
+    const { container: cExt, unmount: uExt } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={[{ id: 'p1', name: 'Ayrton', color: 'yellow', position: 1, q: 4, r: -11, direction: 4, gear: 1, status: 'racing', isActiveTurn: true }]}
+        intentPreview={{
+          carId: 'p1',
+          carColor: 'yellow',
+          from: { q: 4, r: -11 },
+          path: [{ q: 4, r: -11 }],
+          direction: 4,
+          label: '1ª · Brita',
+          tone: 'danger',
+          gravelExitTo: { q: 4, r: -12 },
+        }}
+      />,
+    );
+    const extDest = parseDestPos(cExt);
+    expect(extDest.x).toBeCloseTo(extPx.x, 1);
+    expect(extDest.y).toBeCloseTo(extPx.y, 1);
+    uExt();
+
+    // Internal Muro: (5,-8) is playable (pit) -> 44% from (5,-9) toward (5,-8)
+    const fromPx = hexToPixel(5, -9, interlagos.orientation, HEX_R);
+    const pitPx = hexToPixel(5, -8, interlagos.orientation, HEX_R);
+    const wallExpectedX = fromPx.x + (pitPx.x - fromPx.x) * INTERNAL_WALL_GRAVEL_RATIO;
+    const wallExpectedY = fromPx.y + (pitPx.y - fromPx.y) * INTERNAL_WALL_GRAVEL_RATIO;
+    const { container: cWall, unmount: uWall } = render(
+      <TrackBoardSvg
+        track={interlagos}
+        cars={[{ id: 'p1', name: 'Ayrton', color: 'yellow', position: 1, q: 5, r: -9, direction: 1, gear: 1, status: 'racing', isActiveTurn: true }]}
+        intentPreview={{
+          carId: 'p1',
+          carColor: 'yellow',
+          from: { q: 5, r: -9 },
+          path: [{ q: 5, r: -9 }],
+          direction: 1,
+          label: '1ª · Brita',
+          tone: 'danger',
+          gravelExitTo: { q: 5, r: -8 },
+        }}
+      />,
+    );
+    const wallDest = parseDestPos(cWall);
+    expect(wallDest.x).toBeCloseTo(wallExpectedX, 1);
+    expect(wallDest.y).toBeCloseTo(wallExpectedY, 1);
+    uWall();
   });
 });

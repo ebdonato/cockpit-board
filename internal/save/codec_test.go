@@ -618,3 +618,195 @@ func TestExportFilenameConvention(t *testing.T) {
 		t.Fatalf("ExportFilename: got %q, want %q", got, want)
 	}
 }
+
+func TestGravelHexRoundTripBackwardCompatAndValidation(t *testing.T) {
+	lt := loadMinimalOvalTrack(t)
+	now := time.Date(2026, 12, 29, 19, 0, 0, 0, time.UTC)
+
+	makeGravelState := func(exitHex track.HexCoord, gravelHex *track.HexCoord, gravelDir int) *engine.RaceState {
+		return &engine.RaceState{
+			Phase:             engine.PhaseRacing,
+			Subphase:          engine.SubphaseNone,
+			Round:             2,
+			TurnOrder:         []string{"pilot-1"},
+			ActiveIndex:       0,
+			RestartCount:      0,
+			RestartWindowOpen: false,
+			Settings: engine.Settings{
+				TotalLaps:       5,
+				WeatherDeck:     engine.WeatherDeckConfig{Sun: 6, Rain: 6},
+				MaxTurnAngleDeg: 60,
+				TurnOrder:       engine.TurnOrderFixed,
+				FinishRule:      engine.FinishRuleAllFinish,
+			},
+			Weather: engine.WeatherState{
+				InPlayDeck: []engine.WeatherType{
+					engine.WeatherSun, engine.WeatherRain, engine.WeatherSun, engine.WeatherSun, engine.WeatherRain,
+					engine.WeatherSun, engine.WeatherRain, engine.WeatherRain, engine.WeatherSun, engine.WeatherRain,
+				},
+				SunCount:           5,
+				RainCount:          5,
+				CurrentWeather:     engine.WeatherSun,
+				ActiveWeatherPoint: 3,
+				TriggerLap:         1,
+			},
+			Cars: []engine.CarState{
+				{
+					PilotID: "pilot-1", Name: "Ayrton", Color: "yellow", GridPosition: 1,
+					Q: exitHex.Q, R: exitHex.R, Direction: gravelDir, Gear: 0, Status: engine.CarStatusGravel,
+					TireType: engine.TireSlick, ReserveCar: true, Started: true, MaxSectorReached: 0,
+					GravelExitHex: &exitHex, GravelHex: gravelHex, GravelDir: &gravelDir,
+				},
+			},
+			FinishOrder:  []string{},
+			AbandonOrder: []string{},
+		}
+	}
+
+	t.Run("round-trip preserves gravelHex for external Brita and omits it for internal Muro", func(t *testing.T) {
+		exitHex := track.HexCoord{Q: 7, R: 1}
+		gDir := 0 // (7,1)+(1,0)=(8,1) off-track
+		gHex := track.Step(exitHex, gDir)
+		rawExt, err := save.Encode(lt, makeGravelState(exitHex, &gHex, gDir), nil, now)
+		if err != nil {
+			t.Fatalf("Encode external: %v", err)
+		}
+		if !strings.Contains(string(rawExt), `"gravelHex"`) {
+			t.Fatalf("expected serialized save to contain gravelHex for external Brita")
+		}
+		decExt, err := save.DecodeAndValidate(rawExt)
+		if err != nil {
+			t.Fatalf("Decode external: %v", err)
+		}
+		got := decExt.Race.Cars[0].GravelHex
+		if got == nil || *got != gHex {
+			t.Fatalf("expected round-tripped GravelHex=%+v, got %+v", gHex, got)
+		}
+
+		// Internal Muro hit (GravelHex == nil)
+		exitMuro := track.HexCoord{Q: 3, R: 0}
+		dirMuro := 4 // (3,0)+(0,-1)=(3,-1) is playable pit cell behind barrier
+		rawMuro, err := save.Encode(lt, makeGravelState(exitMuro, nil, dirMuro), nil, now)
+		if err != nil {
+			t.Fatalf("Encode internal muro: %v", err)
+		}
+		if strings.Contains(string(rawMuro), `"gravelHex"`) {
+			t.Fatalf("expected serialized save to omit gravelHex for internal Muro hit")
+		}
+		decMuro, err := save.DecodeAndValidate(rawMuro)
+		if err != nil {
+			t.Fatalf("Decode internal muro: %v", err)
+		}
+		if decMuro.Race.Cars[0].GravelHex != nil {
+			t.Fatalf("expected nil GravelHex for internal Muro hit, got %+v", decMuro.Race.Cars[0].GravelHex)
+		}
+	})
+
+	t.Run("legacy save without gravelHex derives it for external Brita and keeps nil for internal Muro", func(t *testing.T) {
+		exitHex := track.HexCoord{Q: 7, R: 1}
+		gDir := 0 // (8,1) is off-track!
+		wantGravel := track.Step(exitHex, gDir)
+		rawLegacyExt, err := save.Encode(lt, makeGravelState(exitHex, nil, gDir), nil, now)
+		if err != nil {
+			t.Fatalf("Encode legacy external: %v", err)
+		}
+		decExt, err := save.DecodeAndValidate(rawLegacyExt)
+		if err != nil {
+			t.Fatalf("Decode legacy external: %v", err)
+		}
+		if decExt.Integrity.Status != save.IntegrityValid {
+			t.Fatalf("legacy external save must pass integrity, got %+v", decExt.Integrity)
+		}
+		if decExt.Race.Cars[0].GravelHex == nil || *decExt.Race.Cars[0].GravelHex != wantGravel {
+			t.Fatalf("expected derived GravelHex=%+v, got %+v", wantGravel, decExt.Race.Cars[0].GravelHex)
+		}
+
+		// Legacy internal Muro (step is playable pit cell (3,-1))
+		exitMuro := track.HexCoord{Q: 3, R: 0}
+		dirMuro := 4
+		rawLegacyMuro, err := save.Encode(lt, makeGravelState(exitMuro, nil, dirMuro), nil, now)
+		if err != nil {
+			t.Fatalf("Encode legacy muro: %v", err)
+		}
+		decMuro, err := save.DecodeAndValidate(rawLegacyMuro)
+		if err != nil {
+			t.Fatalf("Decode legacy muro: %v", err)
+		}
+		if decMuro.Race.Cars[0].GravelHex != nil {
+			t.Fatalf("expected derived GravelHex=nil for legacy internal Muro, got %+v", decMuro.Race.Cars[0].GravelHex)
+		}
+	})
+
+	t.Run("validation rejects playable or non-adjacent gravelHex with INVALID_GRAVEL_HEX", func(t *testing.T) {
+		exitHex := track.HexCoord{Q: 7, R: 1}
+		gDir := 0
+
+		// Playable cell (7,0) is adjacent to (7,1) but playable -> invalid!
+		playableHex := track.HexCoord{Q: 7, R: 0}
+		rawPlayable, err := save.Encode(lt, makeGravelState(exitHex, &playableHex, gDir), nil, now)
+		if err != nil {
+			t.Fatalf("Encode playable gravelHex: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawPlayable); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX for playable gravelHex")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error, got %v", err)
+			}
+		}
+
+		// Non-adjacent off-track cell (9,1) -> invalid!
+		farHex := track.HexCoord{Q: 9, R: 1}
+		rawFar, err := save.Encode(lt, makeGravelState(exitHex, &farHex, gDir), nil, now)
+		if err != nil {
+			t.Fatalf("Encode non-adjacent gravelHex: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawFar); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX for non-adjacent gravelHex")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error, got %v", err)
+			}
+		}
+
+		// gravelHex present when status != gravel -> invalid!
+		stRacingWithGravelHex := makeGravelState(exitHex, &farHex, gDir)
+		stRacingWithGravelHex.Cars[0].Status = engine.CarStatusRacing
+		stRacingWithGravelHex.Cars[0].Gear = 2
+		stRacingWithGravelHex.Cars[0].GravelExitHex = nil
+		stRacingWithGravelHex.Cars[0].GravelDir = nil
+		// Adjacent off-track hex (8,1) so only status mismatch triggers rejection.
+		adjOffTrack := track.Step(exitHex, gDir)
+		stRacingWithGravelHex.Cars[0].GravelHex = &adjOffTrack
+		rawNonGravel, err := save.Encode(lt, stRacingWithGravelHex, nil, now)
+		if err != nil {
+			t.Fatalf("Encode non-gravel car with gravelHex: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawNonGravel); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX for non-gravel car with gravelHex")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error for non-gravel car, got %v", err)
+			}
+		}
+
+		// gravelHex does not match Step(exitHex, gravelDir) -> invalid!
+		// On minimal oval, (7,1) has off-track neighbors in dir 0 (8,1) and dir 1 (7,2).
+		wrongDirHex := track.Step(exitHex, 1)
+		rawDirMismatch, err := save.Encode(lt, makeGravelState(exitHex, &wrongDirHex, 0), nil, now)
+		if err != nil {
+			t.Fatalf("Encode mismatched gravelHex/gravelDir: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawDirMismatch); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX when gravelHex != Step(exitHex, gravelDir)")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error for dir mismatch, got %v", err)
+			}
+		}
+	})
+}

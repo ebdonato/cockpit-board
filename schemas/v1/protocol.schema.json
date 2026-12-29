@@ -202,6 +202,7 @@
           "items": { "type": "integer", "minimum": 1, "maximum": 6 }
         },
         "gravelExitHex": { "$ref": "#/$defs/HexCoord" },
+        "gravelHex": { "$ref": "#/$defs/HexCoord" },
         "gravelDir": { "type": "integer", "minimum": 0, "maximum": 5 },
         "finishOrder": { "type": "integer", "minimum": 1, "maximum": 6 },
         "abandonOrder": { "type": "integer", "minimum": 1, "maximum": 6 }

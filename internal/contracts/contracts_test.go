@@ -238,3 +238,86 @@ func TestSaveSchemaFixtures(t *testing.T) {
 		})
 	}
 }
+
+func TestGravelHexOptionalFieldInCarViewAndSaveSchemas(t *testing.T) {
+	v, err := contracts.NewValidator()
+	if err != nil {
+		t.Fatalf("NewValidator() failed: %v", err)
+	}
+
+	carViewOmitted := []byte(`{
+		"pilotId": "p1",
+		"name": "Ayrton",
+		"color": "yellow",
+		"gridPosition": 1,
+		"position": 1,
+		"q": 5,
+		"r": -11,
+		"direction": 4,
+		"gear": 0,
+		"vl": 5,
+		"limiterGear": 6,
+		"tireMismatch": false,
+		"status": "gravel",
+		"tireType": "slick",
+		"wear": {"suspension": 1, "tires": 1, "spoiler": 1, "brakes": 0},
+		"reserveCar": true,
+		"lap": 1,
+		"started": true,
+		"progress": 0.12,
+		"gravelExitHex": {"q": 5, "r": -11},
+		"gravelDir": 4
+	}`)
+	if err := v.ValidateProtocolDef("CarView", carViewOmitted); err != nil {
+		t.Fatalf("CarView without gravelHex should validate: %v", err)
+	}
+
+	carViewPresent := []byte(`{
+		"pilotId": "p1",
+		"name": "Ayrton",
+		"color": "yellow",
+		"gridPosition": 1,
+		"position": 1,
+		"q": 5,
+		"r": -11,
+		"direction": 4,
+		"gear": 0,
+		"vl": 5,
+		"limiterGear": 6,
+		"tireMismatch": false,
+		"status": "gravel",
+		"tireType": "slick",
+		"wear": {"suspension": 1, "tires": 1, "spoiler": 1, "brakes": 0},
+		"reserveCar": true,
+		"lap": 1,
+		"started": true,
+		"progress": 0.12,
+		"gravelExitHex": {"q": 5, "r": -11},
+		"gravelHex": {"q": 5, "r": -12},
+		"gravelDir": 4
+	}`)
+	if err := v.ValidateProtocolDef("CarView", carViewPresent); err != nil {
+		t.Fatalf("CarView with gravelHex should validate: %v", err)
+	}
+
+	saveBase, err := os.ReadFile(filepath.Join("..", "..", "testdata", "contracts", "save", "valid", "racing-no-integrity.save.json"))
+	if err != nil {
+		t.Fatalf("read save fixture: %v", err)
+	}
+	if err := v.ValidateSave(saveBase); err != nil {
+		t.Fatalf("save without gravelHex should validate: %v", err)
+	}
+	saveBaseStr := string(saveBase)
+	withGravelHex := strings.Replace(
+		saveBaseStr,
+		`"status": "racing",`,
+		`"status": "gravel", "gravelExitHex": {"q": 6, "r": 0}, "gravelHex": {"q": 6, "r": 1}, "gravelDir": 1,`,
+		1,
+	)
+	if withGravelHex == saveBaseStr {
+		t.Fatal(`expected fixture to contain "status": "racing", so gravelHex mutation takes effect`)
+	}
+	if err := v.ValidateSave([]byte(withGravelHex)); err != nil {
+		t.Fatalf("save with gravelHex should validate: %v", err)
+	}
+}
