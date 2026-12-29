@@ -307,12 +307,16 @@ func TestGravelHexOptionalFieldInCarViewAndSaveSchemas(t *testing.T) {
 	if err := v.ValidateSave(saveBase); err != nil {
 		t.Fatalf("save without gravelHex should validate: %v", err)
 	}
+	saveBaseStr := string(saveBase)
 	withGravelHex := strings.Replace(
-		string(saveBase),
+		saveBaseStr,
 		`"status": "racing",`,
 		`"status": "gravel", "gravelExitHex": {"q": 6, "r": 0}, "gravelHex": {"q": 6, "r": 1}, "gravelDir": 1,`,
 		1,
 	)
+	if withGravelHex == saveBaseStr {
+		t.Fatal(`expected fixture to contain "status": "racing", so gravelHex mutation takes effect`)
+	}
 	if err := v.ValidateSave([]byte(withGravelHex)); err != nil {
 		t.Fatalf("save with gravelHex should validate: %v", err)
 	}

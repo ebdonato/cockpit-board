@@ -2164,4 +2164,32 @@ func TestGravelReturnAutoOrientationFinishOilPitAndWeather(t *testing.T) {
 			t.Fatalf("expected CarStatusPit gear 1, got %+v", after.CarByPilotID(p1))
 		}
 	})
+
+	t.Run("multi-lane finish line prefers crossing finish edge over sideways fe.From tie", func(t *testing.T) {
+		lt := mustLoadInterlagos(t)
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+
+		// On Interlagos, (6,-11) and (5,-10) are both fe.From (progress 1.0) and share dir 2 (-1,+1).
+		// Crossing forward from (6,-11) to (5,-11) is dir 3 (-1,0) and is a finish edge.
+		exitHex := track.HexCoord{Q: 6, R: -11}
+		gravelHex := track.HexCoord{Q: 6, R: -12}
+		gDir := 4
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, 2, 0 // sideways preferredDir toward (5,-10)
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+		c1.Started = true
+
+		selfAct := findReturnTo(engine.AvailableActions(lt, st, p1), exitHex)
+		if selfAct == nil || selfAct.Direction == nil {
+			t.Fatalf("expected gravel_return to exitHex %+v", exitHex)
+		}
+		destHex := track.Step(exitHex, *selfAct.Direction)
+		if !lt.IsFinishEdge(exitHex, destHex) {
+			t.Fatalf("expected auto-orientation from %+v to cross finish edge (got dir %d -> %+v)", exitHex, *selfAct.Direction, destHex)
+		}
+	})
 }

@@ -105,8 +105,8 @@ export function gravelRestAxialCoord(
   }
   const d = ((gravelDir ?? 0) % 6 + 6) % 6;
   const step = { q: exitHex.q + AXIAL_DIRS[d].dq, r: exitHex.r + AXIAL_DIRS[d].dr };
-  if (isPlayableCell && !isPlayableCell(step.q, step.r)) {
-    return step;
+  if (isPlayableCell) {
+    return gravelExitPreviewAxialCoord(exitHex, step, isPlayableCell);
   }
   return {
     q: exitHex.q + AXIAL_DIRS[d].dq * INTERNAL_WALL_GRAVEL_RATIO,

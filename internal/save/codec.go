@@ -397,6 +397,13 @@ func DecodeAndValidate(raw []byte) (*DecodedSave, error) {
 	}, nil
 }
 
+func resolveGravelExitHex(c SavedCarState) track.HexCoord {
+	if c.GravelExitHex != nil {
+		return *c.GravelExitHex
+	}
+	return track.HexCoord{Q: c.Q, R: c.R}
+}
+
 func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []ValidationError {
 	var errs []ValidationError
 	addErr := func(code, field, msg string) {
@@ -543,6 +550,11 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 					}
 				}
 
+				if c.Status != engine.CarStatusGravel && c.GravelHex != nil {
+					addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
+						fmt.Sprintf("A posição virtual na Brita de %s só pode estar definida quando o status for %q.", c.Name, engine.CarStatusGravel))
+				}
+
 				switch c.Status {
 				case engine.CarStatusPit, engine.CarStatusPitStopped:
 					if cell.Surface != "pit" {
@@ -574,10 +586,7 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 						}
 					}
 					if c.GravelHex != nil {
-						exitHex := pos
-						if c.GravelExitHex != nil {
-							exitHex = *c.GravelExitHex
-						}
+						exitHex := resolveGravelExitHex(c)
 						if _, ok := lt.CellAt(*c.GravelHex); ok {
 							addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
 								fmt.Sprintf("A posição virtual na Brita (%d, %d) de %s não pode ser uma Casa jogável da Pista.", c.GravelHex.Q, c.GravelHex.R, c.Name))
@@ -585,6 +594,10 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 						if !track.AreAdjacent(exitHex, *c.GravelHex) {
 							addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
 								fmt.Sprintf("A posição virtual na Brita (%d, %d) de %s deve ser adjacente à Casa de saída (%d, %d).", c.GravelHex.Q, c.GravelHex.R, c.Name, exitHex.Q, exitHex.R))
+						}
+						if c.GravelDir != nil && *c.GravelHex != track.Step(exitHex, *c.GravelDir) {
+							addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
+								fmt.Sprintf("A posição virtual na Brita (%d, %d) de %s deve corresponder a Step(exitHex, gravelDir).", c.GravelHex.Q, c.GravelHex.R, c.Name))
 						}
 					}
 				}
@@ -729,10 +742,7 @@ func reconstructRaceState(doc *SaveFile, lt *track.LoadedTrack) *engine.RaceStat
 			h := *c.GravelHex
 			cs.GravelHex = &h
 		} else if c.Status == engine.CarStatusGravel && c.GravelDir != nil && lt != nil {
-			exitHex := track.HexCoord{Q: c.Q, R: c.R}
-			if c.GravelExitHex != nil {
-				exitHex = *c.GravelExitHex
-			}
+			exitHex := resolveGravelExitHex(c)
 			cand := track.Step(exitHex, *c.GravelDir)
 			if _, playable := lt.CellAt(cand); !playable {
 				cs.GravelHex = &cand

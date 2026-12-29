@@ -510,12 +510,16 @@ func isHighSpeedGear(gear int) bool {
 	return gear >= 5
 }
 
-func abandonCar(state *RaceState, car *CarState, reason string) Event {
-	car.Status = CarStatusAbandoned
-	car.Gear = 0
+func clearGravelState(car *CarState) {
 	car.GravelExitHex = nil
 	car.GravelHex = nil
 	car.GravelDir = nil
+}
+
+func abandonCar(state *RaceState, car *CarState, reason string) Event {
+	car.Status = CarStatusAbandoned
+	car.Gear = 0
+	clearGravelState(car)
 	state.AbandonOrder = append(state.AbandonOrder, car.PilotID)
 	car.AbandonOrder = len(state.AbandonOrder)
 	return Event{
@@ -625,9 +629,7 @@ func executeNovaLargada(lt *track.LoadedTrack, state *RaceState, causador *CarSt
 		c.Started = false
 		c.MaxSectorReached = -1
 		c.LastLaunchRoll = nil
-		c.GravelExitHex = nil
-		c.GravelHex = nil
-		c.GravelDir = nil
+		clearGravelState(c)
 		remainingOrder = append(remainingOrder, c.PilotID)
 	}
 
@@ -670,6 +672,7 @@ func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDi
 	found := false
 	bestDir := preferredDir
 	bestDelta := 0.0
+	bestCrossesFinish := false
 	bestSameSurface := false
 	bestAngDist := 7
 
@@ -680,8 +683,9 @@ func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDi
 			continue
 		}
 		nhProg, _ := lt.ProgressOf(nh)
+		crossesFinish := lt.IsFinishEdge(hex, nh)
 		var delta float64
-		if lt.IsFinishEdge(hex, nh) {
+		if crossesFinish {
 			delta = (nhProg + 1.0) - currProg
 		} else if lt.IsFinishEdge(nh, hex) {
 			delta = (nhProg - 1.0) - currProg
@@ -700,10 +704,14 @@ func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDi
 		} else if delta > bestDelta+eps {
 			better = true
 		} else if delta >= bestDelta-eps {
-			if sameSurface && !bestSameSurface {
+			if crossesFinish && !bestCrossesFinish {
 				better = true
-			} else if sameSurface == bestSameSurface && angDist < bestAngDist {
-				better = true
+			} else if crossesFinish == bestCrossesFinish {
+				if sameSurface && !bestSameSurface {
+					better = true
+				} else if sameSurface == bestSameSurface && angDist < bestAngDist {
+					better = true
+				}
 			}
 		}
 
@@ -711,6 +719,7 @@ func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDi
 			found = true
 			bestDir = d
 			bestDelta = delta
+			bestCrossesFinish = crossesFinish
 			bestSameSurface = sameSurface
 			bestAngDist = angDist
 		}
@@ -1059,9 +1068,7 @@ func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarStat
 	car.Direction = dirVal
 	car.Gear = 1
 	car.Status = CarStatusRacing
-	car.GravelExitHex = nil
-	car.GravelHex = nil
-	car.GravelDir = nil
+	clearGravelState(car)
 
 	// Process finish line & sector progression when moving from exitHex -> dest (A-08).
 	if dest != exitHex && lt.IsFinishEdge(exitHex, dest) {
@@ -1686,9 +1693,7 @@ func ApplyManualAbandon(lt *track.LoadedTrack, state *RaceState, pilotID string,
 
 	car.Status = CarStatusAbandoned
 	car.Gear = 0
-	car.GravelExitHex = nil
-	car.GravelHex = nil
-	car.GravelDir = nil
+	clearGravelState(car)
 	next.AbandonOrder = append(next.AbandonOrder, pilotID)
 	car.AbandonOrder = len(next.AbandonOrder)
 

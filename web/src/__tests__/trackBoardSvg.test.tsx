@@ -618,8 +618,9 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(hexNode).not.toBeNull();
     expect(hexNode?.getAttribute('stroke-dasharray')).toBe('4 3');
 
-    // Keeps BRITA tag, omits legacy dashed red circle on the car itself
-    expect(carEl?.textContent).toContain('BRITA');
+    // Shared BRITA tag lives on the virtual hex group; car omits per-car BRITA tag and legacy dashed red circle
+    expect(virtualLayer?.querySelector('[data-gravel-hex="4,-12"]')?.textContent).toContain('BRITA');
+    expect(carEl?.textContent).not.toContain('BRITA');
     expect(carEl?.querySelector('circle[stroke="#f87171"]')).toBeNull();
   });
 
@@ -677,8 +678,12 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
       return { x: Number(m![1]), y: Number(m![2]) };
     };
 
-    // Only one shared virtual hex polygon for p-a and p-b
+    // Only one shared virtual hex polygon and one shared BRITA tag for p-a and p-b
     expect(container.querySelectorAll('[data-gravel-hex="4,-12"]').length).toBe(1);
+    const sharedHexEl = container.querySelector('[data-gravel-hex="4,-12"]');
+    expect(sharedHexEl?.textContent).toContain('BRITA');
+    expect(container.querySelector('[data-car-id="p-a"]')?.textContent).not.toContain('BRITA');
+    expect(container.querySelector('[data-car-id="p-b"]')?.textContent).not.toContain('BRITA');
 
     // Distinct separated positions (~14px apart for 2 cars)
     const a = parsePos('p-a');

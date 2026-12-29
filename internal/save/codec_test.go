@@ -770,5 +770,43 @@ func TestGravelHexRoundTripBackwardCompatAndValidation(t *testing.T) {
 				t.Fatalf("expected INVALID_GRAVEL_HEX error, got %v", err)
 			}
 		}
+
+		// gravelHex present when status != gravel -> invalid!
+		stRacingWithGravelHex := makeGravelState(exitHex, &farHex, gDir)
+		stRacingWithGravelHex.Cars[0].Status = engine.CarStatusRacing
+		stRacingWithGravelHex.Cars[0].Gear = 2
+		stRacingWithGravelHex.Cars[0].GravelExitHex = nil
+		stRacingWithGravelHex.Cars[0].GravelDir = nil
+		// Adjacent off-track hex (8,1) so only status mismatch triggers rejection.
+		adjOffTrack := track.Step(exitHex, gDir)
+		stRacingWithGravelHex.Cars[0].GravelHex = &adjOffTrack
+		rawNonGravel, err := save.Encode(lt, stRacingWithGravelHex, nil, now)
+		if err != nil {
+			t.Fatalf("Encode non-gravel car with gravelHex: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawNonGravel); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX for non-gravel car with gravelHex")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error for non-gravel car, got %v", err)
+			}
+		}
+
+		// gravelHex does not match Step(exitHex, gravelDir) -> invalid!
+		// On minimal oval, (7,1) has off-track neighbors in dir 0 (8,1) and dir 1 (7,2).
+		wrongDirHex := track.Step(exitHex, 1)
+		rawDirMismatch, err := save.Encode(lt, makeGravelState(exitHex, &wrongDirHex, 0), nil, now)
+		if err != nil {
+			t.Fatalf("Encode mismatched gravelHex/gravelDir: %v", err)
+		}
+		if _, err := save.DecodeAndValidate(rawDirMismatch); err == nil {
+			t.Fatal("expected INVALID_GRAVEL_HEX when gravelHex != Step(exitHex, gravelDir)")
+		} else {
+			verrs, ok := err.(*save.ValidationErrors)
+			if !ok || len(verrs.Errors) == 0 || verrs.Errors[0].Code != "INVALID_GRAVEL_HEX" {
+				t.Fatalf("expected INVALID_GRAVEL_HEX error for dir mismatch, got %v", err)
+			}
+		}
 	})
 }

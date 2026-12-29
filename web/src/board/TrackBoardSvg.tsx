@@ -88,8 +88,8 @@ function computeGravelOffsets(cars: BoardCarRender[], ori: TrackDefinition['orie
     if (car.status !== 'gravel') continue;
     const normDir = ((car.gravelDir ?? 0) % 6 + 6) % 6;
     const key = car.gravelHex
-      ? `hex:${car.gravelHex.q},${car.gravelHex.r}`
-      : `wall:${car.q},${car.r}:${normDir}`;
+      ? `hex:${cellKey(car.gravelHex.q, car.gravelHex.r)}`
+      : `wall:${cellKey(car.q, car.r)}:${normDir}`;
     const list = groups.get(key);
     if (list) list.push(car);
     else groups.set(key, [car]);
@@ -297,6 +297,7 @@ export function TrackBoardSvg({
       const center = hexToPixel(gh.q, gh.r, ori, HEX_R);
       return {
         key,
+        center,
         pts: polygonPoints(hexCorners(center.x, center.y, ori, HEX_R - 0.6)),
       };
     });
@@ -744,6 +745,30 @@ export function TrackBoardSvg({
                   strokeDasharray="4 3"
                   strokeOpacity={0.78}
                 />
+                <g
+                  transform={`translate(${vh.center.x.toFixed(1)},${vh.center.y.toFixed(1)}) rotate(${counterRot}) translate(0,20)`}
+                >
+                  <rect
+                    x={-19}
+                    y={-8}
+                    width={38}
+                    height={14}
+                    rx={4}
+                    fill="#0f172a"
+                    stroke="#ef4444"
+                    strokeWidth={1.5}
+                  />
+                  <text
+                    x={0}
+                    y={2.5}
+                    textAnchor="middle"
+                    fontSize={8.5}
+                    fontWeight={900}
+                    fill="#ef4444"
+                  >
+                    BRITA
+                  </text>
+                </g>
               </g>
             ))}
           </g>
@@ -760,7 +785,7 @@ export function TrackBoardSvg({
             const specialTag =
               car.status === 'oil_spin'
                 ? { text: 'ÓLEO', color: '#f59e0b' }
-                : car.status === 'gravel'
+                : car.status === 'gravel' && !car.gravelHex
                   ? { text: 'BRITA', color: '#ef4444' }
                   : car.status === 'pit'
                     ? { text: 'BOX', color: '#c084fc' }
@@ -858,7 +883,7 @@ export function TrackBoardSvg({
                       {specialTag.text}
                     </text>
                   </g>
-                ) : car.isActiveTurn ? (
+                ) : car.isActiveTurn && car.status !== 'gravel' ? (
                   <g transform={`rotate(${counterRot}) translate(0,22)`}>
                     <rect
                       x={-28}
