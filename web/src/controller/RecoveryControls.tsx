@@ -1,3 +1,4 @@
+import { dirBetween } from '../shared/hexDirs';
 import type { AvailableAction } from '../shared/protocol';
 import { formatDirectionShort, getOutcomeMeta } from '../shared/raceMeta';
 
@@ -105,7 +106,11 @@ export function RecoveryControls({
           {actions.map((act) => {
             const selected = act.actionId === selectedActionId;
             const isSelf = act.actionId === 'gravel-return-self';
-            const dir = act.direction ?? 0;
+            const stepDir =
+              !isSelf && act.from && act.destination
+                ? dirBetween(act.from, act.destination)
+                : -1;
+            const dir = stepDir >= 0 ? stepDir : (act.direction ?? 0);
             const om = getOutcomeMeta(act.outcome, act.causesAbandonment);
             return (
               <button

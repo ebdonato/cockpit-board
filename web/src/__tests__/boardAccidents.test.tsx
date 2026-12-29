@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardApp } from '../board/BoardApp';
+import { HEX_R, hexToPixel } from '../board/hex';
 import { CockpitClient } from '../shared/client';
 import type {
   RaceView,
@@ -285,5 +286,53 @@ describe('Tabuleiro — Estados Especiais (ÓLEO, BRITA, ABANDONO) e Banners de 
     expect(restartBanner).toHaveAttribute('data-banner-tone', 'restart');
     expect(restartBanner.textContent).toMatch(/Nova Largada #1/i);
     expect(screen.getByText(/Nova Largada #1 · Semáforo/i)).toBeInTheDocument();
+  });
+
+  it('forwards gravelHex from RoomSnapshot to SVG positioning and virtual hex rendering', async () => {
+    const base = makeRaceWithSpecialStates();
+    const gravelHex = { q: 4, r: -12 };
+    const race: RaceView = {
+      ...base,
+      cars: base.cars.map((c) =>
+        c.pilotId === 'pilot-2'
+          ? { ...c, q: 4, r: -11, gravelExitHex: { q: 4, r: -11 }, gravelHex, gravelDir: 4 }
+          : c,
+      ),
+    };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/info')) {
+        return new Response(JSON.stringify(makeInfo()), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/track')) {
+        return new Response(JSON.stringify({ trackHash: 'c'.repeat(64), track: interlagosTrack }), { status: 200 });
+      }
+      return new Response(JSON.stringify(makeRoom(race)), { status: 200 });
+    });
+
+    const client = new CockpitClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const { container } = render(
+      <BoardApp
+        client={client}
+        wsUrl="ws://localhost:8080/ws/v1"
+        webSocketFactory={(u) => new MockWS(u) as unknown as WebSocket}
+      />,
+    );
+
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    act(() => {
+      MockWS.instances[0].open();
+      MockWS.instances[0].receive({ type: 'snapshot', room: makeRoom(race) });
+    });
+
+    const expectedPx = hexToPixel(gravelHex.q, gravelHex.r, interlagosTrack.orientation, HEX_R);
+    await waitFor(() => {
+      expect(container.querySelector('[data-gravel-hex="4,-12"]')).not.toBeNull();
+    });
+    const carEl = container.querySelector('[data-car-id="pilot-2"]');
+    const match = /translate\(([-\d.]+),([-\d.]+)\)/.exec(carEl?.getAttribute('transform') ?? '');
+    expect(match).not.toBeNull();
+    expect(Number(match![1])).toBeCloseTo(expectedPx.x, 1);
+    expect(Number(match![2])).toBeCloseTo(expectedPx.y, 1);
   });
 });
