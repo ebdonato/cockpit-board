@@ -95,11 +95,11 @@ function getCarVisualPos(car: BoardCarRender, ori: TrackDefinition['orientation'
 
 export function CarChassisSvg({
   equipe,
-  isGhost = false,
+  showShadow = true,
   showOutline = true,
 }: {
   equipe: EquipeSpec;
-  isGhost?: boolean;
+  showShadow?: boolean;
   showOutline?: boolean;
 }) {
   const colorHex = equipe.hex;
@@ -107,7 +107,7 @@ export function CarChassisSvg({
   const noseTip = equipe.text;
   return (
     <>
-      {!isGhost && <ellipse cx={0} cy={2} rx={14} ry={8.5} fill="rgba(0,0,0,0.45)" />}
+      {showShadow && <ellipse cx={0} cy={2} rx={14} ry={8.5} fill="rgba(0,0,0,0.45)" />}
       {showOutline && (
         <g
           data-car-outline="contrast"
@@ -745,7 +745,7 @@ export function TrackBoardSvg({
                 )}
 
                 <g transform={`rotate(${visualAng})`}>
-                  <CarChassisSvg equipe={spec} isGhost={isDimmedOrigin} showOutline={!isDimmedOrigin} />
+                  <CarChassisSvg equipe={spec} showShadow={!isDimmedOrigin} showOutline={!isDimmedOrigin} />
                 </g>
 
                 {!isDimmedOrigin && (
@@ -872,7 +872,7 @@ export function TrackBoardSvg({
               transform={`translate(${previewGeom.endPx.x.toFixed(1)},${previewGeom.endPx.y.toFixed(1)}) rotate(${previewGeom.destAng})`}
               opacity={0.95}
             >
-              <CarChassisSvg equipe={previewGeom.colorSpec} isGhost />
+              <CarChassisSvg equipe={previewGeom.colorSpec} showShadow={false} />
             </g>
             <g
               data-intent-pill="true"

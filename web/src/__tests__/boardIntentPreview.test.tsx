@@ -1,5 +1,6 @@
 import { act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { RoomSnapshot } from '../shared/protocol';
 import {
   MockWS,
   makeRace,
@@ -7,21 +8,25 @@ import {
   renderBoardWithFakeAudio,
 } from './fixtures/boardTestHarness';
 
+function mountBoardWithSnapshot(room: RoomSnapshot) {
+  const view = renderBoardWithFakeAudio({ initialRoom: room });
+  const ws = MockWS.instances[0];
+  act(() => {
+    ws.open();
+    ws.receive({ type: 'snapshot', room });
+  });
+  return { ...view, ws };
+}
+
 describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
   beforeEach(() => {
     MockWS.instances = [];
   });
 
-  it('dims the active car during a normal move preview, keeps rivals at 100%, and restores on actionId: null', async () => {
+  it('dims the active car during a normal move Prévia de Jogada, keeps rivals at 100%, and restores on actionId: null', async () => {
     const race = makeRace('racing');
     const room = makeRoom(1, race);
-    const { container } = renderBoardWithFakeAudio({ initialRoom: room });
-
-    const ws = MockWS.instances[0];
-    act(() => {
-      ws.open();
-      ws.receive({ type: 'snapshot', room });
-    });
+    const { container, ws } = mountBoardWithSnapshot(room);
 
     await waitFor(() => {
       expect(container.querySelector('[data-car-id="pilot-1"]')).not.toBeNull();
@@ -104,7 +109,7 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
     expect(restoredCar?.textContent).toContain('Ayrton');
   });
 
-  it('hides the origin car 100% during oil_straighten and restores spin state on actionId: null', async () => {
+  it('hides the origin car 100% during oil_straighten and restores Derrapagem state on actionId: null', async () => {
     const base = makeRace('racing');
     const race = makeRace({
       cars: base.cars.map((c) =>
@@ -112,13 +117,7 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
       ),
     });
     const room = makeRoom(1, race);
-    const { container } = renderBoardWithFakeAudio({ initialRoom: room });
-
-    const ws = MockWS.instances[0];
-    act(() => {
-      ws.open();
-      ws.receive({ type: 'snapshot', room });
-    });
+    const { container, ws } = mountBoardWithSnapshot(room);
 
     await waitFor(() => {
       expect(container.querySelector('[data-car-id="pilot-1"]')?.textContent).toContain('ÓLEO');
@@ -166,13 +165,7 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
       ),
     });
     const room = makeRoom(1, race);
-    const { container } = renderBoardWithFakeAudio({ initialRoom: room });
-
-    const ws = MockWS.instances[0];
-    act(() => {
-      ws.open();
-      ws.receive({ type: 'snapshot', room });
-    });
+    const { container, ws } = mountBoardWithSnapshot(room);
 
     await waitFor(() => {
       expect(container.querySelector('[data-car-id="pilot-1"]')?.textContent).toContain('BRITA');
@@ -223,13 +216,7 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
       ),
     });
     const pitRoom = makeRoom(1, pitRace);
-    const { container } = renderBoardWithFakeAudio({ initialRoom: pitRoom });
-
-    const ws = MockWS.instances[0];
-    act(() => {
-      ws.open();
-      ws.receive({ type: 'snapshot', room: pitRoom });
-    });
+    const { container, ws } = mountBoardWithSnapshot(pitRoom);
 
     await waitFor(() => {
       expect(container.querySelector('[data-car-id="pilot-1"]')?.textContent).toContain('BOX');
@@ -311,13 +298,7 @@ describe('BoardApp — Prévia de Jogada via WebSocket (Spec #57)', () => {
   it('targets the specific pilotId from the intent frame even if another car is marked active', async () => {
     const race = makeRace({ activePilotId: 'pilot-2', activeIndex: 1 });
     const room = makeRoom(1, race);
-    const { container } = renderBoardWithFakeAudio({ initialRoom: room });
-
-    const ws = MockWS.instances[0];
-    act(() => {
-      ws.open();
-      ws.receive({ type: 'snapshot', room });
-    });
+    const { container, ws } = mountBoardWithSnapshot(room);
 
     await waitFor(() => {
       expect(container.querySelector('[data-car-id="pilot-1"]')).not.toBeNull();
