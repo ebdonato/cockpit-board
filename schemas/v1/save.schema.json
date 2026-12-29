@@ -136,6 +136,9 @@
         "gravelExitHex": {
           "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/HexCoord"
         },
+        "gravelHex": {
+          "$ref": "https://cockpit-digital.local/schemas/v1/protocol.schema.json#/$defs/HexCoord"
+        },
         "gravelDir": { "type": "integer", "minimum": 0, "maximum": 5 },
         "lastLaunchRoll": {
           "type": "array",

@@ -217,9 +217,14 @@ func BuildView(lt *track.LoadedTrack, state *RaceState) *RaceView {
 		if len(c.LastLaunchRoll) > 0 {
 			rollCopy = append([]int(nil), c.LastLaunchRoll...)
 		}
-		var gravelHex *track.HexCoord
+		var gravelExitHex *track.HexCoord
 		if c.GravelExitHex != nil {
 			h := *c.GravelExitHex
+			gravelExitHex = &h
+		}
+		var gravelHex *track.HexCoord
+		if c.GravelHex != nil {
+			h := *c.GravelHex
 			gravelHex = &h
 		}
 		var gravelDir *int
@@ -248,7 +253,8 @@ func BuildView(lt *track.LoadedTrack, state *RaceState) *RaceView {
 			Started:        c.Started,
 			Progress:       prog,
 			LastLaunchRoll: rollCopy,
-			GravelExitHex:  gravelHex,
+			GravelExitHex:  gravelExitHex,
+			GravelHex:      gravelHex,
 			GravelDir:      gravelDir,
 			FinishOrder:    c.FinishOrder,
 			AbandonOrder:   c.AbandonOrder,

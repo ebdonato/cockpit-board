@@ -145,4 +145,52 @@ describe('Cross-language JSON Schema Draft 2020-12 contracts (TypeScript)', () =
     const digest2 = computeSaveIntegrityDigest(reordered);
     expect(digest2).toBe(digest1);
   });
+
+  it('validates CarView and SavedCarState with gravelHex present and omitted', () => {
+    const validateCarView = validateProtocolDef('CarView');
+    const baseCarView = {
+      pilotId: 'p1',
+      name: 'Ayrton',
+      color: 'yellow',
+      gridPosition: 1,
+      position: 1,
+      q: 5,
+      r: -11,
+      direction: 4,
+      gear: 0,
+      vl: 5,
+      limiterGear: 6,
+      tireMismatch: false,
+      status: 'gravel',
+      tireType: 'slick',
+      wear: { suspension: 1, tires: 1, spoiler: 1, brakes: 0 },
+      reserveCar: true,
+      lap: 1,
+      started: true,
+      progress: 0.12,
+      gravelExitHex: { q: 5, r: -11 },
+      gravelDir: 4,
+    };
+    expect(validateCarView(baseCarView), JSON.stringify(validateCarView.errors)).toBe(true);
+    expect(
+      validateCarView({ ...baseCarView, gravelHex: { q: 5, r: -12 } }),
+      JSON.stringify(validateCarView.errors),
+    ).toBe(true);
+
+    const saveBase = loadJson(
+      resolve(fixturesDir, 'save', 'valid', 'racing-no-integrity.save.json'),
+    ) as { state: { cars: Array<Record<string, unknown>> } };
+    expect(validateSave(saveBase), JSON.stringify(validateSave.errors)).toBe(true);
+
+    const saveWithGravelHex = structuredClone(saveBase);
+    saveWithGravelHex.state.cars[0] = {
+      ...saveWithGravelHex.state.cars[0],
+      status: 'gravel',
+      gear: 0,
+      gravelExitHex: { q: 6, r: 0 },
+      gravelHex: { q: 6, r: 1 },
+      gravelDir: 1,
+    };
+    expect(validateSave(saveWithGravelHex), JSON.stringify(validateSave.errors)).toBe(true);
+  });
 });
