@@ -577,5 +577,42 @@ describe('Painel de Controle — Preservação de seleções e layout mobile (#5
     expect(rootEl).toHaveClass('min-h-dvh');
     expect(container.querySelector('main')).not.toHaveClass('flex-1');
     expect(container.querySelector('main')).not.toHaveClass('overflow-y-auto');
+
+    // 6. Finished screen
+    const finishedRace = makeRace({ phase: 'finished' });
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 15,
+        room: makeRoom(finishedRace, 15),
+        events: [],
+        self: { pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true },
+        availableActions: [],
+      });
+    });
+    await waitFor(() => expect(screen.getByText(/Corrida Encerrada/i)).toBeInTheDocument());
+    expect(rootEl).toHaveClass('min-h-dvh');
+    expect(container.querySelector('main')).not.toHaveClass('flex-1');
+
+    // 7. Lobby screen
+    const lobbyRoom: RoomSnapshot = {
+      ...makeRoom(makeRace(), 16),
+      phase: 'lobby',
+      race: null,
+    };
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 16,
+        room: lobbyRoom,
+        events: [],
+        self: { pilotId: 'pilot-1', name: 'Ayrton', color: 'yellow', connected: true },
+        availableActions: [],
+      });
+    });
+    await waitFor(() => expect(screen.getByText(/Seu carro no Lobby/i)).toBeInTheDocument());
+    expect(rootEl).toHaveClass('min-h-dvh');
+    expect(container.querySelector('main')).not.toHaveClass('flex-1');
+    expect(container.querySelector('footer')).not.toHaveClass('mt-auto');
   });
 });

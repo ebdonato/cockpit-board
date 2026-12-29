@@ -437,10 +437,11 @@ export function ControllerApp({
     );
   }, [moveActions, selectedGear, useBrake]);
 
-  const canBrakeForSelectedGear = useMemo(() => {
-    if (selectedGear === null) return false;
-    return moveActions.some((a) => a.gear === selectedGear && a.useBrake === true);
-  }, [moveActions, selectedGear]);
+  function hasBrakeForGear(gear: number): boolean {
+    return moveActions.some((a) => a.gear === gear && a.useBrake === true);
+  }
+
+  const canBrakeForSelectedGear = selectedGear !== null && hasBrakeForGear(selectedGear);
 
   const selectedAction = useMemo(
     () => availableActions.find((a) => a.actionId === selectedActionId) ?? null,
@@ -473,25 +474,22 @@ export function ControllerApp({
     return null;
   }
 
-  function handleSelectGear(gear: number) {
-    const canBrakeInNextGear = moveActions.some(
-      (a) => a.gear === gear && a.useBrake === true,
-    );
-    const nextUseBrake = useBrake && canBrakeInNextGear;
-    const preserved = findMatchingMoveAction(gear, nextUseBrake);
-    setSelectedGear(gear);
+  function applyMoveSelection(nextGear: number, nextUseBrake: boolean) {
+    const preserved = findMatchingMoveAction(nextGear, nextUseBrake);
+    const nextActionId = preserved ? preserved.actionId : null;
+    setSelectedGear(nextGear);
     setUseBrake(nextUseBrake);
-    setSelectedActionId(preserved ? preserved.actionId : null);
-    publishIntent(preserved ? preserved.actionId : null);
+    setSelectedActionId(nextActionId);
+    publishIntent(nextActionId);
+  }
+
+  function handleSelectGear(gear: number) {
+    applyMoveSelection(gear, useBrake && hasBrakeForGear(gear));
   }
 
   function handleToggleBrake() {
     if (!canBrakeForSelectedGear || selectedGear === null) return;
-    const nextUseBrake = !useBrake;
-    const preserved = findMatchingMoveAction(selectedGear, nextUseBrake);
-    setUseBrake(nextUseBrake);
-    setSelectedActionId(preserved ? preserved.actionId : null);
-    publishIntent(preserved ? preserved.actionId : null);
+    applyMoveSelection(selectedGear, !useBrake);
   }
 
   function handleSelectDirection(action: AvailableAction) {
@@ -794,7 +792,7 @@ export function ControllerApp({
 
       {/* Corpo principal conforme fase da Sala */}
       {claimingTransfer ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col items-center p-4">
           <section className="w-full rounded-2xl border border-sky-400/40 bg-[#091529]/90 p-6 text-center shadow-xl">
             <h1 className="text-lg font-black text-white">Assumindo carro...</h1>
             <p className="mt-2 text-xs text-blue-200">
@@ -803,7 +801,7 @@ export function ControllerApp({
           </section>
         </main>
       ) : isLateVisitor ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4">
           <section className="flex flex-col items-center gap-4 rounded-2xl border border-white/15 bg-[#091529]/85 p-6 text-center shadow-xl">
             <h1 className="text-xl font-black text-white">Corrida em andamento</h1>
             <p className="text-sm text-blue-100">
@@ -819,7 +817,7 @@ export function ControllerApp({
           </section>
         </main>
       ) : room && race && room.phase === 'seat_claim' ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
           <section className="flex flex-col gap-3 rounded-2xl border-2 border-sky-400/60 bg-[#091529]/90 p-5 shadow-xl">
             <div className="text-center">
               <span className="rounded-full bg-sky-500/20 px-3 py-0.5 text-[10px] font-black tracking-wider text-sky-300 uppercase">
@@ -1126,7 +1124,7 @@ export function ControllerApp({
           )}
         </div>
       ) : room && race && room.phase === 'finished' ? (
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
           <section className="rounded-2xl border border-amber-400/50 bg-[#091529]/90 p-5 text-center shadow-xl">
             <div className="text-3xl" aria-hidden="true">
               🏁
@@ -1172,7 +1170,7 @@ export function ControllerApp({
         </main>
       ) : (
         /* Lobby View */
-        <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
+        <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4">
           <section className="flex flex-col gap-4 rounded-2xl border border-white/15 bg-[#091529]/85 p-4 shadow-xl">
             <div>
               <h1 className="text-lg font-black text-white">
@@ -1313,7 +1311,7 @@ export function ControllerApp({
             </section>
           )}
 
-          <footer className="mt-auto flex items-center justify-center gap-4 pt-2 text-xs text-blue-200/70">
+          <footer className="flex items-center justify-center gap-4 pt-2 text-xs text-blue-200/70">
             <a href="/" className="hover:text-white">
               Tabuleiro
             </a>
