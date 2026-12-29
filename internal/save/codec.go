@@ -92,6 +92,7 @@ type SavedCarState struct {
 	Started          bool              `json:"started"`
 	MaxSectorReached int               `json:"maxSectorReached"`
 	GravelExitHex    *track.HexCoord   `json:"gravelExitHex,omitempty"`
+	GravelHex        *track.HexCoord   `json:"gravelHex,omitempty"`
 	GravelDir        *int              `json:"gravelDir,omitempty"`
 	LastLaunchRoll   []int             `json:"lastLaunchRoll,omitempty"`
 }
@@ -218,6 +219,10 @@ func Encode(lt *track.LoadedTrack, race *engine.RaceState, events []json.RawMess
 		if c.GravelExitHex != nil {
 			h := *c.GravelExitHex
 			sc.GravelExitHex = &h
+		}
+		if c.GravelHex != nil {
+			h := *c.GravelHex
+			sc.GravelHex = &h
 		}
 		if c.GravelDir != nil {
 			d := *c.GravelDir
@@ -382,7 +387,7 @@ func DecodeAndValidate(raw []byte) (*DecodedSave, error) {
 		}
 	}
 
-	raceState := reconstructRaceState(&doc)
+	raceState := reconstructRaceState(&doc, lt)
 
 	return &DecodedSave{
 		Save:      doc,
@@ -568,6 +573,20 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 								fmt.Sprintf("A Casa de saída da Brita (%d, %d) de %s não existe na Pista.", c.GravelExitHex.Q, c.GravelExitHex.R, c.Name))
 						}
 					}
+					if c.GravelHex != nil {
+						exitHex := pos
+						if c.GravelExitHex != nil {
+							exitHex = *c.GravelExitHex
+						}
+						if _, ok := lt.CellAt(*c.GravelHex); ok {
+							addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
+								fmt.Sprintf("A posição virtual na Brita (%d, %d) de %s não pode ser uma Casa jogável da Pista.", c.GravelHex.Q, c.GravelHex.R, c.Name))
+						}
+						if !track.AreAdjacent(exitHex, *c.GravelHex) {
+							addErr("INVALID_GRAVEL_HEX", fieldPrefix+".gravelHex",
+								fmt.Sprintf("A posição virtual na Brita (%d, %d) de %s deve ser adjacente à Casa de saída (%d, %d).", c.GravelHex.Q, c.GravelHex.R, c.Name, exitHex.Q, exitHex.R))
+						}
+					}
 				}
 			}
 		}
@@ -658,7 +677,7 @@ func validateDomainInvariants(doc *SaveFile, lt *track.LoadedTrack) []Validation
 	return errs
 }
 
-func reconstructRaceState(doc *SaveFile) *engine.RaceState {
+func reconstructRaceState(doc *SaveFile, lt *track.LoadedTrack) *engine.RaceState {
 	st := &doc.State
 
 	finishIdx := make(map[string]int, len(st.FinishOrder))
@@ -705,6 +724,19 @@ func reconstructRaceState(doc *SaveFile) *engine.RaceState {
 		if c.GravelExitHex != nil {
 			h := *c.GravelExitHex
 			cs.GravelExitHex = &h
+		}
+		if c.GravelHex != nil {
+			h := *c.GravelHex
+			cs.GravelHex = &h
+		} else if c.Status == engine.CarStatusGravel && c.GravelDir != nil && lt != nil {
+			exitHex := track.HexCoord{Q: c.Q, R: c.R}
+			if c.GravelExitHex != nil {
+				exitHex = *c.GravelExitHex
+			}
+			cand := track.Step(exitHex, *c.GravelDir)
+			if _, playable := lt.CellAt(cand); !playable {
+				cs.GravelHex = &cand
+			}
 		}
 		if c.GravelDir != nil {
 			d := *c.GravelDir

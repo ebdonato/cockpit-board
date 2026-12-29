@@ -163,6 +163,7 @@ export interface CarView {
   progress: number;
   lastLaunchRoll?: [number, number] | number[];
   gravelExitHex?: HexCoord;
+  gravelHex?: HexCoord;
   gravelDir?: number;
   finishOrder?: number;
   abandonOrder?: number;

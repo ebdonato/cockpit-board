@@ -514,6 +514,7 @@ func abandonCar(state *RaceState, car *CarState, reason string) Event {
 	car.Status = CarStatusAbandoned
 	car.Gear = 0
 	car.GravelExitHex = nil
+	car.GravelHex = nil
 	car.GravelDir = nil
 	state.AbandonOrder = append(state.AbandonOrder, car.PilotID)
 	car.AbandonOrder = len(state.AbandonOrder)
@@ -625,6 +626,7 @@ func executeNovaLargada(lt *track.LoadedTrack, state *RaceState, causador *CarSt
 		c.MaxSectorReached = -1
 		c.LastLaunchRoll = nil
 		c.GravelExitHex = nil
+		c.GravelHex = nil
 		c.GravelDir = nil
 		remainingOrder = append(remainingOrder, c.PilotID)
 	}
@@ -661,25 +663,56 @@ func occupiedOnTrackHexes(state *RaceState, excludePilotID string) map[track.Hex
 }
 
 func bestReentryDirection(lt *track.LoadedTrack, hex track.HexCoord, preferredDir int) int {
-	// Keep preferredDir if at least one of {preferredDir-1, preferredDir, preferredDir+1} leads to a valid non-barrier cell.
-	for _, d := range []int{0, -1, 1} {
-		cand := ((preferredDir+d)%6 + 6) % 6
-		nh := track.Step(hex, cand)
-		if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(hex, nh) {
-			return preferredDir
-		}
-	}
-	// Otherwise choose the valid non-barrier neighbor with highest track progress.
+	const eps = 1e-9
+	currCell, hasCurr := lt.CellAt(hex)
+	currProg, _ := lt.ProgressOf(hex)
+
+	found := false
 	bestDir := preferredDir
-	bestProg := -1.0
+	bestDelta := 0.0
+	bestSameSurface := false
+	bestAngDist := 7
+
 	for d := 0; d < 6; d++ {
 		nh := track.Step(hex, d)
-		if _, ok := lt.CellAt(nh); ok && !lt.HasBarrier(hex, nh) {
-			p, _ := lt.ProgressOf(nh)
-			if p > bestProg {
-				bestProg = p
-				bestDir = d
+		nCell, ok := lt.CellAt(nh)
+		if !ok || lt.HasBarrier(hex, nh) {
+			continue
+		}
+		nhProg, _ := lt.ProgressOf(nh)
+		var delta float64
+		if lt.IsFinishEdge(hex, nh) {
+			delta = (nhProg + 1.0) - currProg
+		} else if lt.IsFinishEdge(nh, hex) {
+			delta = (nhProg - 1.0) - currProg
+		} else {
+			delta = nhProg - currProg
+		}
+		sameSurface := hasCurr && nCell.Surface == currCell.Surface
+		angDist := ((d - preferredDir) % 6 + 6) % 6
+		if 6-angDist < angDist {
+			angDist = 6 - angDist
+		}
+
+		better := false
+		if !found {
+			better = true
+		} else if delta > bestDelta+eps {
+			better = true
+		} else if delta >= bestDelta-eps {
+			if sameSurface && !bestSameSurface {
+				better = true
+			} else if sameSurface == bestSameSurface && angDist < bestAngDist {
+				better = true
 			}
+		}
+
+		if better {
+			found = true
+			bestDir = d
+			bestDelta = delta
+			bestSameSurface = sameSurface
+			bestAngDist = angDist
 		}
 	}
 	return bestDir
@@ -840,6 +873,77 @@ func applyOilStayStoppedAction(lt *track.LoadedTrack, state *RaceState, car *Car
 	return state, events, nil
 }
 
+func buildGravelReturnAction(lt *track.LoadedTrack, state *RaceState, car *CarState, exitHex, dest track.HexCoord, cell track.Cell, actionID string) AvailableAction {
+	g := 1
+	s := 1
+	dirVal := bestReentryDirection(lt, dest, car.Direction)
+	fromCopy := exitHex
+	destCopy := dest
+
+	crossesFinish := dest != exitHex && lt.IsFinishEdge(exitHex, dest)
+	nextStarted := car.Started
+	nextLap := car.Lap
+	completesLap := false
+	finishesRace := false
+	tiresLapWear := 0
+	if crossesFinish && !car.Started {
+		nextStarted = true
+	} else if crossesFinish && car.Started && car.MaxSectorReached == int(track.Sector2) {
+		completesLap = true
+		nextLap = car.Lap + 1
+		if nextLap >= state.Settings.TotalLaps {
+			finishesRace = true
+		} else {
+			tiresLapWear = 1
+		}
+	}
+
+	triggersWeatherPoint := false
+	weatherPointNumber := 0
+	activeWP := state.Weather.ActiveWeatherPoint
+	if activeWP > 0 && nextStarted && (nextLap+1) >= state.Weather.TriggerLap && isAtOrPastWeatherPoint(lt, dest, activeWP) {
+		triggersWeatherPoint = true
+		weatherPointNumber = activeWP
+	}
+
+	out := OutcomeTrack
+	if finishesRace {
+		out = OutcomeFinish
+	} else if cell.Oil {
+		out = OutcomeOil
+	} else if completesLap {
+		out = OutcomeFinish
+	} else if cell.Surface == "pit" {
+		out = OutcomeBoxes
+	}
+
+	var wdPtr *WearDelta
+	if tiresLapWear > 0 {
+		wd := WearDelta{Tires: tiresLapWear}
+		wdPtr = &wd
+	}
+	causesAbandon := (car.Wear.Tires + tiresLapWear) >= 7
+
+	return AvailableAction{
+		ActionID:             actionID,
+		Type:                 ActionGravelReturn,
+		Gear:                 &g,
+		Direction:            &dirVal,
+		Steps:                &s,
+		From:                 &fromCopy,
+		Path:                 []track.HexCoord{destCopy},
+		Destination:          &destCopy,
+		Outcome:              out,
+		CrossesFinish:        crossesFinish,
+		CompletesLap:         completesLap,
+		FinishesRace:         finishesRace,
+		TriggersWeatherPoint: triggersWeatherPoint,
+		WeatherPointNumber:   weatherPointNumber,
+		WearDelta:            wdPtr,
+		CausesAbandonment:    causesAbandon,
+	}
+}
+
 func computeGravelReturnActions(lt *track.LoadedTrack, state *RaceState, car *CarState) []AvailableAction {
 	exitHex := track.HexCoord{Q: car.Q, R: car.R}
 	if car.GravelExitHex != nil {
@@ -848,35 +952,16 @@ func computeGravelReturnActions(lt *track.LoadedTrack, state *RaceState, car *Ca
 	occupied := occupiedOnTrackHexes(state, car.PilotID)
 	actions := make([]AvailableAction, 0, 7)
 
-	// 1. Returning to gravelExitHex itself (if free, A-14).
-	if _, occ := occupied[exitHex]; !occ {
+	// 1. Returning to gravelExitHex itself (if free, and adjacent to GravelHex when external Brita, A-14).
+	_, exitOcc := occupied[exitHex]
+	exitAdjGravel := car.GravelHex == nil || track.AreAdjacent(*car.GravelHex, exitHex)
+	if !exitOcc && exitAdjGravel {
 		if cell, ok := lt.CellAt(exitHex); ok {
-			g := 1
-			s := 1
-			d := bestReentryDirection(lt, exitHex, car.Direction)
-			fromCopy := exitHex
-			destCopy := exitHex
-			out := OutcomeTrack
-			if cell.Oil {
-				out = OutcomeOil
-			} else if cell.Surface == "pit" {
-				out = OutcomeBoxes
-			}
-			actions = append(actions, AvailableAction{
-				ActionID:    "gravel-return-self",
-				Type:        ActionGravelReturn,
-				Gear:        &g,
-				Direction:   &d,
-				Steps:       &s,
-				From:        &fromCopy,
-				Path:        []track.HexCoord{destCopy},
-				Destination: &destCopy,
-				Outcome:     out,
-			})
+			actions = append(actions, buildGravelReturnAction(lt, state, car, exitHex, exitHex, cell, "gravel-return-self"))
 		}
 	}
 
-	// 2. Returning to any free adjacent playable Casa without crossing a Muro (A-14).
+	// 2. Returning to any free adjacent playable Casa without crossing a Muro (and adjacent to GravelHex when external Brita, A-14).
 	for d := 0; d < 6; d++ {
 		nextHex := track.Step(exitHex, d)
 		cell, ok := lt.CellAt(nextHex)
@@ -886,59 +971,10 @@ func computeGravelReturnActions(lt *track.LoadedTrack, state *RaceState, car *Ca
 		if _, occ := occupied[nextHex]; occ {
 			continue
 		}
-		g := 1
-		s := 1
-		dirVal := d
-		fromCopy := exitHex
-		destCopy := nextHex
-
-		crossesFinish := lt.IsFinishEdge(exitHex, nextHex)
-		completesLap := false
-		finishesRace := false
-		tiresLapWear := 0
-		if crossesFinish && car.Started && car.MaxSectorReached == int(track.Sector2) {
-			completesLap = true
-			if car.Lap+1 >= state.Settings.TotalLaps {
-				finishesRace = true
-			} else {
-				tiresLapWear = 1
-			}
+		if car.GravelHex != nil && !track.AreAdjacent(*car.GravelHex, nextHex) {
+			continue
 		}
-
-		out := OutcomeTrack
-		if finishesRace {
-			out = OutcomeFinish
-		} else if cell.Oil {
-			out = OutcomeOil
-		} else if completesLap {
-			out = OutcomeFinish
-		} else if cell.Surface == "pit" {
-			out = OutcomeBoxes
-		}
-
-		var wdPtr *WearDelta
-		if tiresLapWear > 0 {
-			wd := WearDelta{Tires: tiresLapWear}
-			wdPtr = &wd
-		}
-		causesAbandon := (car.Wear.Tires + tiresLapWear) >= 7
-
-		actions = append(actions, AvailableAction{
-			ActionID:          fmt.Sprintf("gravel-return-d%d", d),
-			Type:              ActionGravelReturn,
-			Gear:              &g,
-			Direction:         &dirVal,
-			Steps:             &s,
-			From:              &fromCopy,
-			Path:              []track.HexCoord{destCopy},
-			Destination:       &destCopy,
-			Outcome:           out,
-			CrossesFinish:     crossesFinish,
-			CompletesLap:      completesLap,
-			FinishesRace:      finishesRace,
-			WearDelta:         wdPtr,
-			CausesAbandonment: causesAbandon,
-		})
+		actions = append(actions, buildGravelReturnAction(lt, state, car, exitHex, nextHex, cell, fmt.Sprintf("gravel-return-d%d", d)))
 	}
 
 	// A-16: If all valid return hexes are occupied, offer stay_stopped in PM.
@@ -1024,6 +1060,7 @@ func applyGravelTurnAction(lt *track.LoadedTrack, state *RaceState, car *CarStat
 	car.Gear = 1
 	car.Status = CarStatusRacing
 	car.GravelExitHex = nil
+	car.GravelHex = nil
 	car.GravelDir = nil
 
 	// Process finish line & sector progression when moving from exitHex -> dest (A-08).
@@ -1537,6 +1574,13 @@ func applyMoveAction(lt *track.LoadedTrack, state *RaceState, pilotID string, ac
 			car.Gear = 0
 			car.GravelExitHex = &exitCopy
 			car.GravelDir = &dirCopy
+			stepHex := track.Step(exitCopy, dirCopy)
+			if _, isPlayable := lt.CellAt(stepHex); !isPlayable {
+				gHex := stepHex
+				car.GravelHex = &gHex
+			} else {
+				car.GravelHex = nil
+			}
 		}
 	}
 
@@ -1643,6 +1687,7 @@ func ApplyManualAbandon(lt *track.LoadedTrack, state *RaceState, pilotID string,
 	car.Status = CarStatusAbandoned
 	car.Gear = 0
 	car.GravelExitHex = nil
+	car.GravelHex = nil
 	car.GravelDir = nil
 	next.AbandonOrder = append(next.AbandonOrder, pilotID)
 	car.AbandonOrder = len(next.AbandonOrder)

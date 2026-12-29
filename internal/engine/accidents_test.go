@@ -1,8 +1,10 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 
 	"github.com/ebdonato/cockpit-board/internal/engine"
@@ -1431,6 +1433,735 @@ func TestApplyManualAbandon(t *testing.T) {
 		}
 		if len(evs2) != 2 || evs2[1].Type != "race_finished" {
 			t.Fatalf("expected pilot_abandoned + race_finished, got %+v", evs2)
+		}
+	})
+}
+
+func TestGravelHexStateViewEntryAndCleanup(t *testing.T) {
+	lt := mustLoadInterlagos(t)
+
+	t.Run("external Brita sets GravelHex in state, clone, and view and keeps (q,r) at exitHex", func(t *testing.T) {
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 4, 2 // (5,-11) + dir 4 (0,-1) = (5,-12) off-track
+
+		next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(4),
+		}, nil)
+		if err != nil {
+			t.Fatalf("external gravel move: %v", err)
+		}
+		wantExit := track.HexCoord{Q: 5, R: -11}
+		wantGravel := track.HexCoord{Q: 5, R: -12}
+
+		cg := next.CarByPilotID(p1)
+		if cg.Q != wantExit.Q || cg.R != wantExit.R {
+			t.Fatalf("expected (q,r) to remain at exitHex %+v, got (%d,%d)", wantExit, cg.Q, cg.R)
+		}
+		if cg.GravelHex == nil || *cg.GravelHex != wantGravel {
+			t.Fatalf("expected GravelHex=%+v, got %+v", wantGravel, cg.GravelHex)
+		}
+
+		// Clone deep-copies GravelHex
+		cloned := next.Clone()
+		*cloned.CarByPilotID(p1).GravelHex = track.HexCoord{Q: 99, R: 99}
+		if *next.CarByPilotID(p1).GravelHex != wantGravel {
+			t.Fatalf("Clone must deep-copy GravelHex")
+		}
+
+		// BuildView projects GravelHex and GravelExitHex independently
+		view := engine.BuildView(lt, next)
+		cv := view.Cars[0]
+		if cv.GravelExitHex == nil || *cv.GravelExitHex != wantExit {
+			t.Fatalf("view GravelExitHex mismatch: got %+v want %+v", cv.GravelExitHex, wantExit)
+		}
+		if cv.GravelHex == nil || *cv.GravelHex != wantGravel {
+			t.Fatalf("view GravelHex mismatch: got %+v want %+v", cv.GravelHex, wantGravel)
+		}
+
+		// Return clears GravelHex
+		afterRet, _, err := engine.ApplyAction(lt, next, p1, engine.ActionInput{
+			Type:     engine.ActionGravelReturn,
+			ActionID: "gravel-return-self",
+		}, nil)
+		if err != nil {
+			t.Fatalf("gravel_return: %v", err)
+		}
+		if afterRet.CarByPilotID(p1).GravelHex != nil {
+			t.Fatalf("GravelHex must be cleared after gravel_return")
+		}
+	})
+
+	t.Run("internal Muro keeps GravelHex nil and keeps (q,r) at exitHex", func(t *testing.T) {
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -9, 1, 2 // (5,-9)->(5,-8) is an internal Muro between playable cells
+
+		next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(1),
+		}, nil)
+		if err != nil {
+			t.Fatalf("internal muro move: %v", err)
+		}
+		cg := next.CarByPilotID(p1)
+		if cg.Q != 5 || cg.R != -9 {
+			t.Fatalf("expected (q,r)=(5,-9), got (%d,%d)", cg.Q, cg.R)
+		}
+		if cg.GravelHex != nil {
+			t.Fatalf("expected GravelHex nil on internal Muro hit, got %+v", cg.GravelHex)
+		}
+		view := engine.BuildView(lt, next)
+		if view.Cars[0].GravelHex != nil {
+			t.Fatalf("expected view GravelHex nil on internal Muro hit, got %+v", view.Cars[0].GravelHex)
+		}
+	})
+
+	t.Run("abandonCar and ApplyManualAbandon clear GravelHex", func(t *testing.T) {
+		st := setupRacingState(t, lt, 2, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -11, 4, 2
+		c1.Wear.Suspension = 9 // +1 from low-speed gravel => 10 (Abandono)
+
+		next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(4),
+		}, nil)
+		if err != nil {
+			t.Fatalf("fatal gravel move: %v", err)
+		}
+		if next.CarByPilotID(p1).Status != engine.CarStatusAbandoned || next.CarByPilotID(p1).GravelHex != nil {
+			t.Fatalf("abandonCar must clear GravelHex, got %+v", next.CarByPilotID(p1))
+		}
+
+		// Manual abandon while in gravel
+		st2 := setupRacingState(t, lt, 2, defaultTestSettings())
+		p1b := st2.ActivePilotID()
+		c1b := st2.CarByPilotID(p1b)
+		c1b.Q, c1b.R, c1b.Direction, c1b.Gear = 5, -11, 4, 2
+		inGravel, _, err := engine.ApplyAction(lt, st2, p1b, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(4),
+		}, nil)
+		if err != nil {
+			t.Fatalf("gravel move: %v", err)
+		}
+		if inGravel.CarByPilotID(p1b).GravelHex == nil {
+			t.Fatal("expected GravelHex to be set before manual abandon")
+		}
+		abandoned, _, err := engine.ApplyManualAbandon(lt, inGravel, p1b, engine.NewSeededRNG(1))
+		if err != nil {
+			t.Fatalf("ApplyManualAbandon: %v", err)
+		}
+		if abandoned.CarByPilotID(p1b).GravelHex != nil {
+			t.Fatalf("ApplyManualAbandon must clear GravelHex")
+		}
+	})
+
+	t.Run("executeNovaLargada clears GravelHex on surviving cars", func(t *testing.T) {
+		gHex := track.HexCoord{Q: 5, R: -12}
+		eHex := track.HexCoord{Q: 5, R: -11}
+		gDir := 4
+		st3 := setupRacingState(t, lt, 3, defaultTestSettings())
+		st3.RestartWindowOpen = true
+		q1, q2, q3 := st3.TurnOrder[0], st3.TurnOrder[1], st3.TurnOrder[2]
+		a1, a2, a3 := st3.CarByPilotID(q1), st3.CarByPilotID(q2), st3.CarByPilotID(q3)
+		a1.Q, a1.R, a1.Direction, a1.Gear = 5, -11, 3, 2
+		a3.Q, a3.R, a3.Direction, a3.Gear = 4, -11, 3, 1
+		a2.Status = engine.CarStatusGravel
+		a2.Gear = 0
+		a2.Q, a2.R = eHex.Q, eHex.R
+		a2.GravelExitHex = &eHex
+		a2.GravelHex = &gHex
+		a2.GravelDir = &gDir
+		afterRestart, _, err := engine.ApplyAction(lt, st3, q1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(3),
+		}, nil)
+		if err != nil {
+			t.Fatalf("collision triggering Nova Largada: %v", err)
+		}
+		if afterRestart.RestartCount != 1 {
+			t.Fatalf("expected Nova Largada (restartCount=1), got %d", afterRestart.RestartCount)
+		}
+		if afterRestart.CarByPilotID(q2).GravelHex != nil {
+			t.Fatalf("executeNovaLargada must clear GravelHex on surviving cars")
+		}
+	})
+}
+
+func mustParseSyntheticTrack(t *testing.T, def track.Definition) *track.LoadedTrack {
+	t.Helper()
+	raw, err := json.Marshal(def)
+	if err != nil {
+		t.Fatalf("marshal synthetic track: %v", err)
+	}
+	lt, err := track.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse synthetic track %s: %v", def.ID, err)
+	}
+	return lt
+}
+
+func sortedHexes(hexes []track.HexCoord) []track.HexCoord {
+	cp := append([]track.HexCoord(nil), hexes...)
+	sort.Slice(cp, func(i, j int) bool {
+		if cp[i].Q != cp[j].Q {
+			return cp[i].Q < cp[j].Q
+		}
+		return cp[i].R < cp[j].R
+	})
+	return cp
+}
+
+func actionDestinations(acts []engine.AvailableAction) []track.HexCoord {
+	out := make([]track.HexCoord, 0, len(acts))
+	for _, a := range acts {
+		if a.Type == engine.ActionGravelReturn && a.Destination != nil {
+			out = append(out, *a.Destination)
+		}
+	}
+	return sortedHexes(out)
+}
+
+func TestGravelReturnContiguousGeometryAndCoexistence(t *testing.T) {
+	// Synthetic U-turn loop: top straight r=0 (0..5), bottom straight r=2 (0..5),
+	// separated by a 1-hex Brita strip on r=1 (cells (1,1),(2,1),(3,1),(4,1) are NOT playable).
+	// Also includes a second-row shoulder hex (3,-1) above (2,0) & (3,0)? Wait:
+	// From (2,0) going dir 4 (0,-1) -> gravelHex (2,-1).
+	// Neighbors of (2,-1) are (3,-1), (2,0), (1,0), (1,-1), (2,-2), (3,-2).
+	// If (3,-1) is playable, then for exitHex=(2,0) & gravelHex=(2,-1):
+	// contiguous intersection = {(1,0), (2,0), (3,-1)} (at most 3 hexes),
+	// while (3,0) is adjacent to exitHex=(2,0) but NOT adjacent to gravelHex=(2,-1)!
+	makeUTurnTrack := func(t *testing.T, extraCells []track.Cell, extraBarriers []track.UndirectedEdge) *track.LoadedTrack {
+		t.Helper()
+		cells := []track.Cell{
+			{Q: 0, R: 0, Surface: "track"},
+			{Q: 1, R: 0, Surface: "track"},
+			{Q: 2, R: 0, Surface: "track"},
+			{Q: 3, R: 0, Surface: "track"},
+			{Q: 4, R: 0, Surface: "track"},
+			{Q: 5, R: 0, Surface: "track"},
+			{Q: 5, R: 1, Surface: "track"},
+			{Q: 5, R: 2, Surface: "track"},
+			{Q: 4, R: 2, Surface: "track"},
+			{Q: 3, R: 2, Surface: "track"},
+			{Q: 2, R: 2, Surface: "track"},
+			{Q: 1, R: 2, Surface: "track"},
+			{Q: 0, R: 2, Surface: "track"},
+			{Q: 0, R: 1, Surface: "track"},
+			// Pit lane along r=3 (separate from finish edge (4,0)->(5,0))
+			{Q: 2, R: 3, Surface: "pit"},
+			{Q: 3, R: 3, Surface: "pit"},
+			{Q: 4, R: 3, Surface: "pit"},
+		}
+		cells = append(cells, extraCells...)
+		barriers := []track.UndirectedEdge{
+			{A: track.HexCoord{Q: 2, R: 3}, B: track.HexCoord{Q: 3, R: 2}},
+			{A: track.HexCoord{Q: 3, R: 3}, B: track.HexCoord{Q: 3, R: 2}},
+			{A: track.HexCoord{Q: 3, R: 3}, B: track.HexCoord{Q: 4, R: 2}},
+			{A: track.HexCoord{Q: 4, R: 3}, B: track.HexCoord{Q: 4, R: 2}},
+		}
+		barriers = append(barriers, extraBarriers...)
+		def := track.Definition{
+			SchemaVersion:             1,
+			ID:                        "synthetic-uturn",
+			Name:                      "Synthetic U-Turn",
+			Version:                   "1.0.0",
+			Orientation:               "flat-top",
+			DefaultLaps:               3,
+			RestartCutoffWeatherPoint: 2,
+			Cells:                     cells,
+			Barriers:                  barriers,
+			FinishEdges:               []track.DirectedEdge{{From: track.HexCoord{Q: 4, R: 0}, To: track.HexCoord{Q: 5, R: 0}}},
+			Grid: []track.GridSlot{
+				{Position: 1, Q: 4, R: 0, Direction: 0},
+				{Position: 2, Q: 3, R: 0, Direction: 0},
+				{Position: 3, Q: 2, R: 0, Direction: 0},
+				{Position: 4, Q: 1, R: 0, Direction: 0},
+				{Position: 5, Q: 0, R: 0, Direction: 0},
+				{Position: 6, Q: 0, R: 1, Direction: 5},
+			},
+			WeatherPoints: []track.WeatherPoint{
+				{Number: 1, Hexes: []track.HexCoord{{Q: 5, R: 1}}},
+				{Number: 2, Hexes: []track.HexCoord{{Q: 4, R: 2}}},
+				{Number: 3, Hexes: []track.HexCoord{{Q: 2, R: 2}}},
+				{Number: 4, Hexes: []track.HexCoord{{Q: 0, R: 2}}},
+				{Number: 5, Hexes: []track.HexCoord{{Q: 0, R: 0}}},
+				{Number: 6, Hexes: []track.HexCoord{{Q: 2, R: 0}}},
+			},
+		}
+		return mustParseSyntheticTrack(t, def)
+	}
+
+	t.Run("U-turn separated by 1 hex of Brita cannot jump to opposite leg", func(t *testing.T) {
+		lt := makeUTurnTrack(t, nil, nil)
+		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 2, 0, 1, 2 // dir 1 -> gravelHex (2,1) between r=0 and r=2
+
+		next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+			Type:      engine.ActionMove,
+			Gear:      intPtr(2),
+			Direction: intPtr(1),
+		}, nil)
+		if err != nil {
+			t.Fatalf("gravel move: %v", err)
+		}
+		got := actionDestinations(engine.AvailableActions(lt, next, p1))
+		// (2,1) is adjacent to (2,0), (3,0), (2,2), (1,2). Intersection with {(2,0)} U neighbors((2,0)) is ONLY {(2,0), (3,0)}.
+		want := sortedHexes([]track.HexCoord{{Q: 2, R: 0}, {Q: 3, R: 0}})
+		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+			t.Fatalf("U-turn return destinations: got %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("3-hex contiguous intersection and Muro blocking", func(t *testing.T) {
+		// Add playable cell (3,-1) adjacent to (2,0), (3,0), and gravelHex (2,-1).
+		ltOpen := makeUTurnTrack(t, []track.Cell{{Q: 3, R: -1, Surface: "track"}}, nil)
+		st := setupRacingState(t, ltOpen, 1, defaultTestSettings())
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		exitHex := track.HexCoord{Q: 2, R: 0}
+		gravelHex := track.HexCoord{Q: 2, R: -1}
+		gDir := 4
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, gDir, 0
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+
+		gotOpen := actionDestinations(engine.AvailableActions(ltOpen, st, p1))
+		wantOpen := sortedHexes([]track.HexCoord{{Q: 1, R: 0}, {Q: 2, R: 0}, {Q: 3, R: -1}})
+		if len(gotOpen) != len(wantOpen) {
+			t.Fatalf("3-hex open destinations: got %+v, want %+v", gotOpen, wantOpen)
+		}
+		for i := range wantOpen {
+			if gotOpen[i] != wantOpen[i] {
+				t.Fatalf("3-hex open destinations[%d]: got %+v, want %+v", i, gotOpen, wantOpen)
+			}
+		}
+
+		// Now add Muro between exitHex (2,0) and (3,-1) — (3,-1) must be blocked!
+		ltMuro := makeUTurnTrack(
+			t,
+			[]track.Cell{{Q: 3, R: -1, Surface: "track"}},
+			[]track.UndirectedEdge{{A: track.HexCoord{Q: 2, R: 0}, B: track.HexCoord{Q: 3, R: -1}}},
+		)
+		gotMuro := actionDestinations(engine.AvailableActions(ltMuro, st, p1))
+		wantMuro := sortedHexes([]track.HexCoord{{Q: 1, R: 0}, {Q: 2, R: 0}})
+		if len(gotMuro) != len(wantMuro) || gotMuro[0] != wantMuro[0] || gotMuro[1] != wantMuro[1] {
+			t.Fatalf("Muro-blocked destinations: got %+v, want %+v", gotMuro, wantMuro)
+		}
+
+		// Internal Muro hit (GravelHex == nil) must offer exitHex and ALL free non-barrier neighbors including (3,0)!
+		stInternal := st.Clone()
+		stInternal.CarByPilotID(p1).GravelHex = nil
+		gotInternal := actionDestinations(engine.AvailableActions(ltMuro, stInternal, p1))
+		wantInternal := sortedHexes([]track.HexCoord{{Q: 1, R: 0}, {Q: 2, R: 0}, {Q: 3, R: 0}})
+		if len(gotInternal) != len(wantInternal) {
+			t.Fatalf("internal Muro destinations: got %+v, want %+v", gotInternal, wantInternal)
+		}
+		for i := range wantInternal {
+			if gotInternal[i] != wantInternal[i] {
+				t.Fatalf("internal Muro destinations[%d]: got %+v, want %+v", i, gotInternal, wantInternal)
+			}
+		}
+
+		// A-16 total block when all 3 valid external Brita return hexes are occupied even though (3,0) is free!
+		stBlock := setupRacingState(t, ltOpen, 4, defaultTestSettings())
+		bp1 := stBlock.TurnOrder[0]
+		bc1 := stBlock.CarByPilotID(bp1)
+		bc1.Q, bc1.R, bc1.Direction, bc1.Gear = exitHex.Q, exitHex.R, gDir, 0
+		bc1.Status = engine.CarStatusGravel
+		bc1.GravelExitHex = &exitHex
+		bc1.GravelHex = &gravelHex
+		bc1.GravelDir = &gDir
+		for i, h := range wantOpen {
+			other := stBlock.CarByPilotID(stBlock.TurnOrder[i+1])
+			other.Q, other.R = h.Q, h.R
+			other.Status = engine.CarStatusRacing
+		}
+		blockActs := engine.AvailableActions(ltOpen, stBlock, bp1)
+		if len(blockActs) != 1 || blockActs[0].Type != engine.ActionStayStopped {
+			t.Fatalf("A-16: expected stay_stopped when all 3 contiguous hexes are occupied (even with (3,0) free), got %+v", blockActs)
+		}
+	})
+
+	t.Run("two cars exiting to same gravelHex coexist and do not block exitHex", func(t *testing.T) {
+		lt := makeUTurnTrack(t, nil, nil)
+		st := setupRacingState(t, lt, 3, defaultTestSettings())
+		p1, p2, p3 := st.TurnOrder[0], st.TurnOrder[1], st.TurnOrder[2]
+		c1, c2, c3 := st.CarByPilotID(p1), st.CarByPilotID(p2), st.CarByPilotID(p3)
+		c1.Q, c1.R, c1.Direction, c1.Gear = 2, 0, 1, 1
+		c2.Q, c2.R, c2.Direction, c2.Gear = 1, 0, 0, 2
+		c3.Q, c3.R, c3.Direction, c3.Gear = 0, 0, 0, 3
+
+		// p1 exits (2,0) dir 1 -> gravelHex (2,1)
+		st, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(1), Direction: intPtr(1)}, nil)
+		if err != nil {
+			t.Fatalf("p1 gravel exit: %v", err)
+		}
+		// p2 passes onto (2,0) — NOT blocked by p1!
+		st, _, err = engine.ApplyAction(lt, st, p2, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(1), Direction: intPtr(0)}, nil)
+		if err != nil {
+			t.Fatalf("p2 move onto exitHex (2,0): %v", err)
+		}
+		if st.CarByPilotID(p2).Q != 2 || st.CarByPilotID(p2).R != 0 || st.CarByPilotID(p2).Status != engine.CarStatusRacing {
+			t.Fatalf("p2 should occupy (2,0) cleanly, got %+v", st.CarByPilotID(p2))
+		}
+		// Simulate p3 passing through (2,0) on its turn while p1 is in gravelHex (2,1)
+		st.CarByPilotID(p2).Q, st.CarByPilotID(p2).R = 4, 0
+		st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R = 1, 0
+		st.CarByPilotID(p3).Direction, st.CarByPilotID(p3).Gear = 0, 2
+		st, _, err = engine.ApplyAction(lt, st, p3, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(2), Direction: intPtr(0)}, nil)
+		if err != nil {
+			t.Fatalf("p3 passing through exitHex (2,0): %v", err)
+		}
+		if st.CarByPilotID(p3).Q != 3 || st.CarByPilotID(p3).R != 0 {
+			t.Fatalf("p3 should pass cleanly through exitHex (2,0) to (3,0), got (%d,%d)", st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R)
+		}
+		// Place p2 back at (2,0) facing dir 1 and exit to the SAME gravelHex (2,1)
+		st.ActiveIndex = 1
+		st.CarByPilotID(p2).Q, st.CarByPilotID(p2).R = 2, 0
+		st.CarByPilotID(p2).Direction, st.CarByPilotID(p2).Gear = 1, 1
+		st, _, err = engine.ApplyAction(lt, st, p2, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(1), Direction: intPtr(1)}, nil)
+		if err != nil {
+			t.Fatalf("p2 second gravel exit into same gravelHex: %v", err)
+		}
+		wantG := track.HexCoord{Q: 2, R: 1}
+		if *st.CarByPilotID(p1).GravelHex != wantG || *st.CarByPilotID(p2).GravelHex != wantG {
+			t.Fatalf("both cars should coexist at gravelHex %+v", wantG)
+		}
+		// p3 can still pass freely through (2,0) while BOTH p1 and p2 are in gravelHex (2,1)
+		st.ActiveIndex = 2
+		st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R = 1, 0
+		st.CarByPilotID(p3).Direction, st.CarByPilotID(p3).Gear = 0, 2
+		st, _, err = engine.ApplyAction(lt, st, p3, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(2), Direction: intPtr(0)}, nil)
+		if err != nil {
+			t.Fatalf("p3 passing through (2,0) with 2 cars in gravelHex: %v", err)
+		}
+		if st.CarByPilotID(p3).Q != 3 || st.CarByPilotID(p3).R != 0 {
+			t.Fatalf("p3 should pass cleanly through (2,0), got (%d,%d)", st.CarByPilotID(p3).Q, st.CarByPilotID(p3).R)
+		}
+	})
+}
+
+func TestGravelReturnAutoOrientationFinishOilPitAndWeather(t *testing.T) {
+	makeTrack := func(t *testing.T, oilAt track.HexCoord, hasOil bool) *track.LoadedTrack {
+		t.Helper()
+		cells := []track.Cell{
+			{Q: 0, R: 0, Surface: "track"},
+			{Q: 1, R: 0, Surface: "track"},
+			{Q: 2, R: 0, Surface: "track"},
+			{Q: 3, R: 0, Surface: "track"},
+			{Q: 4, R: 0, Surface: "track"},
+			{Q: 5, R: 0, Surface: "track", Oil: hasOil && oilAt == (track.HexCoord{Q: 5, R: 0})},
+			{Q: 5, R: 1, Surface: "track"},
+			{Q: 5, R: 2, Surface: "track"},
+			{Q: 4, R: 2, Surface: "track"},
+			{Q: 3, R: 2, Surface: "track"},
+			{Q: 2, R: 2, Surface: "track"},
+			{Q: 1, R: 2, Surface: "track"},
+			{Q: 0, R: 2, Surface: "track"},
+			{Q: 0, R: 1, Surface: "track"},
+			{Q: 2, R: 3, Surface: "pit"},
+			{Q: 3, R: 3, Surface: "pit"},
+			{Q: 4, R: 3, Surface: "pit"},
+		}
+		barriers := []track.UndirectedEdge{
+			{A: track.HexCoord{Q: 2, R: 3}, B: track.HexCoord{Q: 3, R: 2}},
+			{A: track.HexCoord{Q: 3, R: 3}, B: track.HexCoord{Q: 3, R: 2}},
+			{A: track.HexCoord{Q: 3, R: 3}, B: track.HexCoord{Q: 4, R: 2}},
+			{A: track.HexCoord{Q: 4, R: 3}, B: track.HexCoord{Q: 4, R: 2}},
+		}
+		def := track.Definition{
+			SchemaVersion:             1,
+			ID:                        "synthetic-gravel-rules",
+			Name:                      "Synthetic Gravel Rules",
+			Version:                   "1.0.0",
+			Orientation:               "flat-top",
+			DefaultLaps:               3,
+			RestartCutoffWeatherPoint: 2,
+			Cells:                     cells,
+			Barriers:                  barriers,
+			FinishEdges:               []track.DirectedEdge{{From: track.HexCoord{Q: 4, R: 0}, To: track.HexCoord{Q: 5, R: 0}}},
+			Grid: []track.GridSlot{
+				{Position: 1, Q: 4, R: 0, Direction: 0},
+				{Position: 2, Q: 3, R: 0, Direction: 0},
+				{Position: 3, Q: 2, R: 0, Direction: 0},
+				{Position: 4, Q: 1, R: 0, Direction: 0},
+				{Position: 5, Q: 0, R: 0, Direction: 0},
+				{Position: 6, Q: 0, R: 1, Direction: 5},
+			},
+			WeatherPoints: []track.WeatherPoint{
+				{Number: 1, Hexes: []track.HexCoord{{Q: 5, R: 0}}},
+				{Number: 2, Hexes: []track.HexCoord{{Q: 5, R: 2}}},
+				{Number: 3, Hexes: []track.HexCoord{{Q: 3, R: 2}}},
+				{Number: 4, Hexes: []track.HexCoord{{Q: 1, R: 2}}},
+				{Number: 5, Hexes: []track.HexCoord{{Q: 0, R: 1}}},
+				{Number: 6, Hexes: []track.HexCoord{{Q: 2, R: 0}}},
+			},
+		}
+		return mustParseSyntheticTrack(t, def)
+	}
+
+	findReturnTo := func(acts []engine.AvailableAction, dest track.HexCoord) *engine.AvailableAction {
+		for i := range acts {
+			if acts[i].Type == engine.ActionGravelReturn && acts[i].Destination != nil && *acts[i].Destination == dest {
+				return &acts[i]
+			}
+		}
+		return nil
+	}
+
+	t.Run("auto-orientation aligns forward along track (including across finish edge) for both exitHex and neighbor", func(t *testing.T) {
+		lt := makeTrack(t, track.HexCoord{}, false)
+		settings := defaultTestSettings()
+		settings.TotalLaps = 3
+		st := setupRacingState(t, lt, 1, settings)
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+
+		// Put car in gravel at exitHex (4,0) facing dir 3 (backwards / contramão!), gravelHex (4,1)
+		exitHex := track.HexCoord{Q: 4, R: 0}
+		gravelHex := track.HexCoord{Q: 4, R: 1}
+		gDir := 1
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, 3, 0
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+		c1.Started = true
+		c1.Lap = 0
+		c1.MaxSectorReached = int(track.Sector2)
+
+		acts := engine.AvailableActions(lt, st, p1)
+		selfAct := findReturnTo(acts, exitHex)
+		if selfAct == nil {
+			t.Fatalf("expected return action to exitHex %+v, got %+v", exitHex, acts)
+		}
+		// From (4,0), forward is dir 0 across finish edge to (5,0) — NOT backwards dir 3!
+		if selfAct.Direction == nil || *selfAct.Direction != 0 {
+			t.Fatalf("self return should orient dir 0 (forward across finish edge), got %v", selfAct.Direction)
+		}
+
+		// Neighbor (5,0): forward is dir 1 toward (5,1) — NOT dir 3 back across finish edge!
+		dest := track.HexCoord{Q: 5, R: 0}
+		nbAct := findReturnTo(acts, dest)
+		if nbAct == nil {
+			t.Fatalf("expected return action to neighbor %+v, got %+v", dest, acts)
+		}
+		if nbAct.Direction == nil || *nbAct.Direction != 1 {
+			t.Fatalf("neighbor (5,0) return should orient dir 1 (toward (5,1)), got %v", nbAct.Direction)
+		}
+	})
+
+	t.Run("finish line crossing on gravel return: intermediate lap (+1 tire), final lap (0 tire), and fatal tire abandonment", func(t *testing.T) {
+		lt := makeTrack(t, track.HexCoord{}, false)
+		settings := defaultTestSettings()
+		settings.TotalLaps = 3
+		exitHex := track.HexCoord{Q: 4, R: 0}
+		gravelHex := track.HexCoord{Q: 4, R: 1}
+		dest := track.HexCoord{Q: 5, R: 0}
+		gDir := 1
+
+		// 1. Intermediate lap
+		st := setupRacingState(t, lt, 1, settings)
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, 1, 0
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+		c1.Started = true
+		c1.Lap = 0
+		c1.MaxSectorReached = int(track.Sector2)
+		c1.Wear.Tires = 2
+
+		acts := engine.AvailableActions(lt, st, p1)
+		nb := findReturnTo(acts, dest)
+		if nb == nil || !nb.CrossesFinish || !nb.CompletesLap || nb.FinishesRace || nb.Outcome != engine.OutcomeFinish {
+			t.Fatalf("expected intermediate lap finish preview flags, got %+v", nb)
+		}
+		if nb.WearDelta == nil || nb.WearDelta.Tires != 1 || nb.CausesAbandonment {
+			t.Fatalf("expected +1 tire wear, no abandonment, got %+v", nb)
+		}
+		afterInt, evsInt, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nb.ActionID}, engine.NewSeededRNG(2))
+		if err != nil {
+			t.Fatalf("apply intermediate lap gravel return: %v", err)
+		}
+		ca := afterInt.CarByPilotID(p1)
+		if ca.Lap != 1 || ca.Wear.Tires != 3 || ca.Status != engine.CarStatusRacing || ca.Direction != 1 {
+			t.Fatalf("unexpected car after intermediate lap gravel return: %+v", ca)
+		}
+		hasLap := false
+		for _, ev := range evsInt {
+			if ev.Type == "lap_completed" && ev.Lap == 1 && ev.TiresWearDelta == 1 && !ev.FinishedRace {
+				hasLap = true
+			}
+		}
+		if !hasLap {
+			t.Fatalf("expected lap_completed event, got %+v", evsInt)
+		}
+
+		// 2. Final lap (Tires=6 must NOT abandon because final lap adds 0 tire wear!)
+		stFinal := st.Clone()
+		cf := stFinal.CarByPilotID(p1)
+		cf.Lap = 2
+		cf.Wear.Tires = 6
+		nbFinal := findReturnTo(engine.AvailableActions(lt, stFinal, p1), dest)
+		if nbFinal == nil || !nbFinal.FinishesRace || nbFinal.WearDelta != nil || nbFinal.CausesAbandonment {
+			t.Fatalf("expected final lap finish preview with 0 wear and no abandonment, got %+v", nbFinal)
+		}
+		afterFinal, _, err := engine.ApplyAction(lt, stFinal, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nbFinal.ActionID}, engine.NewSeededRNG(3))
+		if err != nil {
+			t.Fatalf("apply final lap gravel return: %v", err)
+		}
+		if afterFinal.Phase != engine.PhaseFinished || afterFinal.CarByPilotID(p1).Status != engine.CarStatusFinished || afterFinal.CarByPilotID(p1).Wear.Tires != 6 {
+			t.Fatalf("unexpected final lap state: phase=%s car=%+v", afterFinal.Phase, afterFinal.CarByPilotID(p1))
+		}
+
+		// 3. Fatal intermediate lap tire wear (Tires=6, Lap=0, TotalLaps=3 -> +1 Tires => 7 => Abandono!)
+		stFatal := st.Clone()
+		stFatal.CarByPilotID(p1).Wear.Tires = 6
+		nbFatal := findReturnTo(engine.AvailableActions(lt, stFatal, p1), dest)
+		if nbFatal == nil || !nbFatal.CausesAbandonment || nbFatal.WearDelta == nil || nbFatal.WearDelta.Tires != 1 {
+			t.Fatalf("expected fatal intermediate lap preview (causesAbandonment=true, +1 tire), got %+v", nbFatal)
+		}
+		afterFatal, evsFatal, err := engine.ApplyAction(lt, stFatal, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nbFatal.ActionID}, engine.NewSeededRNG(4))
+		if err != nil {
+			t.Fatalf("apply fatal intermediate lap gravel return: %v", err)
+		}
+		if afterFatal.CarByPilotID(p1).Status != engine.CarStatusAbandoned || afterFatal.CarByPilotID(p1).Wear.Tires != 7 {
+			t.Fatalf("expected abandoned with Tires=7, got %+v", afterFatal.CarByPilotID(p1))
+		}
+		hasAbandon := false
+		for _, ev := range evsFatal {
+			if ev.Type == "car_abandoned" && ev.PilotID == p1 && ev.Reason == "tires" {
+				hasAbandon = true
+			}
+		}
+		if !hasAbandon {
+			t.Fatalf("expected car_abandoned event for tires, got %+v", evsFatal)
+		}
+
+		// 4. First crossing leaving grid (Started=false) -> Started=true, Lap=0, 0 tire wear
+		stStart := st.Clone()
+		cs := stStart.CarByPilotID(p1)
+		cs.Started = false
+		cs.Lap = 0
+		cs.MaxSectorReached = -1
+		cs.Wear.Tires = 0
+		nbStart := findReturnTo(engine.AvailableActions(lt, stStart, p1), dest)
+		if nbStart == nil || !nbStart.CrossesFinish || nbStart.CompletesLap || nbStart.FinishesRace || nbStart.WearDelta != nil {
+			t.Fatalf("expected first crossing preview (crossesFinish=true, completesLap=false, no wear), got %+v", nbStart)
+		}
+		afterStart, _, err := engine.ApplyAction(lt, stStart, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nbStart.ActionID}, engine.NewSeededRNG(5))
+		if err != nil {
+			t.Fatalf("apply first crossing gravel return: %v", err)
+		}
+		if !afterStart.CarByPilotID(p1).Started || afterStart.CarByPilotID(p1).Lap != 0 || afterStart.CarByPilotID(p1).Wear.Tires != 0 {
+			t.Fatalf("expected started=true lap=0 tires=0, got %+v", afterStart.CarByPilotID(p1))
+		}
+	})
+
+	t.Run("gravel return onto oil cell triggers oil_spin and onto weather point triggers weather_routine", func(t *testing.T) {
+		lt := makeTrack(t, track.HexCoord{Q: 5, R: 0}, true)
+		settings := defaultTestSettings()
+		settings.TotalLaps = 3
+		st := setupRacingState(t, lt, 1, settings)
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		exitHex := track.HexCoord{Q: 4, R: 0}
+		gravelHex := track.HexCoord{Q: 4, R: 1}
+		dest := track.HexCoord{Q: 5, R: 0}
+		gDir := 1
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, 1, 0
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+		c1.Started = true
+		c1.Lap = 0
+		c1.MaxSectorReached = int(track.Sector0)
+		// Set active weather point to WP 1 which contains (5,0)!
+		st.Weather.ActiveWeatherPoint = 1
+		st.Weather.TriggerLap = 1
+
+		nb := findReturnTo(engine.AvailableActions(lt, st, p1), dest)
+		if nb == nil {
+			t.Fatal("expected gravel return to (5,0)")
+		}
+		if nb.Outcome != engine.OutcomeOil {
+			t.Fatalf("expected OutcomeOil on oil cell, got %s", nb.Outcome)
+		}
+		if !nb.TriggersWeatherPoint || nb.WeatherPointNumber != 1 {
+			t.Fatalf("expected TriggersWeatherPoint=true wp=1, got %v %d", nb.TriggersWeatherPoint, nb.WeatherPointNumber)
+		}
+
+		after, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nb.ActionID}, engine.NewSeededRNG(9))
+		if err != nil {
+			t.Fatalf("apply gravel return onto oil+WP: %v", err)
+		}
+		ca := after.CarByPilotID(p1)
+		if ca.Status != engine.CarStatusOilSpin || ca.Gear != 0 {
+			t.Fatalf("expected oil_spin in PM, got %+v", ca)
+		}
+		hasOil, hasWP := false, false
+		for _, ev := range evs {
+			if ev.Type == "oil_spin" {
+				hasOil = true
+			}
+			if ev.Type == "weather_routine" && ev.TriggeredByPilotID == p1 && ev.TriggeredWeatherPoint == 1 {
+				hasWP = true
+			}
+		}
+		if !hasOil || !hasWP {
+			t.Fatalf("expected oil_spin and weather_routine events, got %+v", evs)
+		}
+	})
+
+	t.Run("gravel return onto pit cell enters CarStatusPit", func(t *testing.T) {
+		lt := makeTrack(t, track.HexCoord{}, false)
+		settings := defaultTestSettings()
+		st := setupRacingState(t, lt, 1, settings)
+		p1 := st.ActivePilotID()
+		c1 := st.CarByPilotID(p1)
+		// Exit from (2,2) dir 1 -> pit cell (2,3) is a playable cell; instead enter pit from gravel at (2,2) -> gravelHex (1,3)
+		// Wait: (1,3) neighbors (2,3)[pit] and (2,2)[track]!
+		exitHex := track.HexCoord{Q: 2, R: 2}
+		gravelHex := track.HexCoord{Q: 1, R: 3}
+		dest := track.HexCoord{Q: 2, R: 3}
+		gDir := 2
+		c1.Q, c1.R, c1.Direction, c1.Gear = exitHex.Q, exitHex.R, 2, 0
+		c1.Status = engine.CarStatusGravel
+		c1.GravelExitHex = &exitHex
+		c1.GravelHex = &gravelHex
+		c1.GravelDir = &gDir
+		c1.Started = true
+
+		nb := findReturnTo(engine.AvailableActions(lt, st, p1), dest)
+		if nb == nil || nb.Outcome != engine.OutcomeBoxes {
+			t.Fatalf("expected OutcomeBoxes returning to pit cell %+v, got %+v", dest, nb)
+		}
+		after, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionGravelReturn, ActionID: nb.ActionID}, engine.NewSeededRNG(1))
+		if err != nil {
+			t.Fatalf("apply gravel return to pit: %v", err)
+		}
+		if after.CarByPilotID(p1).Status != engine.CarStatusPit || after.CarByPilotID(p1).Gear != 1 {
+			t.Fatalf("expected CarStatusPit gear 1, got %+v", after.CarByPilotID(p1))
 		}
 	})
 }
