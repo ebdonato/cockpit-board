@@ -9,11 +9,12 @@ import {
   renderBoardWithFakeAudio,
 } from './fixtures/boardTestHarness';
 
-function createFakeAudioContext() {
+function createFakeAudioContext(options: { initialState?: string; resumeToState?: string } = {}) {
   const createdSources: Array<{
     buffer: AudioBuffer | null;
     loop: boolean;
     playbackRate: { value: number };
+    onended: (() => void) | null;
     started: boolean;
     stopped: boolean;
     connectedTo: unknown[];
@@ -30,12 +31,26 @@ function createFakeAudioContext() {
     disconnect: () => void;
   }> = [];
 
+  const listeners = new Map<string, Set<() => void>>();
+
   const ctx = {
-    state: 'suspended' as AudioContextState,
+    state: (options.initialState ?? 'suspended') as AudioContextState,
     currentTime: 0,
     destination: { kind: 'destination' },
+    addEventListener: vi.fn((type: string, cb: () => void) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(cb);
+    }),
+    removeEventListener: vi.fn((type: string, cb: () => void) => {
+      listeners.get(type)?.delete(cb);
+    }),
     resume: vi.fn(async () => {
-      ctx.state = 'running';
+      if (options.resumeToState !== undefined) {
+        ctx.state = options.resumeToState as AudioContextState;
+      } else {
+        ctx.state = 'running';
+      }
+      for (const cb of listeners.get('statechange') ?? []) cb();
     }),
     close: vi.fn(async () => {
       ctx.state = 'closed';
@@ -58,6 +73,7 @@ function createFakeAudioContext() {
         buffer: null as AudioBuffer | null,
         loop: false,
         playbackRate: { value: 1 },
+        onended: null as (() => void) | null,
         started: false,
         stopped: false,
         connectedTo: [] as unknown[],
@@ -77,7 +93,18 @@ function createFakeAudioContext() {
     }),
   };
 
-  return { ctx: ctx as unknown as AudioContext, createdSources, createdGains };
+  function setState(nextState: string) {
+    ctx.state = nextState as AudioContextState;
+    for (const cb of listeners.get('statechange') ?? []) cb();
+  }
+
+  return {
+    ctx: ctx as unknown as AudioContext,
+    rawCtx: ctx,
+    createdSources,
+    createdGains,
+    setState,
+  };
 }
 
 describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
@@ -315,6 +342,177 @@ describe('boardAudio — módulo Web Audio do Tabuleiro', () => {
 
     audio.dispose?.();
   });
+
+  it('resumes suspended/interrupted AudioContext on paused -> race, playCue(), and visibilitychange', async () => {
+    const { ctx, rawCtx, createdSources, createdGains, setState } = createFakeAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+
+    const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
+    const audio = createWebBoardAudio({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sfxPaths: { collision: '/audio/collision.mp3' },
+    });
+
+    audio.setMusicMode('race');
+    audio.unlock();
+    await vi.waitFor(() => expect(createdSources.length).toBe(1));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+    const musicGain = createdGains[0];
+    expect(musicGain.gain.value).toBeCloseTo(0.25);
+
+    const resumeCallsBeforePause = rawCtx.resume.mock.calls.length;
+
+    // Simulate OS/browser suspending AudioContext during pause
+    audio.setMusicMode('paused');
+    setState('suspended');
+    expect(audio.isRunning?.()).toBe(false);
+    expect(audio.needsUserGesture?.()).toBe(true);
+
+    // Resuming race triggers ctx.resume() and restores gain
+    audio.setMusicMode('race');
+    await vi.waitFor(() => expect(rawCtx.resume.mock.calls.length).toBe(resumeCallsBeforePause + 1));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+    expect(musicGain.gain.value).toBeCloseTo(0.25);
+    expect(audio.isRunning?.()).toBe(true);
+
+    // Simulate Safari/WebKit 'interrupted' state during pause
+    audio.setMusicMode('paused');
+    setState('interrupted');
+    expect(audio.needsUserGesture?.()).toBe(true);
+
+    audio.setMusicMode('race');
+    await vi.waitFor(() => expect(rawCtx.resume.mock.calls.length).toBe(resumeCallsBeforePause + 2));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+    expect(musicGain.gain.value).toBeCloseTo(0.25);
+
+    // playCue() also tries to resume when context is suspended
+    setState('suspended');
+    audio.playCue('collision');
+    await vi.waitFor(() => expect(rawCtx.resume.mock.calls.length).toBe(resumeCallsBeforePause + 3));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+
+    // visibilitychange to visible tries to resume suspended context
+    setState('suspended');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(rawCtx.resume.mock.calls.length).toBe(resumeCallsBeforePause + 4));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+
+    audio.dispose?.();
+  });
+
+  it('recreates looped musicSource after unexpected onended while ignoring intentional stops', async () => {
+    const { ctx, createdSources, createdGains, setState } = createFakeAudioContext();
+    vi.stubGlobal('AudioContext', vi.fn(() => ctx));
+
+    const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
+    const audio = createWebBoardAudio({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sfxPaths: {},
+    });
+
+    audio.setMusicMode('race');
+    audio.unlock();
+    await vi.waitFor(() => expect(createdSources.length).toBe(1));
+    await vi.waitFor(() => expect(ctx.state).toBe('running'));
+    const musicGain = createdGains[0];
+
+    // Source ends unexpectedly while context is suspended during pause
+    audio.setMusicMode('paused');
+    setState('suspended');
+    const firstOnEnded = createdSources[0].onended;
+    expect(firstOnEnded).toBeTypeOf('function');
+    firstOnEnded?.();
+
+    // Still suspended -> should not spawn duplicate yet
+    expect(createdSources.length).toBe(1);
+
+    // Returning to race resumes context and recreates looped musicSource
+    audio.setMusicMode('race');
+    await vi.waitFor(() => expect(createdSources.length).toBe(2));
+    expect(createdSources[1].loop).toBe(true);
+    expect(createdSources[1].started).toBe(true);
+    expect(musicGain.gain.value).toBeCloseTo(0.25);
+
+    // Intentional mute clears onended and does not restart playback
+    const secondSource = createdSources[1];
+    const savedSecondOnEnded = secondSource.onended;
+    audio.setMusicEnabled(false);
+    expect(secondSource.stopped).toBe(true);
+    expect(secondSource.onended).toBeNull();
+    savedSecondOnEnded?.();
+    expect(createdSources.length).toBe(2);
+
+    // Re-enable music, then finish -> intentional stop clears onended
+    audio.setMusicEnabled(true);
+    await vi.waitFor(() => expect(createdSources.length).toBe(3));
+    const thirdSource = createdSources[2];
+    audio.setMusicMode('finished');
+    expect(thirdSource.stopped).toBe(true);
+    expect(thirdSource.onended).toBeNull();
+    expect(createdSources.length).toBe(3);
+
+    audio.dispose?.();
+  });
+
+  it('supports tryAutoUnlock() when autoplay succeeds and stays locked with needsUserGesture() when blocked', async () => {
+    // Case 1: browser allows autoplay (context starts running)
+    const allowed = createFakeAudioContext({ initialState: 'running' });
+    vi.stubGlobal('AudioContext', vi.fn(() => allowed.ctx));
+
+    const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
+    const audioAllowed = createWebBoardAudio({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sfxPaths: { collision: '/audio/collision.mp3' },
+    });
+
+    audioAllowed.setMusicMode('race');
+    audioAllowed.tryAutoUnlock?.();
+    await vi.waitFor(() => expect(allowed.createdSources.length).toBe(1));
+    expect(audioAllowed.isRunning?.()).toBe(true);
+    expect(audioAllowed.needsUserGesture?.()).toBe(false);
+    expect(allowed.createdSources[0].loop).toBe(true);
+    audioAllowed.dispose?.();
+
+    // Case 2: browser blocks autoplay (resume() stays suspended)
+    const blocked = createFakeAudioContext({ initialState: 'suspended', resumeToState: 'suspended' });
+    vi.stubGlobal('AudioContext', vi.fn(() => blocked.ctx));
+
+    const listener = vi.fn();
+    const audioBlocked = createWebBoardAudio({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sfxPaths: { collision: '/audio/collision.mp3' },
+    });
+    const unsub = audioBlocked.subscribe?.(listener);
+
+    audioBlocked.setMusicMode('race');
+    audioBlocked.tryAutoUnlock?.();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(audioBlocked.isRunning?.()).toBe(false);
+    expect(audioBlocked.needsUserGesture?.()).toBe(true);
+    expect(listener).toHaveBeenCalled();
+
+    // Pre-unlock cues must still be discarded while autoplay is blocked
+    audioBlocked.playCue('collision');
+    expect(blocked.createdSources).toHaveLength(0);
+
+    // Explicit unlock from user gesture now allows running
+    blocked.rawCtx.resume.mockImplementationOnce(async () => {
+      blocked.setState('running');
+    });
+    audioBlocked.unlock();
+    await vi.waitFor(() => expect(audioBlocked.isRunning?.()).toBe(true));
+    expect(audioBlocked.needsUserGesture?.()).toBe(false);
+    await vi.waitFor(() => expect(blocked.createdSources.length).toBe(1));
+
+    unsub?.();
+    audioBlocked.dispose?.();
+  });
 });
 
 describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e resync', () => {
@@ -479,5 +677,131 @@ describe('BoardApp — música por fase, toggles 🎵/🔊, unlock por gesto e r
     expect(window.localStorage.getItem('cockpit.board.musicEnabled')).toBe('true');
 
     unmount2();
+  });
+
+  it('restores musicMode to race on paused -> racing and seat_claim -> racing and triggers tryAutoUnlock()', async () => {
+    const tryAutoUnlock = vi.fn();
+    const audio = {
+      ...makeFakeAudio(),
+      tryAutoUnlock,
+    };
+
+    const { unmount } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('paused', makeRace('paused'), 1),
+      audio,
+    });
+
+    await waitFor(() => expect(audio.modes.at(-1)).toBe('paused'));
+    await waitFor(() => expect(tryAutoUnlock).toHaveBeenCalled());
+
+    await waitFor(() => expect(MockWS.instances.length).toBeGreaterThan(0));
+    const ws = MockWS.instances[0];
+
+    act(() => {
+      ws.open();
+      ws.receive({
+        type: 'state_update',
+        seq: 2,
+        room: makeRoom('racing', makeRace('racing'), 2),
+        events: [{ type: 'race_resumed', phase: 'racing' }],
+      });
+    });
+    await waitFor(() => expect(audio.modes.at(-1)).toBe('race'));
+
+    // seat_claim -> racing
+    act(() => {
+      ws.receive({
+        type: 'snapshot',
+        room: makeRoom('seat_claim', makeRace('paused'), 3),
+      });
+    });
+    await waitFor(() => expect(audio.modes.at(-1)).toBe('lobby'));
+
+    act(() => {
+      ws.receive({
+        type: 'state_update',
+        seq: 4,
+        room: makeRoom('racing', makeRace('racing'), 4),
+        events: [{ type: 'race_resumed', phase: 'racing' }],
+      });
+    });
+    await waitFor(() => expect(audio.modes.at(-1)).toBe('race'));
+
+    unmount();
+  });
+
+  it('ignores non-activation keys for unlock and re-unlocks when isRunning() becomes false after suspension', async () => {
+    let running = false;
+    const unlock = vi.fn(() => {
+      running = true;
+    });
+    const audio = {
+      ...makeFakeAudio(),
+      unlock,
+      isRunning: () => running,
+    };
+
+    const { unmount } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('paused', makeRace('paused'), 1),
+      audio,
+    });
+
+    await screen.findByRole('heading', { name: /Corrida Pausada/i });
+
+    // Non-activation keys must NOT trigger unlock()
+    fireEvent.keyDown(window, { key: 'Shift' });
+    fireEvent.keyDown(window, { key: 'Tab' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'F11' });
+    expect(unlock).not.toHaveBeenCalled();
+
+    // Activation key unlocks audio
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(unlock).toHaveBeenCalledTimes(1);
+
+    // While running, additional clicks do not call unlock() redundantly
+    fireEvent.pointerDown(window);
+    expect(unlock).toHaveBeenCalledTimes(1);
+
+    // Simulate AudioContext suspension during pause -> next gesture re-unlocks
+    running = false;
+    fireEvent.pointerDown(window);
+    expect(unlock).toHaveBeenCalledTimes(2);
+
+    unmount();
+  });
+
+  it('shows Ativar áudio hint when needsUserGesture() is true and hides it once audio unlocks', async () => {
+    let needsGesture = true;
+    const listeners = new Set<() => void>();
+    const unlock = vi.fn(() => {
+      needsGesture = false;
+      for (const l of listeners) l();
+    });
+    const audio = {
+      ...makeFakeAudio(),
+      unlock,
+      needsUserGesture: () => needsGesture,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+
+    const { unmount } = renderBoardWithFakeAudio({
+      initialRoom: makeRoom('racing', makeRace('racing'), 1),
+      audio,
+    });
+
+    const hintBtn = await screen.findByRole('button', { name: 'Ativar áudio' });
+    expect(hintBtn).toBeInTheDocument();
+
+    fireEvent.click(hintBtn);
+    expect(unlock).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Ativar áudio' })).not.toBeInTheDocument(),
+    );
+
+    unmount();
   });
 });

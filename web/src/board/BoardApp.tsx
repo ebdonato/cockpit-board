@@ -93,6 +93,30 @@ function mapPhaseToMusicMode(phase: RoomSnapshot['phase'] | undefined): MusicMod
 const MUSIC_ENABLED_STORAGE_KEY = 'cockpit.board.musicEnabled';
 const SFX_ENABLED_STORAGE_KEY = 'cockpit.board.sfxEnabled';
 const COLLISION_SHAKE_DURATION_MS = 380;
+const NON_ACTIVATION_KEYS = new Set([
+  'Shift',
+  'Control',
+  'Alt',
+  'AltGraph',
+  'Meta',
+  'CapsLock',
+  'NumLock',
+  'ScrollLock',
+  'Tab',
+  'Escape',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+]);
 
 function readStoredAudioFlag(key: string, fallback: boolean): boolean {
   try {
@@ -671,16 +695,51 @@ export function BoardApp({
   }, [getAudio, sfxEnabled]);
 
   useEffect(() => {
-    const handleFirstGesture = () => {
-      getAudio().unlock();
-      window.removeEventListener('pointerdown', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
+    if (musicMode !== 'off' && (musicEnabled || sfxEnabled)) {
+      getAudio().tryAutoUnlock?.();
+    }
+  }, [getAudio, musicEnabled, musicMode, sfxEnabled]);
+
+  const [audioNeedsGesture, setAudioNeedsGesture] = useState<boolean>(false);
+  useEffect(() => {
+    const audio = getAudio();
+    const syncNeedsGesture = () => {
+      setAudioNeedsGesture(audio.needsUserGesture?.() === true);
     };
-    window.addEventListener('pointerdown', handleFirstGesture, { capture: true });
-    window.addEventListener('keydown', handleFirstGesture, { capture: true });
+    syncNeedsGesture();
+    return audio.subscribe?.(syncNeedsGesture);
+  }, [getAudio]);
+
+  const showAudioUnlockHint =
+    audioNeedsGesture && musicMode !== 'off' && (musicEnabled || sfxEnabled);
+
+  useEffect(() => {
+    let unlockedOnce = false;
+    const attemptUnlock = () => {
+      const audio = getAudio();
+      if (typeof audio.isRunning === 'function') {
+        if (!audio.isRunning()) {
+          audio.unlock();
+        }
+        return;
+      }
+      if (!unlockedOnce) {
+        unlockedOnce = true;
+        audio.unlock();
+      }
+    };
+    const handlePointerDown = () => {
+      attemptUnlock();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (NON_ACTIVATION_KEYS.has(e.key)) return;
+      attemptUnlock();
+    };
+    window.addEventListener('pointerdown', handlePointerDown, { capture: true });
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [getAudio]);
 
@@ -1060,6 +1119,18 @@ export function BoardApp({
               </>
             )}
           </div>
+
+          {showAudioUnlockHint && (
+            <button
+              type="button"
+              onClick={() => getAudio().unlock()}
+              aria-label="Ativar áudio"
+              title="O navegador bloqueou o som automático. Clique para ativar o áudio."
+              className="rounded-md border border-amber-400/80 bg-amber-950/80 px-2.5 py-1.5 text-xs font-bold text-amber-100 transition hover:bg-amber-900"
+            >
+              🔇 Ativar áudio
+            </button>
+          )}
 
           <button
             type="button"

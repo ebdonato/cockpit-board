@@ -26,6 +26,10 @@ export interface BoardAudio {
   setMusicEnabled(enabled: boolean): void;
   setSfxEnabled(enabled: boolean): void;
   unlock(): void;
+  tryAutoUnlock?(): void;
+  isRunning?(): boolean;
+  needsUserGesture?(): boolean;
+  subscribe?(listener: () => void): () => void;
   dispose?(): void;
 }
 
@@ -111,9 +115,12 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
 
   let disposed = false;
   let unlocked = false;
+  let resuming = false;
   let musicEnabled = true;
   let sfxEnabled = true;
   let musicMode: MusicMode = 'off';
+
+  const stateListeners = new Set<() => void>();
 
   let ctx: AudioContext | null = null;
   let musicGainNode: GainNode | null = null;
@@ -128,6 +135,16 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
   const sfxKeysByUrl = new Map<string, SfxAssetKey[]>();
   const sfxBuffers = new Map<SfxAssetKey, AudioBuffer>();
   let decodingSfxStarted = false;
+
+  function notifyStateChange(): void {
+    for (const listener of stateListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber errors.
+      }
+    }
+  }
 
   function preloadRawAssets(): void {
     if (!rawMusicPromise) {
@@ -149,17 +166,77 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
 
   function stopMusicSource(): void {
     if (!musicSource) return;
+    const source = musicSource;
+    musicSource = null;
     try {
-      musicSource.stop();
+      source.onended = null;
+    } catch {
+      // Ignore listener reset errors.
+    }
+    try {
+      source.stop();
     } catch {
       // Ignore already-stopped source errors.
     }
     try {
-      musicSource.disconnect();
+      source.disconnect();
     } catch {
       // Ignore disconnect errors.
     }
-    musicSource = null;
+  }
+
+  function resumeContextIfNeeded(fromGesture = false): void {
+    if (disposed || !ctx) return;
+    const state = ctx.state as string;
+    if (state === 'running' || state === 'closed') return;
+    if (typeof ctx.resume !== 'function') return;
+    if (resuming && !fromGesture) return;
+
+    resuming = true;
+    try {
+      void Promise.resolve(ctx.resume())
+        .then(() => {
+          resuming = false;
+          if (!disposed && ctx && ctx.state === 'running') {
+            unlocked = true;
+            void decodeMusicIfNeeded();
+            void decodeSfxIfNeeded();
+            syncMusic();
+          }
+          notifyStateChange();
+        })
+        .catch(() => {
+          resuming = false;
+          notifyStateChange();
+        });
+    } catch {
+      resuming = false;
+      notifyStateChange();
+    }
+  }
+
+  function handleContextStateChange(): void {
+    if (disposed || !ctx) return;
+    if (ctx.state === 'running') {
+      unlocked = true;
+      void decodeMusicIfNeeded();
+      void decodeSfxIfNeeded();
+      syncMusic();
+    }
+    notifyStateChange();
+  }
+
+  function handleVisibilityChange(): void {
+    if (disposed || typeof document === 'undefined') return;
+    if (document.visibilityState !== 'visible') return;
+    if (!unlocked || !ctx || (ctx.state as string) === 'running') return;
+    if ((musicEnabled && MUSIC_GAIN_BY_MODE[musicMode] > 0) || sfxEnabled) {
+      resumeContextIfNeeded(false);
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
   function syncMusic(): void {
@@ -173,12 +250,22 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
       return;
     }
 
+    resumeContextIfNeeded(false);
+
     if (!musicBuffer || musicSource) return;
 
     try {
       const source = ctx.createBufferSource();
       source.buffer = musicBuffer;
       source.loop = true;
+      source.onended = () => {
+        if (musicSource === source) {
+          musicSource = null;
+          if (!disposed && unlocked && ctx && ctx.state === 'running') {
+            syncMusic();
+          }
+        }
+      };
       source.connect(musicGainNode);
       source.start(0);
       musicSource = source;
@@ -233,6 +320,7 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
     if (!AudioCtxCtor) return false;
     try {
       ctx = new AudioCtxCtor();
+      ctx.addEventListener?.('statechange', handleContextStateChange);
       musicGainNode = ctx.createGain();
       musicGainNode.gain.value = 0;
       musicGainNode.connect(ctx.destination);
@@ -254,16 +342,48 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
       if (disposed) return;
       if (!ensureContext() || !ctx) return;
       unlocked = true;
-      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-        void ctx.resume().catch(() => {});
-      }
+      resumeContextIfNeeded(true);
       void decodeMusicIfNeeded();
       void decodeSfxIfNeeded();
       syncMusic();
+      notifyStateChange();
+    },
+
+    tryAutoUnlock() {
+      if (disposed || unlocked) return;
+      if (!ensureContext() || !ctx) return;
+      if (ctx.state === 'running') {
+        unlocked = true;
+        void decodeMusicIfNeeded();
+        void decodeSfxIfNeeded();
+        syncMusic();
+        notifyStateChange();
+        return;
+      }
+      resumeContextIfNeeded(false);
+      notifyStateChange();
+    },
+
+    isRunning() {
+      return Boolean(!disposed && unlocked && ctx && ctx.state === 'running');
+    },
+
+    needsUserGesture() {
+      return Boolean(
+        !disposed && ctx && (ctx.state as string) !== 'running' && (ctx.state as string) !== 'closed',
+      );
+    },
+
+    subscribe(listener) {
+      stateListeners.add(listener);
+      return () => {
+        stateListeners.delete(listener);
+      };
     },
 
     playCue(cue, cueOptions) {
       if (disposed || !unlocked || !sfxEnabled || !ctx || !sfxGainNode) return;
+      resumeContextIfNeeded(false);
       const variantKey: SfxAssetKey | null = cueOptions?.variant
         ? `${cue}:${cueOptions.variant}`
         : null;
@@ -309,7 +429,16 @@ export function createWebBoardAudio(options: WebBoardAudioOptions = {}): BoardAu
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       stopMusicSource();
+      stateListeners.clear();
+      try {
+        ctx?.removeEventListener?.('statechange', handleContextStateChange);
+      } catch {
+        // Ignore listener removal errors.
+      }
       try {
         musicGainNode?.disconnect();
         sfxGainNode?.disconnect();
