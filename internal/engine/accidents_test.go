@@ -145,7 +145,7 @@ func TestDeliberateBrakingA13AndBrakeExhaustion(t *testing.T) {
 	// PM (gear 0) cannot use deliberate braking (requires movement >= 1 before reduction).
 	stPit := st.Clone()
 	cp := stPit.CarByPilotID(p1)
-	cp.Q, cp.R, cp.Direction, cp.Gear = 4, -8, 3, 1 // pit cell on Interlagos -> legal gears [0, 1]
+	cp.Q, cp.R, cp.Direction, cp.Gear = 4, -6, 3, 1 // pit cell on Interlagos -> legal gears [0, 1]
 	actsPit := engine.AvailableActions(lt, stPit, p1)
 	for _, a := range actsPit {
 		if a.Gear != nil && *a.Gear == 0 && a.UseBrake {
@@ -478,25 +478,43 @@ func TestCollisionsQuadroDeEventosA03A13AndAbandonmentA18(t *testing.T) {
 	})
 }
 
+func withInternalBarrier(t *testing.T, base *track.LoadedTrack, a, b track.HexCoord) *track.LoadedTrack {
+	t.Helper()
+	def := base.Def
+	def.Barriers = append(append([]track.UndirectedEdge(nil), base.Def.Barriers...), track.UndirectedEdge{A: a, B: b})
+	raw, err := json.Marshal(def)
+	if err != nil {
+		t.Fatalf("marshal track with barrier: %v", err)
+	}
+	lt, err := track.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse track with barrier: %v", err)
+	}
+	return lt
+}
+
 func TestGravelAndBarrierA14A13AndBlockedStayStoppedA16(t *testing.T) {
 	lt := mustLoadInterlagos(t)
+	ltBarrier := withInternalBarrier(t, lt, track.HexCoord{Q: 5, R: -9}, track.HexCoord{Q: 5, R: -8})
 
 	// 1. Golden #5 + A-13: High-speed gravel (5th + brakes hitting off-track / barrier) -> Alta penalties (+2 Susp, +1 Pneus, +1 Spoiler) + brake wear!
-	// 2. Low-speed barrier crossing ((5,-9) -> (5,-8) dir 1 has a Muro!) -> Baixa penalties (+1 Susp, +1 Pneus, +1 Spoiler).
+	// 2. Low-speed barrier crossing ((5,-9) -> (5,-8) dir 1 has an internal Muro on ltBarrier!) -> Baixa penalties (+1 Susp, +1 Pneus, +1 Spoiler).
 	cases := []struct {
-		name           string
-		start          track.HexCoord
-		dir            int
-		gear           int
-		useBrake       bool
-		wantExitHex    track.HexCoord
-		wantWear       engine.WearTracks
-		wantHighSpeed  bool
+		name          string
+		lt            *track.LoadedTrack
+		start         track.HexCoord
+		dir           int
+		gear          int
+		useBrake      bool
+		wantExitHex   track.HexCoord
+		wantWear      engine.WearTracks
+		wantHighSpeed bool
 	}{
 		{
-			name:          "low speed crossing Muro (pit barrier (5,-9)->(5,-8) dir 1) -> Baixa penalties",
+			name:          "low speed crossing Muro (internal barrier (5,-9)->(5,-8) dir 1) -> Baixa penalties",
+			lt:            ltBarrier,
 			start:         track.HexCoord{Q: 5, R: -9},
-			dir:           1, // (5,-9) -> (5,-8) is a Muro!
+			dir:           1, // (5,-9) -> (5,-8) is an internal Muro on ltBarrier!
 			gear:          2,
 			useBrake:      false,
 			wantExitHex:   track.HexCoord{Q: 5, R: -9},
@@ -505,6 +523,7 @@ func TestGravelAndBarrierA14A13AndBlockedStayStoppedA16(t *testing.T) {
 		},
 		{
 			name:          "golden #5 + A-13: 5th + brakes leaving track -> Alta penalties + brake wear",
+			lt:            lt,
 			start:         track.HexCoord{Q: 5, R: -11},
 			dir:           4, // (5,-11) -> (5,-12) is off-track!
 			gear:          5,
@@ -517,6 +536,7 @@ func TestGravelAndBarrierA14A13AndBlockedStayStoppedA16(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			lt := tc.lt
 			st := setupRacingState(t, lt, 1, defaultTestSettings())
 			p1 := st.ActivePilotID()
 			c1 := st.CarByPilotID(p1)
@@ -716,7 +736,7 @@ func TestGravelAndBarrierA14A13AndBlockedStayStoppedA16(t *testing.T) {
 
 func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 	lt := mustLoadInterlagos(t)
-	oilHex := track.HexCoord{Q: -8, R: 3} // Oil cell on Reta Oposta in Interlagos
+	oilHex := track.HexCoord{Q: -9, R: 6} // Oil cell on Reta Oposta in Interlagos
 	if cell, ok := lt.CellAt(oilHex); !ok || !cell.Oil {
 		t.Fatalf("expected oil cell at %+v on Interlagos", oilHex)
 	}
@@ -726,7 +746,7 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 		st := setupRacingState(t, lt, 1, defaultTestSettings())
 		p1 := st.ActivePilotID()
 		c1 := st.CarByPilotID(p1)
-		c1.Q, c1.R, c1.Direction, c1.Gear = -8, 1, 1, 4 // dir 1 (+0,+1): steps (-8,2), (-8,3)[oil], (-8,4), (-8,5)
+		c1.Q, c1.R, c1.Direction, c1.Gear = -9, 3, 1, 4 // dir 1 (+0,+1): steps (-9,4), (-9,5), (-9,6)[oil], (-9,7)
 
 		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
 			Type:      engine.ActionMove,
@@ -737,7 +757,7 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 			t.Fatalf("move across oil failed: %v", err)
 		}
 		cAfter := next.CarByPilotID(p1)
-		if cAfter.Status != engine.CarStatusRacing || cAfter.Gear != 4 || cAfter.Q != -8 || cAfter.R != 5 {
+		if cAfter.Status != engine.CarStatusRacing || cAfter.Gear != 4 || cAfter.Q != -9 || cAfter.R != 7 {
 			t.Fatalf("crossing oil mid-move must not spin: got %+v", cAfter)
 		}
 		for _, ev := range evs {
@@ -752,7 +772,7 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 		st := setupRacingState(t, lt, 1, defaultTestSettings())
 		p1 := st.ActivePilotID()
 		c1 := st.CarByPilotID(p1)
-		c1.Q, c1.R, c1.Direction, c1.Gear = -8, 0, 1, 3 // 3 steps dir 1 -> stops on (-8,3)[oil]
+		c1.Q, c1.R, c1.Direction, c1.Gear = -9, 3, 1, 3 // 3 steps dir 1 -> stops on (-9,6)[oil]
 
 		next, evs, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
 			Type:      engine.ActionMove,
@@ -763,8 +783,8 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 			t.Fatalf("move onto oil failed: %v", err)
 		}
 		cSpun := next.CarByPilotID(p1)
-		if cSpun.Status != engine.CarStatusOilSpin || cSpun.Gear != 0 || cSpun.Q != -8 || cSpun.R != 3 {
-			t.Fatalf("expected oil_spin in PM at (-8,3), got %+v", cSpun)
+		if cSpun.Status != engine.CarStatusOilSpin || cSpun.Gear != 0 || cSpun.Q != -9 || cSpun.R != 6 {
+			t.Fatalf("expected oil_spin in PM at (-9,6), got %+v", cSpun)
 		}
 		if cSpun.Wear != (engine.WearTracks{}) {
 			t.Fatalf("A-11: Derrapagem must apply ZERO mechanical wear, got %+v", cSpun.Wear)
@@ -804,8 +824,8 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 			t.Fatalf("oil_straighten failed: %v", err)
 		}
 		cStr := afterStr.CarByPilotID(p1)
-		if cStr.Status != engine.CarStatusRacing || cStr.Gear != 0 || cStr.Direction != 4 || cStr.Q != -8 || cStr.R != 3 {
-			t.Fatalf("after oil_straighten car must stay on (-8,3) in PM facing dir 4, got %+v", cStr)
+		if cStr.Status != engine.CarStatusRacing || cStr.Gear != 0 || cStr.Direction != 4 || cStr.Q != -9 || cStr.R != 6 {
+			t.Fatalf("after oil_straighten car must stay on (-9,6) in PM facing dir 4, got %+v", cStr)
 		}
 		foundStrEvt := false
 		for _, ev := range strEvs {
@@ -817,7 +837,7 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 			t.Fatalf("expected oil_straightened event, got %+v", strEvs)
 		}
 
-		// Turn T+2: Resumes in 1st gear advancing 1 Casa in dir 4 -> (-8,2)!
+		// Turn T+2: Resumes in 1st gear advancing 1 Casa in dir 4 -> (-9,5)!
 		afterExit, _, err := engine.ApplyAction(lt, afterStr, p1, engine.ActionInput{
 			Type:      engine.ActionMove,
 			Gear:      intPtr(1),
@@ -827,8 +847,8 @@ func TestOilSpinDerrapagemA11AndExitBlockingA16(t *testing.T) {
 			t.Fatalf("resuming in 1st after oil_straighten failed: %v", err)
 		}
 		cExit := afterExit.CarByPilotID(p1)
-		if cExit.Gear != 1 || cExit.Q != -8 || cExit.R != 2 || cExit.Status != engine.CarStatusRacing {
-			t.Fatalf("expected car resumed in 1st at (-8,2), got %+v", cExit)
+		if cExit.Gear != 1 || cExit.Q != -9 || cExit.R != 5 || cExit.Status != engine.CarStatusRacing {
+			t.Fatalf("expected car resumed in 1st at (-9,5), got %+v", cExit)
 		}
 	})
 
@@ -1137,9 +1157,9 @@ func TestNovaLargadaA06ReserveCarReincidenciaAndWindowCutoffs(t *testing.T) {
 			t.Fatal("expected RestartWindowOpen=true right after launch")
 		}
 
-		// Move p1 onto a hex of Weather Point #5: (-8,-1) via moving from (-8,-3) in dir 1 (2 steps -> (-8,-2)[WP5], (-8,-1)[WP5])!
+		// Move p1 onto a hex of Weather Point #5: (-9,-2) via moving from (-9,-4) in dir 1 (2 steps -> (-9,-3), (-9,-2)[WP5])!
 		c1 := st.CarByPilotID(p1)
-		c1.Q, c1.R, c1.Direction, c1.Gear = -8, -3, 1, 2
+		c1.Q, c1.R, c1.Direction, c1.Gear = -9, -4, 1, 2
 		c1.Started = true
 		c2 := st.CarByPilotID(p2)
 		c3 := st.CarByPilotID(p3)
@@ -1496,12 +1516,13 @@ func TestGravelHexStateViewEntryAndCleanup(t *testing.T) {
 	})
 
 	t.Run("internal Muro keeps GravelHex nil and keeps (q,r) at exitHex", func(t *testing.T) {
-		st := setupRacingState(t, lt, 1, defaultTestSettings())
+		ltBarrier := withInternalBarrier(t, lt, track.HexCoord{Q: 5, R: -9}, track.HexCoord{Q: 5, R: -8})
+		st := setupRacingState(t, ltBarrier, 1, defaultTestSettings())
 		p1 := st.ActivePilotID()
 		c1 := st.CarByPilotID(p1)
 		c1.Q, c1.R, c1.Direction, c1.Gear = 5, -9, 1, 2 // (5,-9)->(5,-8) is an internal Muro between playable cells
 
-		next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
+		next, _, err := engine.ApplyAction(ltBarrier, st, p1, engine.ActionInput{
 			Type:      engine.ActionMove,
 			Gear:      intPtr(2),
 			Direction: intPtr(1),
@@ -1516,7 +1537,7 @@ func TestGravelHexStateViewEntryAndCleanup(t *testing.T) {
 		if cg.GravelHex != nil {
 			t.Fatalf("expected GravelHex nil on internal Muro hit, got %+v", cg.GravelHex)
 		}
-		view := engine.BuildView(lt, next)
+		view := engine.BuildView(ltBarrier, next)
 		if view.Cars[0].GravelHex != nil {
 			t.Fatalf("expected view GravelHex nil on internal Muro hit, got %+v", view.Cars[0].GravelHex)
 		}

@@ -64,12 +64,12 @@ func TestGoldenManualScenariosCompleteSuite(t *testing.T) {
 		p1 := st.ActivePilotID()
 		c1 := st.CarByPilotID(p1)
 
-		// Oil hex on Interlagos: (-8,3). From (-8,0) dir 1 (0,+1):
-		// step 1: (-8,1), step 2: (-8,2), step 3: (-8,3) [OIL!], step 4: (-8,4) [clean asphalt].
-		// Golden #3: 3rd gear ends ON oil (-8,3) -> PM, 0 wear, oil_spin -> oil_straighten -> 1st gear +1 Casa!
+		// Oil hex on Interlagos: (-9,6). From (-9,3) dir 1 (0,+1):
+		// step 1: (-9,4), step 2: (-9,5), step 3: (-9,6) [OIL!], step 4: (-9,7) [clean asphalt].
+		// Golden #3: 3rd gear ends ON oil (-9,6) -> PM, 0 wear, oil_spin -> oil_straighten -> 1st gear +1 Casa!
 		stSpin := st.Clone()
 		cs := stSpin.CarByPilotID(p1)
-		cs.Q, cs.R, cs.Direction, cs.Gear = -8, 0, 1, 3
+		cs.Q, cs.R, cs.Direction, cs.Gear = -9, 3, 1, 3
 		s1, ev1, err := engine.ApplyAction(lt, stSpin, p1, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(3), Direction: intPtr(1)}, engine.NewSeededRNG(1))
 		if err != nil {
 			t.Fatalf("Golden #3 move onto oil: %v", err)
@@ -82,24 +82,24 @@ func TestGoldenManualScenariosCompleteSuite(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Golden #3 oil_straighten: %v", err)
 		}
-		if s2.CarByPilotID(p1).Status != engine.CarStatusRacing || s2.CarByPilotID(p1).Gear != 0 || s2.CarByPilotID(p1).Q != -8 || s2.CarByPilotID(p1).R != 3 {
-			t.Fatalf("Golden #3 after straighten: expected racing PM at (-8,3), got %+v", s2.CarByPilotID(p1))
+		if s2.CarByPilotID(p1).Status != engine.CarStatusRacing || s2.CarByPilotID(p1).Gear != 0 || s2.CarByPilotID(p1).Q != -9 || s2.CarByPilotID(p1).R != 6 {
+			t.Fatalf("Golden #3 after straighten: expected racing PM at (-9,6), got %+v", s2.CarByPilotID(p1))
 		}
 		s3, _, err := engine.ApplyAction(lt, s2, p1, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(1), Direction: intPtr(1)}, engine.NewSeededRNG(3))
 		if err != nil {
 			t.Fatalf("Golden #3 resume 1st: %v", err)
 		}
-		if s3.CarByPilotID(p1).Gear != 1 || s3.CarByPilotID(p1).Q != -8 || s3.CarByPilotID(p1).R != 4 {
-			t.Fatalf("Golden #3 after resume: expected 1st at (-8,4), got %+v", s3.CarByPilotID(p1))
+		if s3.CarByPilotID(p1).Gear != 1 || s3.CarByPilotID(p1).Q != -9 || s3.CarByPilotID(p1).R != 7 {
+			t.Fatalf("Golden #3 after resume: expected 1st at (-9,7), got %+v", s3.CarByPilotID(p1))
 		}
 
-		// Golden #4: 4th gear passes OVER (-8,3) on step 3 and finishes on clean (-8,4) -> NO oil spin!
-		c1.Q, c1.R, c1.Direction, c1.Gear = -8, 0, 1, 4
+		// Golden #4: 4th gear passes OVER (-9,6) on step 3 and finishes on clean (-9,7) -> NO oil spin!
+		c1.Q, c1.R, c1.Direction, c1.Gear = -9, 3, 1, 4
 		sPass, evPass, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{Type: engine.ActionMove, Gear: intPtr(4), Direction: intPtr(1)}, engine.NewSeededRNG(4))
 		if err != nil {
 			t.Fatalf("Golden #4 pass over oil: %v", err)
 		}
-		if sPass.CarByPilotID(p1).Status != engine.CarStatusRacing || sPass.CarByPilotID(p1).Gear != 4 || sPass.CarByPilotID(p1).R != 4 {
+		if sPass.CarByPilotID(p1).Status != engine.CarStatusRacing || sPass.CarByPilotID(p1).Gear != 4 || sPass.CarByPilotID(p1).R != 7 {
 			t.Fatalf("Golden #4: passing over oil must not trigger oil_spin, got %+v", sPass.CarByPilotID(p1))
 		}
 		for _, e := range evPass {
@@ -460,7 +460,7 @@ func TestFullDeterministicInterlagosRaceGridToCheckeredFlag(t *testing.T) {
 				score -= 600
 			case engine.OutcomeBoxes:
 				if wantPitNow || car.Status == engine.CarStatusPit {
-					score += 400
+					score += 2000
 					if *a.Gear == 0 {
 						score += 1500 // Stop at PM to trigger Pit-Stop!
 					} else {
@@ -500,9 +500,25 @@ func TestFullDeterministicInterlagosRaceGridToCheckeredFlag(t *testing.T) {
 				} else {
 					score += float64(esc) * 40
 				}
-				// Encourage gentle speeds when approaching pit stop so we can reach PM inside Boxes!
-				if wantPitNow && destProg > 0.80 {
-					score += float64(5-*a.Gear) * 35
+				// Encourage steering toward and slowing for the Boxes entry on the real Interlagos pit lane.
+				if wantPitNow && car.Status != engine.CarStatusPit && destProg > 0.72 {
+					dq := dest.Q - 6
+					dr := dest.R - (-6)
+					ds := dq + dr
+					if dq < 0 {
+						dq = -dq
+					}
+					if dr < 0 {
+						dr = -dr
+					}
+					if ds < 0 {
+						ds = -ds
+					}
+					pitDist := (dq + dr + ds) / 2
+					score -= float64(pitDist) * 180
+					if destProg > 0.80 {
+						score += float64(5-*a.Gear) * 45
+					}
 				}
 			}
 

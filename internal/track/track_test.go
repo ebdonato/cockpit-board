@@ -30,8 +30,8 @@ func TestLoadDefaultTrackProducesValidDefinitionDerivedBFSAndHash(t *testing.T) 
 	if len(loaded.Hash) != 64 {
 		t.Errorf("expected 64-char sha256 hex trackHash, got %q (len %d)", loaded.Hash, len(loaded.Hash))
 	}
-	if len(loaded.Def.Cells) != 242 {
-		t.Errorf("got %d cells, want 242", len(loaded.Def.Cells))
+	if len(loaded.Def.Cells) != 345 {
+		t.Errorf("got %d cells, want 345", len(loaded.Def.Cells))
 	}
 
 	// Deterministic hash across repeated parses

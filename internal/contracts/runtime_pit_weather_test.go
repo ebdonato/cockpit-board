@@ -100,7 +100,7 @@ func TestRuntimePitStopAndInRaceWeatherValidateAgainstProtocolSchema(t *testing.
 	st.Round = 1
 	st.ActiveIndex = 0
 	c := st.CarByPilotID("p1")
-	c.Q, c.R, c.Direction, c.Gear = 0, -8, 3, 0
+	c.Q, c.R, c.Direction, c.Gear = -4, -4, 3, 0
 	c.Status = engine.CarStatusPitStopped
 	c.Wear = engine.WearTracks{Suspension: 7, Tires: 4, Spoiler: 4, Brakes: 2}
 
@@ -115,12 +115,12 @@ func TestRuntimePitStopAndInRaceWeatherValidateAgainstProtocolSchema(t *testing.
 	}
 
 	// Execute pit_repair, pit_change_tire, pit_request_release and validate all emitted events against GameEvent schema!
-	dir4 := 4
+	dir3 := 3
 	steps := []engine.ActionInput{
 		{Type: engine.ActionPitRepair, RepairTrack: engine.RepairTrackSuspension},
 		{Type: engine.ActionPitRepair, RepairTrack: engine.RepairTrackTires, TireType: engine.TireRain},
 		{Type: engine.ActionPitChangeTire, TireType: engine.TireSlick},
-		{Type: engine.ActionPitRequestRelease, Direction: &dir4},
+		{Type: engine.ActionPitRequestRelease, Direction: &dir3},
 	}
 	cur := st
 	rng := engine.NewSeededRNG(99)

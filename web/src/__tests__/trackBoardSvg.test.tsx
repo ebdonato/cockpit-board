@@ -107,21 +107,21 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(gravelOuter?.getAttribute('fill')).toBe('#22c55e');
     expect(gravelFill?.getAttribute('fill')).toBe('#0d6346');
 
-    // Playable cells (242 total: 222 track + 20 pit)
+    // Playable cells (345 total: 324 track + 21 pit)
     const cells = container.querySelectorAll('[data-cell]');
-    expect(cells.length).toBe(242);
+    expect(cells.length).toBe(345);
     const pitCells = container.querySelectorAll('[data-surface="pit"]');
-    expect(pitCells.length).toBe(20);
+    expect(pitCells.length).toBe(21);
     expect(pitCells[0].getAttribute('fill')).toBe('#78623d');
 
     // Oil slicks (8)
     expect(container.querySelectorAll('[data-oil="true"]').length).toBe(8);
 
-    // Barriers (14 zebra Muros)
-    expect(container.querySelectorAll('[data-barrier]').length).toBe(14);
+    // Barriers (0 on physical Interlagos: pit wall & Pinheirinho divider are 1-hex Brita strips)
+    expect(container.querySelectorAll('[data-barrier]').length).toBe(0);
 
     // Finish edges (checkered on asphalt + dashed on pit)
-    expect(container.querySelectorAll('[data-finish-kind="asphalt"]').length).toBe(5);
+    expect(container.querySelectorAll('[data-finish-kind="asphalt"]').length).toBe(7);
     expect(container.querySelectorAll('[data-finish-kind="pit"]').length).toBe(3);
 
     // Grid slots (6) with counter-rotated upright numbers
@@ -549,6 +549,8 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(rotGroup?.getAttribute('transform')).toBe('rotate(0)');
 
     expect(container.querySelectorAll('[data-cell]').length).toBe(monza.cells.length);
+    expect(container.querySelectorAll('[data-barrier]').length).toBe(monza.barriers.length);
+    expect(monza.barriers.length).toBeGreaterThan(0);
     expect(container.querySelectorAll('[data-wp-badge]').length).toBe(6);
     expect(container.querySelectorAll('[data-grid-label]').length).toBe(6);
 
@@ -748,7 +750,7 @@ describe('Procedural SVG Track Renderer (Mesa Grow Clássico)', () => {
     expect(extDest.y).toBeCloseTo(extPx.y, 1);
     uExt();
 
-    // Internal Muro: (5,-8) is playable (pit) -> 44% from (5,-9) toward (5,-8)
+    // Internal Muro: (5,-8) is playable (asphalt) -> 44% from (5,-9) toward (5,-8)
     const fromPx = hexToPixel(5, -9, interlagos.orientation, HEX_R);
     const pitPx = hexToPixel(5, -8, interlagos.orientation, HEX_R);
     const wallExpectedX = fromPx.x + (pitPx.x - fromPx.x) * INTERNAL_WALL_GRAVEL_RATIO;

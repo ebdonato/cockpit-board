@@ -201,9 +201,9 @@ func TestWeatherRoutineTriggersThroughBoxesInParallelToWeatherPoint(t *testing.T
 	st.Weather.TriggerLap = 1
 	st.RestartWindowOpen = false
 
-	// Place solo leader inside Boxes at (4,-8) facing dir 3 (started=true, lap=0 => currentLap=1),
-	// moving 2 steps to (2,-8) crosses WP #6 threshold while inside Boxes!
-	c1.Q, c1.R, c1.Direction, c1.Gear = 4, -8, 3, 2
+	// Place solo leader inside Boxes at (2,-6) facing dir 3 (started=true, lap=0 => currentLap=1),
+	// moving 2 steps to (0,-6) crosses WP #6 threshold while inside Boxes!
+	c1.Q, c1.R, c1.Direction, c1.Gear = 2, -6, 3, 2
 	c1.Status = engine.CarStatusPit
 	c1.Started, c1.Lap, c1.MaxSectorReached = true, 0, int(track.Sector0)
 
@@ -212,11 +212,11 @@ func TestWeatherRoutineTriggersThroughBoxesInParallelToWeatherPoint(t *testing.T
 	if !ok {
 		t.Fatalf("expected WP #6 threshold on Interlagos")
 	}
-	progEnd, _ := lt.ProgressOf(track.HexCoord{Q: 2, R: -8})
+	progEnd, _ := lt.ProgressOf(track.HexCoord{Q: 0, R: -6})
 	if progEnd < thresh6 {
-		// Move from (3,-8) to (1,-8) if needed, verify progress >= thresh6
-		c1.Q = 3
-		progEnd, _ = lt.ProgressOf(track.HexCoord{Q: 1, R: -8})
+		// Move from (1,-6) to (-1,-6) if needed, verify progress >= thresh6
+		c1.Q = 1
+		progEnd, _ = lt.ProgressOf(track.HexCoord{Q: -1, R: -6})
 	}
 	if progEnd < thresh6 {
 		t.Fatalf("expected pit hex to exceed WP #6 threshold (%.4f), got %.4f", thresh6, progEnd)
@@ -349,8 +349,8 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 	c1 := st.CarByPilotID(p1)
 	st.RestartWindowOpen = false
 
-	// Place car inside Boxes at (7,-8) facing dir 3 (along Boxes), gear 5 (Golden #18: enters in 5th).
-	c1.Q, c1.R, c1.Direction, c1.Gear = 7, -8, 3, 5
+	// Place car inside Boxes at (6,-6) facing dir 3 (along Boxes), gear 5 (Golden #18: enters in 5th).
+	c1.Q, c1.R, c1.Direction, c1.Gear = 6, -6, 3, 5
 	c1.Status = engine.CarStatusPit
 	c1.Started, c1.Lap, c1.MaxSectorReached = true, 0, int(track.Sector2)
 
@@ -382,7 +382,7 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 		t.Fatal("expected ApplyAction to reject upshift to 6th inside Boxes")
 	}
 
-	// Move in 4th + brake (3 steps: (7,-8) -> (6,-8) -> (5,-8) -> (4,-8)): stays in Boxes with CarStatusPit!
+	// Move in 4th + brake (3 steps: (6,-6) -> (5,-6) -> (4,-6) -> (3,-6)): stays in Boxes with CarStatusPit!
 	next, _, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
 		Type:      engine.ActionMove,
 		Gear:      intPtr(4),
@@ -393,15 +393,15 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 		t.Fatalf("4th+brake inside Boxes failed: %v", err)
 	}
 	cAfter := next.CarByPilotID(p1)
-	if cAfter.Status != engine.CarStatusPit || cAfter.Q != 4 || cAfter.R != -8 || cAfter.Gear != 4 {
-		t.Fatalf("expected CarStatusPit at (4,-8) in 4th gear, got %+v", cAfter)
+	if cAfter.Status != engine.CarStatusPit || cAfter.Q != 3 || cAfter.R != -6 || cAfter.Gear != 4 {
+		t.Fatalf("expected CarStatusPit at (3,-6) in 4th gear, got %+v", cAfter)
 	}
 	if cAfter.Wear.Tires != 1 || cAfter.Wear.Brakes != 1 {
 		t.Fatalf("expected +1 Tires, +1 Brakes from deliberate braking in Boxes, got %+v", cAfter.Wear)
 	}
 
-	// Next turn: move 4 steps in 4th from (4,-8) -> (3,-8) -> (2,-8) -> (1,-8) -> (0,-8):
-	// crosses finishEdge (4,-8)->(3,-8) inside Boxes! Must count lap 1/2 AND apply +1 Tires BEFORE any Pit-Stop (A-08)!
+	// Next turn: move 4 steps in 4th from (3,-6) -> (2,-6) -> (1,-6) -> (0,-6) -> (-1,-6):
+	// crosses finishEdge (3,-6)->(2,-6) inside Boxes! Must count lap 1/2 AND apply +1 Tires BEFORE any Pit-Stop (A-08)!
 	next2, evs2, err := engine.ApplyAction(lt, next, p1, engine.ActionInput{
 		Type:      engine.ActionMove,
 		Gear:      intPtr(4),
@@ -411,8 +411,8 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 		t.Fatalf("crossing finish line inside Boxes failed: %v", err)
 	}
 	cAfter2 := next2.CarByPilotID(p1)
-	if cAfter2.Lap != 1 || cAfter2.Wear.Tires != 2 || cAfter2.Status != engine.CarStatusPit || cAfter2.Q != 0 || cAfter2.R != -8 {
-		t.Fatalf("A-08 crossing finish in Boxes: want lap=1 tires=2 status=pit at (0,-8), got %+v", cAfter2)
+	if cAfter2.Lap != 1 || cAfter2.Wear.Tires != 2 || cAfter2.Status != engine.CarStatusPit || cAfter2.Q != -1 || cAfter2.R != -6 {
+		t.Fatalf("A-08 crossing finish in Boxes: want lap=1 tires=2 status=pit at (-1,-6), got %+v", cAfter2)
 	}
 	foundLap := false
 	for _, ev := range evs2 {
@@ -424,11 +424,15 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 		t.Fatalf("expected lap_completed event when crossing finish line through Boxes, got %+v", evs2)
 	}
 
-	// Exit Boxes onto track at (0,-8) -> dir 4 (0,-1) -> (0,-9) -> (0,-10) -> (0,-11) in 3rd gear without ever stopping at PM!
-	next3, _, err := engine.ApplyAction(lt, next2, p1, engine.ActionInput{
+	// Exit Boxes onto track from (-3,-4) -> dir 3 -> (-4,-4) -> (-5,-4) -> (-6,-4) in 3rd gear without ever stopping at PM!
+	stExit := next2.Clone()
+	ce := stExit.CarByPilotID(p1)
+	ce.Q, ce.R, ce.Direction, ce.Gear = -3, -4, 3, 3
+	ce.Status = engine.CarStatusPit
+	next3, _, err := engine.ApplyAction(lt, stExit, p1, engine.ActionInput{
 		Type:      engine.ActionMove,
 		Gear:      intPtr(3),
-		Direction: intPtr(4),
+		Direction: intPtr(3),
 	}, engine.NewSeededRNG(7))
 	if err != nil {
 		t.Fatalf("exiting Boxes without stopping failed: %v", err)
@@ -469,7 +473,7 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 	//    MUST finish race WITHOUT applying +1 tire wear (no Abandono!).
 	stFinalBox := next2.Clone()
 	cf := stFinalBox.CarByPilotID(p1)
-	cf.Q, cf.R, cf.Direction, cf.Gear = 4, -8, 3, 1
+	cf.Q, cf.R, cf.Direction, cf.Gear = 3, -6, 3, 1
 	cf.Status = engine.CarStatusPit
 	cf.Lap = 1 // 1 of 2 completed -> next crossing is checkered flag!
 	cf.MaxSectorReached = int(track.Sector2)
@@ -495,8 +499,8 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 	pb := stCol.TurnOrder[1]
 	ca := stCol.CarByPilotID(pa)
 	cb := stCol.CarByPilotID(pb)
-	ca.Q, ca.R, ca.Direction, ca.Gear, ca.Status = 6, -8, 3, 3, engine.CarStatusPit
-	cb.Q, cb.R, cb.Direction, cb.Gear, cb.Status = 4, -8, 3, 0, engine.CarStatusPitStopped
+	ca.Q, ca.R, ca.Direction, ca.Gear, ca.Status = 5, -6, 3, 3, engine.CarStatusPit
+	cb.Q, cb.R, cb.Direction, cb.Gear, cb.Status = 3, -6, 3, 0, engine.CarStatusPitStopped
 
 	afterCol, evsCol, err := engine.ApplyAction(lt, stCol, pa, engine.ActionInput{
 		Type:      engine.ActionMove,
@@ -508,8 +512,8 @@ func TestBoxesEntryNoUpshiftPassThroughAndLapCountingA08(t *testing.T) {
 	}
 	caAfter := afterCol.CarByPilotID(pa)
 	cbAfter := afterCol.CarByPilotID(pb)
-	if caAfter.Q != 5 || caAfter.R != -8 || caAfter.Gear != 0 || caAfter.Status != engine.CarStatusPitStopped {
-		t.Fatalf("causador in Boxes should stop at (5,-8) in PM (pit_stopped), got %+v", caAfter)
+	if caAfter.Q != 4 || caAfter.R != -6 || caAfter.Gear != 0 || caAfter.Status != engine.CarStatusPitStopped {
+		t.Fatalf("causador in Boxes should stop at (4,-6) in PM (pit_stopped), got %+v", caAfter)
 	}
 	if cbAfter.Status != engine.CarStatusPitStopped || cbAfter.Gear != 0 {
 		t.Fatalf("pit_stopped target hit in Boxes must stay pit_stopped in PM, got %+v", cbAfter)
@@ -539,8 +543,8 @@ func TestPitStopFastSlowNonRepairableAndTireSwapA09A10(t *testing.T) {
 	c1 := st.CarByPilotID(p1)
 	st.RestartWindowOpen = false
 
-	// Park car in PM inside Boxes at (3,-8) facing dir 3.
-	c1.Q, c1.R, c1.Direction, c1.Gear = 3, -8, 3, 0
+	// Park car in PM inside Boxes at (2,-6) facing dir 3.
+	c1.Q, c1.R, c1.Direction, c1.Gear = 2, -6, 3, 0
 	c1.Status = engine.CarStatusPitStopped
 	c1.TireType = engine.TireSlick
 
@@ -739,8 +743,8 @@ func TestPitRequestRelease2d6AndBlockedExitsA10A16(t *testing.T) {
 	c2 := st.CarByPilotID(p2)
 	c3 := st.CarByPilotID(p3)
 
-	// Place p1 stopped in Boxes at (0,-8) facing dir 3 (adjacent valid exits in 60deg: dir 3 -> (-1,-8) pit, dir 2 -> (-1,-7) pit, dir 4 -> (0,-9) asphalt!).
-	c1.Q, c1.R, c1.Direction, c1.Gear = 0, -8, 3, 0
+	// Place p1 stopped at pit exit (-4,-4) facing dir 3 (dir 3 -> (-5,-4) asphalt!).
+	c1.Q, c1.R, c1.Direction, c1.Gear = -4, -4, 3, 0
 	c1.Status = engine.CarStatusPitStopped
 	c2.Q, c2.R, c2.Direction, c2.Gear = 8, -11, 3, 2
 	c3.Q, c3.R, c3.Direction, c3.Gear = 10, -11, 3, 2
@@ -749,14 +753,14 @@ func TestPitRequestRelease2d6AndBlockedExitsA10A16(t *testing.T) {
 	doublesRNG := newScriptedRNG(4, 4) // 5 + 5
 	afterDoubles, evsDoubles, err := engine.ApplyAction(lt, st, p1, engine.ActionInput{
 		Type:      engine.ActionPitRequestRelease,
-		Direction: intPtr(4), // exit onto track (0,-9)
+		Direction: intPtr(3), // exit onto track (-5,-4)
 	}, doublesRNG)
 	if err != nil {
 		t.Fatalf("pit_request_release doubles failed: %v", err)
 	}
 	c1Doubles := afterDoubles.CarByPilotID(p1)
-	if c1Doubles.Status != engine.CarStatusPitStopped || c1Doubles.Gear != 0 || c1Doubles.Q != 0 || c1Doubles.R != -8 {
-		t.Fatalf("Golden #17: doubles must keep car in PM at (0,-8), got %+v", c1Doubles)
+	if c1Doubles.Status != engine.CarStatusPitStopped || c1Doubles.Gear != 0 || c1Doubles.Q != -4 || c1Doubles.R != -4 {
+		t.Fatalf("Golden #17: doubles must keep car in PM at (-4,-4), got %+v", c1Doubles)
 	}
 	if len(evsDoubles) == 0 || evsDoubles[0].Type != "pit_action" || evsDoubles[0].PitAction != "pit_request_release" ||
 		evsDoubles[0].Released == nil || *evsDoubles[0].Released || evsDoubles[0].Reason != "doubles" ||
@@ -764,19 +768,19 @@ func TestPitRequestRelease2d6AndBlockedExitsA10A16(t *testing.T) {
 		t.Fatalf("unexpected doubles pit_action event: %+v", evsDoubles)
 	}
 
-	// 2. Golden #17b: Mechanic signal rolls DIFFERENT (2+6) -> releases in 1st gear advancing 1 Casa onto track (0,-9)!
+	// 2. Golden #17b: Mechanic signal rolls DIFFERENT (2+6) -> releases in 1st gear advancing 1 Casa onto track (-5,-4)!
 	stRelease := st.Clone()
 	diffRNG := newScriptedRNG(1, 5) // 2 + 6
 	afterRelease, evsRelease, err := engine.ApplyAction(lt, stRelease, p1, engine.ActionInput{
 		Type:      engine.ActionPitRequestRelease,
-		Direction: intPtr(4), // (0,-8) -> (0,-9) asphalt!
+		Direction: intPtr(3), // (-4,-4) -> (-5,-4) asphalt!
 	}, diffRNG)
 	if err != nil {
 		t.Fatalf("pit_request_release different dice failed: %v", err)
 	}
 	c1Rel := afterRelease.CarByPilotID(p1)
-	if c1Rel.Status != engine.CarStatusRacing || c1Rel.Gear != 1 || c1Rel.Q != 0 || c1Rel.R != -9 || c1Rel.Direction != 4 {
-		t.Fatalf("Golden #17: different dice must release in 1st gear to (0,-9) racing, got %+v", c1Rel)
+	if c1Rel.Status != engine.CarStatusRacing || c1Rel.Gear != 1 || c1Rel.Q != -5 || c1Rel.R != -4 || c1Rel.Direction != 3 {
+		t.Fatalf("Golden #17: different dice must release in 1st gear to (-5,-4) racing, got %+v", c1Rel)
 	}
 	if len(evsRelease) == 0 || evsRelease[0].Type != "pit_action" || evsRelease[0].PitAction != "pit_request_release" ||
 		evsRelease[0].Released == nil || !*evsRelease[0].Released || evsRelease[0].Dice[0] != 2 || evsRelease[0].Dice[1] != 6 {
@@ -784,16 +788,16 @@ func TestPitRequestRelease2d6AndBlockedExitsA10A16(t *testing.T) {
 	}
 
 	// 3. A-16: All valid exit hexes from Boxes blocked by other cars!
-	// Park p1 at (4,-8) facing dir 3:
-	//   - dir 4 (4,-9) is a Muro!
-	//   - dir 3 (3,-8) blocked by p2!
-	//   - dir 2 (3,-7) blocked by p3!
+	// Park p1 at (2,-6) facing dir 3:
+	//   - dir 4 (2,-7) is Brita!
+	//   - dir 3 (1,-6) blocked by p2!
+	//   - dir 2 (1,-5) blocked by p3!
 	// All valid 60deg exits are blocked!
 	stBlocked := st.Clone()
-	stBlocked.CarByPilotID(p1).Q, stBlocked.CarByPilotID(p1).R, stBlocked.CarByPilotID(p1).Direction = 4, -8, 3
+	stBlocked.CarByPilotID(p1).Q, stBlocked.CarByPilotID(p1).R, stBlocked.CarByPilotID(p1).Direction = 2, -6, 3
 	stBlocked.CarByPilotID(p1).Status = engine.CarStatusPitStopped
-	stBlocked.CarByPilotID(p2).Q, stBlocked.CarByPilotID(p2).R = 3, -8
-	stBlocked.CarByPilotID(p3).Q, stBlocked.CarByPilotID(p3).R = 3, -7
+	stBlocked.CarByPilotID(p2).Q, stBlocked.CarByPilotID(p2).R = 1, -6
+	stBlocked.CarByPilotID(p3).Q, stBlocked.CarByPilotID(p3).R = 1, -5
 
 	actsBlocked := engine.AvailableActions(lt, stBlocked, p1)
 	foundBlockedRelease := false
@@ -814,8 +818,8 @@ func TestPitRequestRelease2d6AndBlockedExitsA10A16(t *testing.T) {
 		t.Fatalf("A-16 blocked pit_request_release failed: %v", err)
 	}
 	c1Blk := afterBlocked.CarByPilotID(p1)
-	if c1Blk.Status != engine.CarStatusPitStopped || c1Blk.Gear != 0 || c1Blk.Q != 4 || c1Blk.R != -8 {
-		t.Fatalf("A-16: blocked pit exit after signal OK must keep car in PM at (4,-8) without colliding, got %+v", c1Blk)
+	if c1Blk.Status != engine.CarStatusPitStopped || c1Blk.Gear != 0 || c1Blk.Q != 2 || c1Blk.R != -6 {
+		t.Fatalf("A-16: blocked pit exit after signal OK must keep car in PM at (2,-6) without colliding, got %+v", c1Blk)
 	}
 	foundStayed := false
 	for _, ev := range evsBlocked {
