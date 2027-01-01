@@ -1,0 +1,43 @@
+# Graphify output
+graphify-out/
+
+# Agent skills & local tooling (thousands of vendored SVGs, scripts, docs)
+.agents/
+.claude/
+skills-lock.json
+
+# Build artifacts, binaries & dependencies
+/cockpit
+/cockpit.exe
+*.test
+*.out
+coverage.txt
+tmp-test-data/
+web/node_modules/
+web/dist/
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
+*.save.json
+
+# Media, branding kits, screenshots, fixtures & generated blobs
+docs/logo/
+docs/*.jpg
+docs/*.pdf
+/assets/
+site/img/
+site/llms-full.txt
+e2e/screenshots/
+/testdata/
+/packaging/
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.ico
+*.ogg
+*.mp3
+*.wav
+*.pdf
+*.syso
+*.lock

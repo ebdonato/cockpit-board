@@ -24,3 +24,6 @@ autosave.save.json
 !e2e/screenshots/fixtures/*.save.json
 .DS_Store
 Thumbs.db
+
+# Graphify local knowledge graph
+graphify-out/
